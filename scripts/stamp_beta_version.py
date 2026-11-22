@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="去掉 -beta.N 后缀, 回到正式版号")
     ap.add_argument("--base-tag", default="",
                     help="基准 tag (默认 v<当前版本去掉 beta 后缀>)")
+    ap.add_argument("--beta", type=int, default=0,
+                    help="显式指定测试构建号 N (默认按 git 提交数自动计算)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
 
@@ -72,10 +74,15 @@ def main(argv: list[str] | None = None) -> int:
     base = m.group("base")
     tag = args.base_tag or f"v{base}"
 
-    n = 0 if args.official else _commits_since(tag)
+    if args.official:
+        n, src = 0, "正式版"
+    elif args.beta > 0:
+        n, src = args.beta, "显式指定"
+    else:
+        n, src = _commits_since(tag), f"基准 {tag}"
     new_ver = base if args.official else f"{base}-beta.{n}"
     numeric = f"{base}.{n}"
-    print(f"stamp: {old_ver} -> {new_ver} (修次数 {n}, 基准 {tag})")
+    print(f"stamp: {old_ver} -> {new_ver} (修次数 {n}, {src})")
 
     changed: list[str] = []
 

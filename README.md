@@ -89,7 +89,7 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 3. 首次启动同意使用条款，完成首启向导，等待预热页下载底模并加载引擎，随后进入启动器；
    预热完成后即可完全离线运行。
 
-批量部署可用静默安装：`ADR-Studio-1.3.1-beta.83-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
+批量部署可用静默安装：`ADR-Studio-1.3.1-beta.100-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
 ### 方式二：源码运行
 
@@ -128,7 +128,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   #
 curl http://127.0.0.1:9881/api/adr/v1/health
 ```
 
-两个镜像标签：`adr-server:1.3.1-beta.83-cpu` 与 `adr-server:1.3.1-beta.83-cuda`
+两个镜像标签：`adr-server:1.3.1-beta.100-cpu` 与 `adr-server:1.3.1-beta.100-cuda`
 （compose 已按标签引用，本地构建会就地覆盖同名镜像）。
 
 CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎会回退 CPU。详细说明见
