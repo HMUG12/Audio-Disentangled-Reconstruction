@@ -219,16 +219,19 @@ The difference is simple: **will this change still apply after the next engine s
 
 Desktop settings are injected into the local engine as **process environment variables**. They do not modify system environment variables, and they take effect **the next time the engine starts** after you click Save.
 
-| Setting | Effect |
-| --- | --- |
-| Expose to LAN | Listening address and auth linkage |
-| API Key | Comma-separated; empty means no auth |
-| Voice profile folder | `ADR_DATA_DIR`; changing it does not move existing profiles |
-| Default voice profile | `ADR_TTS_DEFAULT_PROFILE`; used when a request omits a profile |
-| Model download source | HuggingFace or hf-mirror mirror |
-| Autostart, download limit | Shell behavior and base-model download |
-| Safety audit log, AI-generated WAV tag | Records events only; no text or voiceprints |
-| Advanced: port, NUMBA cache, device, CPU threads, log level, dataloader workers, CUDA Graph, CPU compatibility | Troubleshooting and performance |
+Settings use **left-side pages**: one category at a time, with the right pane scrolling on its own instead of one long page:
+
+| Page | Settings | Effect |
+| --- | --- | --- |
+| Appearance & language | UI theme, console language, UI sounds | Shell and UI only; refresh once after saving. The page also links to synthesis defaults |
+| Engine & concurrency | Concurrency level, GPU memory cap, autopilot, streaming first-chunk length, long-sentence split size | How many requests run at once, per-process VRAM cap, first-audio latency, and how long unpunctuated sentences are split |
+| Call & network | Expose to LAN, API Key | Listening address plus auth; comma-separated keys, empty means no auth |
+| Voice & data | Voice profile folder, default voice profile | `ADR_DATA_DIR` / `ADR_TTS_DEFAULT_PROFILE`; changing the folder does not move existing profiles |
+| Download & startup | Model download source, autostart, download limit | HuggingFace or hf-mirror; shell behavior and base-model download |
+| Safety & protection | Safety audit log, AI-generated WAV tag, protect settings, protect export | Audit records events only, no text or voiceprints; both password locks use the local account password |
+| Advanced | Port, NUMBA cache, device, CPU threads, log level, dataloader workers, CUDA Graph, CPU compatibility | Troubleshooting and performance; keep defaults when unsure |
+| Local account | Username, password, sign out | Stores only a PBKDF2-derived value; plaintext never touches disk |
+| Data & reset | Restore initial state | Clears settings, theme/language and onboarding; models, profiles, training output and logs are kept |
 
 These values are **shared by every console and every request**. For example, setting a default voice means callers that omit `profile` get that voice.
 
@@ -303,9 +306,9 @@ Notes:
 
 ## 9. Documentation center
 
-- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / FAQ / API reference) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
+- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / User guide / Troubleshooting / TTS API reference) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
 - All user-facing documents are bundled and readable offline; when online, **Check for updates** compares them with the official repository.
-- Documents with an English version can switch to it. Documents without one **fall back to Chinese with a clear notice** instead of returning an error.
+- All four documents ship in Chinese and English; the language switch works both in the offline drawer and the online docs center (English is read from `docs/en/…`).
 - Search is fuzzy and accepts everyday phrasing (“no sound”, “won't install”, “OOM”, “401”) and maps it to the right document.
 - If the installation package is missing `docs/`, the center explicitly reports that no bundled documents were found rather than pretending everything is up to date.
 

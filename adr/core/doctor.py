@@ -148,7 +148,8 @@ def run_checks(fix: bool = False) -> dict:
     # 1. 设备 / torch -----------------------------------------------
     try:
         import torch
-        from adr.core.device import detect_device
+        from adr.core.device import detect_device, probe_gpu_compat
+        compat = probe_gpu_compat(with_driver=True)
         dev = detect_device()
         add("device", "设备 / GPU",
             "ok" if dev.device == "cuda" else "warn",
@@ -158,17 +159,30 @@ def run_checks(fix: bool = False) -> dict:
             "当前走 CPU 推理 (较慢)。有 NVIDIA 显卡可改用 GPU 安装包; "
             "无独显则忽略此项")
         if dev.device == "cuda":
-            try:
-                props = torch.cuda.get_device_properties(0)
-                vram_gb = round(props.total_memory / 2 ** 30, 1)
-                cap = f"{props.major}.{props.minor}"
-                add("gpu_adapt", "GPU 适配",
-                    "ok" if vram_gb >= 6 else "warn",
-                    f"{props.name}, 显存 {vram_gb}GB, compute capability {cap}",
-                    hint=None if vram_gb >= 6 else
-                    "显存 <6GB: 请使用 4GB/6GB 训练配方, 推理不受影响")
-            except Exception as e:
-                add("gpu_adapt", "GPU 适配", "warn", f"无法读取显卡属性: {e}")
+            vram_gb = round(float(compat["vram_gb"] or 0), 1)
+            sms = ", ".join(sorted(a for a in compat["arch_list"]
+                                   if a.startswith("sm_"))) or "-"
+            add("gpu_adapt", "GPU 适配",
+                "ok" if vram_gb >= 6 else "warn",
+                f"{compat['name']}, 显存 {vram_gb}GB, {compat['arch']} "
+                f"sm_{compat['cc']}, 轮子支持 {compat['support']} "
+                f"(torch {compat['torch']} / CUDA {compat['cuda']}: {sms})",
+                hint=None if vram_gb >= 6 else
+                "显存 <6GB: 请使用 4GB/6GB 训练配方, 推理不受影响")
+        elif compat["cc"]:
+            # 驱动能看到卡但调不动: CPU 轮子 / 轮子缺该算力 / 驱动过旧
+            if not compat["arch_list"]:
+                hint = "如为显卡机器, 请改用 GPU 安装包 (文件名带 -gpu)"
+            elif compat["driver_issue"]:
+                hint = f"请升级 NVIDIA 驱动 (当前 torch 为 CUDA {compat['cuda']} 轮子)"
+            else:
+                hint = (f"{compat['arch']} 卡需 CUDA {compat['channel']} 轮子 "
+                        f"(torch {compat['torch_range']}); 当前包不含该算力, "
+                        "只能 CPU 推理")
+            add("gpu_adapt", "GPU 适配", "warn",
+                f"{compat['name']} ({compat['arch']} sm_{compat['cc']}) 已检测到, "
+                f"但当前 torch 无法调用 — {compat['reason']}",
+                hint=hint)
         else:
             # CPU 版 torch + 机器有 NVIDIA 驱动 → 装了 CPU 包, 属常见"以为用了显卡"
             has_nv = bool(shutil.which("nvidia-smi"))

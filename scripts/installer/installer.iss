@@ -15,8 +15,8 @@
 ; 双包共用同一 AppId: GPU 包装在 CPU 包上 = 原地升级 runtime, 不产生双份安装。
 
 #define MyAppName "ADR Studio"
-#define MyAppVersion "1.3.1-beta.82"
-#define MyAppVersionNumeric "1.3.1.82"
+#define MyAppVersion "1.3.1-beta.83"
+#define MyAppVersionNumeric "1.3.1.83"
 #define MyAppPublisher "未知之致"
 #define MyAppExe "adr-desktop.exe"
 #define ReleaseDir "..\..\desktop\src-tauri\target\release"
@@ -93,6 +93,17 @@ Source: "{#ReleaseDir}\adr-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; 三套控制台 + 设置。
 ; Ship the AGPL-3.0 license text alongside the program (AGPL section 4)
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+; 内置文档中心: 与 /api/adr/v1/docs 白名单一致 (不打包内部计划/审计材料)
+Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\docs\guide.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\demos.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\troubleshooting.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\gpu-compat.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\update-manifest.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\tts-api-spec.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\architecture-design.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\architecture\windows-install-acceptance.md"; DestDir: "{app}\docs\architecture"; Flags: ignoreversion
+Source: "..\..\docs\release-notes-v1.2.0.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#RuntimeDir}\*"; DestDir: "{app}\runtime"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 

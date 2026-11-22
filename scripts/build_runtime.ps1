@@ -20,6 +20,12 @@
 #   CPU (default): torch 2.10.0 from PyPI (Windows PyPI wheels are CPU builds)
 #   GPU (-AllowCuda): torch 2.10.0+cu130 from download.pytorch.org/whl/cu130
 #                     (+ nvidia_* CUDA 库 ~2.5GB); smoke 断言 cuda 可用
+#   GPU 旧卡 (-AllowCuda -CudaChannel cu126): torch 2.10.0+cu126 — 官方矩阵里
+#                     cu126 仍含 Maxwell/Pascal(6.0)/Volta; P106(sm_61) 走
+#                     sm_60 的 minor 兼容。cu128 起去掉 Pascal, cu130 再去掉
+#                     Volta 且 Blackwell 12.0 在 Windows 上只有 SASS。
+#                     用 cu130 时 P106 等卡只能走 CPU (adr/core/device.py 的
+#                     probe_gpu_compat 会判定并回退)。
 #
 # NOT included (by design):
 #   - pretrained_models / G2PWModel  -> downloaded on first start (rt4 bootstrap)
@@ -29,13 +35,33 @@
 [CmdletBinding()]
 param(
     # GPU 包构建: 安装 CUDA torch, 供 GPU 用户开箱即用 (CPU 包为默认线)
-    [switch]$AllowCuda
+    [switch]$AllowCuda,
+    # CUDA 通道: cu126 覆盖 P106/P104/GTX10 (Pascal), cu130 覆盖 Turing→RTX50。
+    # 轮子编译架构不同, 无法一个包通吃 (cu126 无 sm_120, cu130 无 sm_61)。
+    [ValidateSet("cu126", "cu128", "cu130")]
+    [string]$CudaChannel = "cu130"
 )
+
+if (-not $AllowCuda -and $PSBoundParameters.ContainsKey("CudaChannel")) {
+    throw "-CudaChannel 仅与 -AllowCuda 一起使用 (CPU 包固定 PyPI 轮子)"
+}
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+# torch 版本三通道统一 2.10.0 (2.9/2.10 的 cu126 仍含 Pascal), 只换 CUDA 通道
+$TorchVersion = "2.10.0"
+# 冒烟最低架构: cu126 的 Pascal 是 sm_60 SASS (sm_61 卡按 minor 兼容);
+# 新卡通道至少含 Turing (sm_75)
+$CudaMinArch = if ($CudaChannel -eq "cu126") { "sm_60" } else { "sm_75" }
 # 变体隔离目录: CPU/GPU runtime 共存, 重建互不覆盖 (GPU 包装机验证时 CPU runtime 不受影响)
-$OutDir   = if ($AllowCuda) { Join-Path $RepoRoot "build\runtime-gpu" } else { Join-Path $RepoRoot "build\runtime-cpu" }
+# cu130 保持 runtime-gpu (打包脚本既有路径); 旧卡通道单独目录, 避免互相覆盖
+$OutDir = if (-not $AllowCuda) {
+    Join-Path $RepoRoot "build\runtime-cpu"
+} elseif ($CudaChannel -eq "cu130") {
+    Join-Path $RepoRoot "build\runtime-gpu"
+} else {
+    Join-Path $RepoRoot "build\runtime-gpu-$CudaChannel"
+}
 $DlDir    = Join-Path $RepoRoot "build\_dl"
 $ReqFile  = Join-Path $RepoRoot "build\_requirements.txt"
 $PipCache = Join-Path $RepoRoot "build\_pipcache"
@@ -69,7 +95,11 @@ New-Item -ItemType Directory -Force -Path $OutDir, $DlDir, $PipCache | Out-Null
 # 故该文件最终落在 <安装目录>\runtime\BUILD_VARIANT.txt。
 $variantTag = if ($AllowCuda) { "gpu" } else { "cpu" }
 Set-Content -Path (Join-Path $OutDir "BUILD_VARIANT.txt") -Value $variantTag -Encoding ASCII
-Log ("build variant: {0}" -f $variantTag)
+# 壳侧只认 cpu/gpu; CUDA 通道另存一份, 供排障区分 cu126 旧卡包与 cu130 新卡包
+if ($AllowCuda) {
+    Set-Content -Path (Join-Path $OutDir "CUDA_CHANNEL.txt") -Value $CudaChannel -Encoding ASCII
+}
+Log ("build variant: {0} (torch {1}+{2})" -f $variantTag, $TorchVersion, $CudaChannel)
 
 Step "1/7 fetch python-build-standalone (CPython 3.13 win64)"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -211,14 +241,14 @@ Log ("requirements written: {0}" -f $ReqFile)
 Step "4/7 pip install (this downloads ~1 GB, progress bars below)"
 # 4a. torch 栈先行: 后续 requirements 中的 pytorch-lightning 等看到已装即满足
 if ($AllowCuda) {
-    Log "GPU variant: torch/torchaudio 2.10.0+cu130 from download.pytorch.org (~2.5 GB)"
+    Log ("GPU variant: torch/torchaudio {0}+{1} from download.pytorch.org (~2.5 GB)" -f $TorchVersion, $CudaChannel)
     Enter-NativeStep
     & $py -m pip install --prefer-binary --cache-dir $PipCache --no-warn-script-location `
-        --index-url https://download.pytorch.org/whl/cu130 `
-        torch==2.10.0+cu130 torchaudio==2.10.0+cu130
+        --index-url "https://download.pytorch.org/whl/$CudaChannel" `
+        "torch==$TorchVersion+$CudaChannel" "torchaudio==$TorchVersion+$CudaChannel"
     $rc = $LASTEXITCODE
     Exit-NativeStep
-    if ($rc -ne 0) { throw "pip install torch cu130 failed" }
+    if ($rc -ne 0) { throw "pip install torch $CudaChannel failed" }
 } else {
     Log "CPU variant: torch/torchaudio 2.10.0 from PyPI (Windows PyPI wheels are CPU builds)"
     Enter-NativeStep
@@ -415,9 +445,9 @@ try {
     & $py -c "import sys; print('python', sys.version.split()[0]); import torch, torchaudio; print('torch', torch.__version__, 'cuda_available', torch.cuda.is_available())"
     if ($LASTEXITCODE -ne 0) { throw "torch smoke failed" }
     if ($AllowCuda) {
-        # GPU 包的立身之本: cu130 轮子必须真的能见到 CUDA, 否则装出的
-        # "GPU 包" 与 CPU 包无异 (静默回退正是要防的坑)
-        & $py -c "import torch; assert torch.version.cuda is not None, 'not a CUDA torch build'; assert torch.cuda.is_available(), 'CUDA torch installed but cuda unavailable (driver/runtime mismatch?)'; print('GPU variant smoke: CUDA OK,', torch.cuda.get_device_name(0))"
+        # GPU 包的立身之本: 轮子必须真的能见到 CUDA, 且编译架构覆盖目标卡
+        # (cu126 必须含 sm_60 才谈得上 P106; 旧卡包最怕静默装成新卡轮子)
+        & $py -c "import torch; a = torch.cuda.get_arch_list(); assert torch.version.cuda is not None, 'not a CUDA torch build'; assert torch.cuda.is_available(), 'CUDA torch installed but cuda unavailable (driver/runtime mismatch?)'; assert '$CudaMinArch' in a, 'wheel lacks ${CudaMinArch}: ' + str(a); print('GPU variant smoke: CUDA OK,', torch.cuda.get_device_name(0), a)"
         if ($LASTEXITCODE -ne 0) { throw "GPU smoke failed: CUDA not usable in built runtime" }
     }
     & $py -c "import adr, adr.server, adr.models.gsv_engine, adr.models.rvc_engine, adr.models.hub, adr.data.asr; print('adr imports OK')"
@@ -467,6 +497,6 @@ if ($LASTEXITCODE -ne 0) { throw "bytecode strip failed" }
 Log ("bytecode caches stripped: {0}" -f $stripOut)
 
 Step "done"
-$variant = if ($AllowCuda) { "GPU (cu130)" } else { "CPU" }
+$variant = if ($AllowCuda) { "GPU ($CudaChannel, torch $TorchVersion)" } else { "CPU" }
 $sz = (Get-ChildItem $OutDir -Recurse -File | Measure-Object Length -Sum).Sum
 Log ("runtime total: {0:N0} MB  [{1}]  ->  {2}" -f ($sz / 1MB), $variant, $OutDir)

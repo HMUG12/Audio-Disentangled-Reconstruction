@@ -169,6 +169,43 @@ pub(crate) fn engine_status(app: AppHandle) -> serde_json::Value {
     serde_json::json!({ "phase": phase })
 }
 
+/// 启动器仪表盘数据: 壳侧代取 `/system/stats` (带 shell.json 的 API Key)。
+/// 页面直接 fetch 会受 CSP / CORS / 鉴权配置影响 (用户实测链路不刷新),
+/// 走 IPC + 壳内 HTTP 与预热轮询同一通道, 稳定可达。
+#[tauri::command]
+pub(crate) async fn engine_stats(app: AppHandle) -> Result<serde_json::Value, String> {
+    let base = {
+        let state: State<ServerState> = app.state();
+        let v = state.base_url.lock().unwrap().clone();
+        v
+    }
+    .ok_or_else(|| "引擎未就绪".to_string())?;
+    let url = format!("{}/api/adr/v1/system/stats", base.trim_end_matches('/'));
+    let key = shell_config()
+        .api_key
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut req = ureq::get(&url).timeout(Duration::from_secs(2));
+        if !key.is_empty() {
+            req = req.set("X-API-Key", &key);
+        }
+        let body = req
+            .call()
+            .map_err(|e| format!("stats 请求失败: {e}"))?
+            .into_string()
+            .map_err(|e| format!("读取 stats 失败: {e}"))?;
+        serde_json::from_str::<serde_json::Value>(&body)
+            .map_err(|e| format!("解析 stats 失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("内部任务失败: {e}"))?
+}
+
 /// 用户强制放行 (预热页失败/超时的「仍要进入」): 跳启动器, 引擎继续后台加载。
 #[tauri::command]
 pub(crate) fn skip_prewarm(app: AppHandle) {
@@ -429,13 +466,27 @@ pub(crate) fn open_path(path: String) -> Result<(), String> {
 
 /// 左栏「使用文档」/ 快捷条: 读取本地 Markdown, 由启动器内置文档抽屉渲染
 /// (不再调用系统程序打开文件)。路径由壳侧解析 (前端不可传任意路径);
-/// kind 白名单 guide/faq/api。
+/// kind 白名单与控制台文档中心 `/api/adr/v1/docs` 的 `DOC_CATALOG` 完全一致。
 #[tauri::command]
-pub(crate) fn read_docs(kind: Option<String>) -> Result<String, String> {
+pub(crate) fn read_docs(kind: Option<String>, lang: Option<String>) -> Result<String, String> {
+    let en = lang
+        .as_deref()
+        .map(|s| s.trim().eq_ignore_ascii_case("en"))
+        .unwrap_or(false);
     let rel = match kind.as_deref().unwrap_or("guide") {
-        "guide" => "docs/guide.md",
-        "faq" => "docs/troubleshooting.md",
-        "api" => "docs/tts-api-spec.md",
+        "quickstart" => {
+            if en { "docs/en/quickstart.md" } else { "README.md" }
+        }
+        "guide" => {
+            if en { "docs/en/guide.md" } else { "docs/guide.md" }
+        }
+        // faq 是启动器早期入口, 与 troubleshooting 同篇
+        "troubleshooting" | "faq" => {
+            if en { "docs/en/troubleshooting.md" } else { "docs/troubleshooting.md" }
+        }
+        "api" => {
+            if en { "docs/en/tts-api-spec.md" } else { "docs/tts-api-spec.md" }
+        }
         other => return Err(format!("未知文档: {other}")),
     };
     let root = find_repo_root()
@@ -506,24 +557,77 @@ pub(crate) fn complete_setup() -> Result<(), String> {
         .map_err(|e| format!("写入首启配置标记失败: {e}"))
 }
 
+/// 扫 PATH 找可执行文件 (只认 PATH 里的显式目录并回绝对路径, 避免被 cwd 劫持)。
+fn find_on_path(exe: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let cand = dir.join(exe);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+/// 便携运行时目录 (exe 旁的 runtime/); 不存在 → None。
+fn portable_runtime() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.join("runtime");
+    if dir.is_dir() { Some(dir) } else { None }
+}
+
 /// P0: 首启环境自检 (纯本地, 不联网)。前端据此展示通过/告警项。
+///
+/// 解析顺序与 `sidecar::resolve_runtime` / `adr/server/audio_codec.py` 保持一致:
+/// 便携运行时优先, 开发态 (有仓库根) 才回退 `ADR_DESKTOP_PYTHON` / `.venv` /
+/// PATH 里的系统 Python 与 ffmpeg — 避免开发环境实际可用却误报为 X。
 #[tauri::command]
 pub(crate) fn env_check() -> serde_json::Value {
-    let rt = |exe: &str| -> Option<PathBuf> {
-        let base = if let Ok(p) = std::env::current_exe() {
-            p.parent()
-                .map(|d| d.join("runtime"))
-                .filter(|d| d.is_dir())
-                .or_else(find_repo_root)
-        } else {
-            find_repo_root()
-        }?;
-        let p = base.join(exe);
-        if p.is_file() { Some(p) } else { None }
+    let repo = find_repo_root();
+    let rt = portable_runtime();
+
+    // Python: 便携 → 显式指定 → 仓库 .venv → PATH (仅开发态)
+    let py: Option<(PathBuf, &str)> = rt
+        .as_ref()
+        .map(|r| (r.join("python").join("python.exe"), "便携运行时"))
+        .filter(|(p, _)| p.is_file())
+        .or_else(|| {
+            let p = std::env::var("ADR_DESKTOP_PYTHON").ok()?;
+            let p = PathBuf::from(p.trim());
+            if p.is_file() { Some((p, "指定解释器")) } else { None }
+        })
+        .or_else(|| {
+            let p = repo.as_ref()?.join(".venv").join("Scripts").join("python.exe");
+            if p.is_file() { Some((p, "项目虚拟环境")) } else { None }
+        })
+        .or_else(|| {
+            // 打包态无仓库根 → 不回落 PATH (与 sidecar 同口径)
+            repo.as_ref()?;
+            find_on_path("python.exe").map(|p| (p, "系统 Python"))
+        });
+
+    // ffmpeg / ffprobe: 便携 → 仓库 third_party → PATH
+    let tool = |name: &str| -> Option<PathBuf> {
+        rt.as_ref()
+            .map(|r| r.join("bin").join(name))
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                let p = repo.as_ref()?.join("third_party").join("gpt_sovits").join(name);
+                if p.is_file() { Some(p) } else { None }
+            })
+            .or_else(|| find_on_path(name))
+    };
+    let ff = tool("ffmpeg.exe");
+    let fp = tool("ffprobe.exe");
+    let ff_detail = match &ff {
+        Some(p) if fp.is_none() => format!("{} (缺少 ffprobe, 部分格式切片不可用)", p.display()),
+        Some(p) => p.display().to_string(),
+        None => "未找到内置或 PATH 中的 ffmpeg".into(),
     };
 
-    let py = rt("python/python.exe");
-    let ff = rt("bin/ffmpeg.exe");
     let models = check_models();
     let data = adr_data_dir();
     let data_ok = data.as_ref().map(|d| {
@@ -536,10 +640,12 @@ pub(crate) fn env_check() -> serde_json::Value {
 
     let checks = serde_json::json!([
         {"id": "python", "name": "Python 运行时", "ok": py.is_some(),
-         "detail": py.map(|p| p.display().to_string()).unwrap_or_else(|| "未找到便携运行时".into()),
+         "detail": py.as_ref()
+             .map(|(p, src)| format!("{src} · {}", p.display()))
+             .unwrap_or_else(|| "未找到便携运行时或系统 Python".into()),
          "required": true},
         {"id": "ffmpeg", "name": "ffmpeg", "ok": ff.is_some(),
-         "detail": ff.map(|p| p.display().to_string()).unwrap_or_else(|| "未找到内置 ffmpeg".into()),
+         "detail": ff_detail,
          "required": true},
         {"id": "models", "name": "底模权重", "ok": models["ready"].as_bool().unwrap_or(false),
          "detail": format!("{}/{} 已就位", models["found"], models["total"]),
@@ -548,7 +654,9 @@ pub(crate) fn env_check() -> serde_json::Value {
          "detail": data.map(|d| d.display().to_string()).unwrap_or_else(|| "数据目录不可用".into()),
          "required": true},
         {"id": "gpu", "name": "NVIDIA 显卡", "ok": gpu,
-         "detail": if gpu { "已检测到，可启用 CUDA".into() } else { "未检测到，将使用 CPU".to_string() },
+         "detail": if gpu {
+             "已检测到（是否启用 CUDA 以引擎自检为准）".into()
+         } else { "未检测到，将使用 CPU".to_string() },
          "required": false},
     ]);
     let ready = checks.as_array().map(|a| a.iter().all(|c| {

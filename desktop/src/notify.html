@@ -11,7 +11,7 @@
     --card: linear-gradient(160deg, #131a2a, #0e1422);
     --line: #202a44; --txt: #e8ecf4; --sub: #8391ab;
     --err: #f87171; --warn: #fbbf24; --ok: #34d399; --info: #60a5fa;
-    --shadow: 0 18px 40px rgba(0, 0, 0, .55);
+    --shadow: 0 2px 6px rgba(0, 0, 0, .3);   /* 小半径投影, 不被透明窗边界裁成"方框" */
     --chip-bg: #1b2438; --x: #7c8aa5; --x-hover: #e8ecf4;
   }
   /* default: 浅蓝手绘风 */
@@ -20,7 +20,7 @@
     --card: #FFFFFF;
     --line: #DCEBFB; --txt: #1A202C; --sub: #718096;
     --err: #DC2626; --warn: #B7791F; --ok: #2F855A; --info: #2B6CB0;
-    --shadow: 0 18px 40px rgba(94, 170, 247, .24);
+    --shadow: 0 2px 6px rgba(94, 170, 247, .28);
     --chip-bg: #EAF4FF; --x: #718096; --x-hover: #1A202C;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -34,8 +34,10 @@
     position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) 24px;
     gap: 12px; align-items: start; height: 100%;
     padding: 16px 14px 18px 18px; border-radius: 14px;
-    background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
-    overflow: hidden; animation: slide .28s cubic-bezier(.2, .9, .25, 1) both;
+    /* 无边框: 透明窗口下描边会被看成"方框", 只用阴影与左侧色条区分层级 */
+    background: var(--card); border: none; box-shadow: var(--shadow);
+    overflow: hidden; animation: drop .34s cubic-bezier(.2, .9, .25, 1) both;
+    cursor: pointer;
   }
   /* 左侧等级光条 */
   .card::before {
@@ -86,8 +88,8 @@
     background: var(--accent, var(--info)); opacity: .55; transform-origin: left center;
     animation: life 8s linear forwards;
   }
-  @keyframes slide {
-    from { opacity: 0; transform: translateX(26px) scale(.98); }
+  @keyframes drop {
+    from { opacity: 0; transform: translateY(-26px) scale(.98); }
     to { opacity: 1; transform: none; }
   }
   @keyframes life { from { transform: scaleX(1); } to { transform: scaleX(0); } }
@@ -128,8 +130,30 @@
 
   function close() {
     clearTimeout(timer);
+    stopRing();
     if (T && T.core) T.core.invoke("notify_close").catch(function () {});
     else window.close();
+  }
+
+  // 持续 2s 的警示音: 分级音色循环播放, 2s 后强制停止 (点击关闭也立即停)
+  let ring = null;
+  function stopRing() {
+    if (!ring) return;
+    try { ring.pause(); } catch (_) {}
+    ring = null;
+  }
+  function alertSound(level) {
+    stopRing();
+    const name = level === "err" ? "err" : (level === "warn" ? "warn" : "notify");
+    try {
+      const a = new Audio("assets/sfx/" + name + ".wav");
+      a.volume = 0.5;
+      a.loop = true;
+      const p = a.play();
+      if (p && p.catch) p.catch(function () {});
+      ring = a;
+      setTimeout(stopRing, 2000);
+    } catch (_) {}
   }
 
   function render(p) {
@@ -139,12 +163,16 @@
     tag.textContent = (TAGS[lang()] || TAGS.zh)[level];
     ttl.textContent = (p && p.title) || "ADR Studio";
     bd.textContent = (p && p.body) || "";
-    // 重启倒计时动画
+    // 重启下滑 + 倒计时动画 (复用窗口时也重新播放入场)
+    card.style.animation = "none";
+    void card.offsetWidth;
+    card.style.animation = "";
     life.style.animation = "none";
     void life.offsetWidth;
     life.style.animation = "";
     clearTimeout(timer);
     timer = setTimeout(close, 8000);
+    alertSound(level);
   }
 
   function load() {
@@ -154,9 +182,15 @@
 
   // Rust 侧复用窗口时用 eval 调这个刷新内容
   window.__adrNotify = load;
-  document.getElementById("x").addEventListener("click", close);
+  document.getElementById("x").addEventListener("click", function (e) {
+    e.stopPropagation();
+    close();
+  });
+  // 点击通知主体 → 唤起主窗口并关闭 (x 除外)
   card.addEventListener("click", function (e) {
-    if (e.target.id !== "x") close();
+    if (e.target.id === "x") return;
+    if (T && T.core) T.core.invoke("notify_focus_main").catch(function () {});
+    close();
   });
 
   if (T && T.core) load();

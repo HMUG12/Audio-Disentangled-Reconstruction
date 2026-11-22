@@ -194,7 +194,8 @@ class BigVGANVocoder(BaseVocoder):
     def _load_model(self, pt_file: Path, cfg_dict: dict, device: str) -> None:
         """加载 BigVGAN 内部模型。"""
         if device == "auto":
-            device = "cuda" if torch.cuda.is_available() else "cpu"
+            from adr.core.device import cuda_callable
+            device = "cuda" if cuda_callable() else "cpu"
 
         # 批次66 #6: 用导入时捕获的 AttrDict, env 已不在 sys.modules
         h = _ATTRDICT(cfg_dict)

@@ -359,6 +359,12 @@ pub fn account_reset() -> Result<(), String> {
     }
     LOGGED_IN.store(false, Ordering::Relaxed);
     clear_session();
+    // 账号重置 = 回到首次启动: 连同首启引导标记一起清掉, 否则重设密码后
+    // 向导不再出现 (用户实测「重置账户后引导没有重置」)。模型/声音档案/
+    // 训练产物都在数据目录的其他位置, 不受影响。
+    if let Some(p) = crate::system::setup_flag_path() {
+        let _ = std::fs::remove_file(p);
+    }
     crate::lifecycle::proc_log("account", "用户通过「忘记密码」重置本机账号");
     Ok(())
 }

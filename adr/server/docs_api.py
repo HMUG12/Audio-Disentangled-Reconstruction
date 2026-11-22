@@ -1,7 +1,8 @@
 """内置文档中心 API — 本地全量 + 官方仓库增量 + 中英双语 + 模糊搜索。
 
-范围 (与产品口径一致): 仅用户文档 / API 规范 / 发布说明。
-内部计划 (m*-plan、审计、路线图) 一律不进入白名单, 避免经公开服务外泄。
+范围 (与产品口径一致): 仅用户文档 / API 规范。
+内部计划 (m*-plan、审计、路线图) 与过期的发布说明一律不进入白名单,
+避免经公开服务外泄, 也避免文档中心与《使用指南》口径不一致。
 
 路由 (挂 /api/adr/v1/docs):
   GET  /              文档索引 (?lang=zh|en)
@@ -9,8 +10,8 @@
   GET  /check         与官方仓库逐篇比对 sha256, 返回有更新的 slug
   GET  /{slug}        读单篇 Markdown (?lang=&source=local|online)
 
-语言口径: 请求语言优先, 该篇没有对应语言文件时回落中文并在响应里
-标 ``lang/fallback`` — 前端据此提示「英文版待补」, 而不是报错或空白。
+语言口径: 白名单内每篇都必须同时提供 zh / en 文件 (目录页的语言开关才能
+真正切换); 否则不应该放进 DOC_CATALOG。
 
 零新依赖: urllib + hashlib + difflib; 网络失败一律降级为本地结果。
 """
@@ -37,64 +38,41 @@ DEFAULT_ONLINE_BASE = (
 
 @dataclass(frozen=True)
 class DocEntry:
-    """白名单条目: 双语分组/摘要兜底 + 各语言仓库路径。"""
+    """白名单条目: 双语短标题/分组/摘要兜底 + 各语言仓库路径。"""
 
+    title: dict[str, str]
     group: dict[str, str]
     desc: dict[str, str]
     paths: dict[str, str]
 
 
-# slug -> 条目。只列用户可读文档; m*/audit/implementation-plan 等内部材料不在白名单。
+# slug -> 条目。只列用户可读、且与《使用指南》口径一致的文档;
+# m*/audit/implementation-plan/旧发布说明等内部材料不在白名单。
+# 约束: 每篇必须同时有 zh / en 两个文件, 否则文档中心的中英切换会静默回落。
 DOC_CATALOG: dict[str, DocEntry] = {
     "quickstart": DocEntry(
+        title={"zh": "快速上手", "en": "Quick start"},
         group={"zh": "入门", "en": "Getting started"},
         desc={"zh": "安装、启动与第一次语音合成", "en": "Install, launch and synthesize your first clip"},
         paths={"zh": "README.md", "en": "docs/en/quickstart.md"},
     ),
     "guide": DocEntry(
+        title={"zh": "使用指南", "en": "User guide"},
         group={"zh": "入门", "en": "Getting started"},
         desc={"zh": "控制台逐屏说明、合成与训练流程、导出与调用", "en": "Screen-by-screen tour, synthesis and training flows"},
         paths={"zh": "docs/guide.md", "en": "docs/en/guide.md"},
     ),
-    "demos": DocEntry(
-        group={"zh": "入门", "en": "Getting started"},
-        desc={"zh": "每个功能的操作方式与预期结果", "en": "How each feature behaves and what to expect"},
-        paths={"zh": "docs/demos.md"},
-    ),
     "troubleshooting": DocEntry(
+        title={"zh": "故障排查", "en": "Troubleshooting"},
         group={"zh": "指南", "en": "Guides"},
         desc={"zh": "启动失败、显存不足、合成异常、训练中断的排查路径", "en": "Startup, VRAM, synthesis and training failure playbooks"},
         paths={"zh": "docs/troubleshooting.md", "en": "docs/en/troubleshooting.md"},
     ),
-    "gpu": DocEntry(
-        group={"zh": "指南", "en": "Guides"},
-        desc={"zh": "显卡档位、显存需求与降级策略", "en": "GPU tiers, VRAM needs and fallbacks"},
-        paths={"zh": "docs/gpu-compat.md"},
-    ),
-    "install": DocEntry(
-        group={"zh": "指南", "en": "Guides"},
-        desc={"zh": "Windows 安装包验收清单", "en": "Windows installer acceptance checklist"},
-        paths={"zh": "docs/architecture/windows-install-acceptance.md"},
-    ),
-    "update": DocEntry(
-        group={"zh": "指南", "en": "Guides"},
-        desc={"zh": "增量更新包的结构与校验方式", "en": "Incremental update package layout and verification"},
-        paths={"zh": "docs/update-manifest.md"},
-    ),
     "api": DocEntry(
+        title={"zh": "TTS API 规范", "en": "TTS API reference"},
         group={"zh": "开发", "en": "Developers"},
         desc={"zh": "HTTP / WebSocket 接口与参数", "en": "HTTP and WebSocket endpoints and parameters"},
-        paths={"zh": "docs/tts-api-spec.md"},
-    ),
-    "arch": DocEntry(
-        group={"zh": "开发", "en": "Developers"},
-        desc={"zh": "模块分层、运行时与数据流", "en": "Module layers, runtime and data flow"},
-        paths={"zh": "docs/architecture-design.md"},
-    ),
-    "release": DocEntry(
-        group={"zh": "发布", "en": "Releases"},
-        desc={"zh": "上一版变更与已知问题", "en": "Previous release changes and known issues"},
-        paths={"zh": "docs/release-notes-v1.2.0.md"},
+        paths={"zh": "docs/tts-api-spec.md", "en": "docs/en/tts-api-spec.md"},
     ),
 }
 
@@ -217,7 +195,7 @@ def docs_index(lang: str = ""):
             continue
         out.append({
             "slug": slug,
-            "title": t or entry.desc[want],
+            "title": entry.title[want],
             "group": entry.group[want],
             "summary": _summary(rel, text, entry.desc[want]),
             "updated": stamp,
@@ -270,9 +248,10 @@ def docs_search(
     for slug, entry in DOC_CATALOG.items():
         actual, rel = _pick(entry, want)
         try:
-            title, text, stamp = _read_local(rel)
+            _h1, text, stamp = _read_local(rel)
         except HTTPException:
             continue
+        title = entry.title[want]
         t_low = title.lower()
         d_low = entry.desc[want].lower()
         hay = text.lower()
@@ -383,7 +362,7 @@ def docs_read(slug: str, source: str = "local", lang: str = ""):
         origin = "local"
     return {
         "slug": slug,
-        "title": t or entry.desc[actual],
+        "title": entry.title[actual],
         "group": entry.group[want],
         "summary": _summary(rel, text, entry.desc[actual]),
         "updated": stamp,

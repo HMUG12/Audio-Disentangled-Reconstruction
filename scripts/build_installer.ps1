@@ -19,8 +19,8 @@ param(
     # 批次70 (Q2): 干跑 — 只验版本/合规门禁与前置 (ISCC / tauri CLI / runtime),
     # 不编译不签名; 门禁必须过 (硬失败), 前置缺失仅 WARN。成功结尾输出 DRY RUN OK。
     [switch]$DryRun,
-    # 命名规则 (2026-11-15): 默认一律打 <base>-beta.<自 v<base> 起的提交数> 包
-    # (当前 1.3.1-beta.92); 只有明确宣布正式版时才传 -Official 去掉后缀。
+    # 命名规则 (2026-11-15): 默认一律打 <base>-beta.<自 v<base> 起的提交数> 包;
+    # 只有明确宣布正式版时才传 -Official 去掉后缀。
     [switch]$Official
 )
 $ErrorActionPreference = "Stop"

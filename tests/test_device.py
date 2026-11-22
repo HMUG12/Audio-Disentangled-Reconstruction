@@ -63,6 +63,44 @@ def test_vram_presets_keys():
         assert "precision" in preset
 
 
+def test_wheel_support_range_p106_to_5090():
+    """cu130 轮子 (sm_75/80/86/90/100/120) 对 P106→5090 的判定。"""
+    from adr.core.device import wheel_support
+
+    wheel = ["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"]
+    assert wheel_support((6, 1), wheel) == "unsupported"   # P106/P104, GTX 10 (Pascal)
+    assert wheel_support((7, 0), wheel) == "unsupported"   # V100 (Volta)
+    assert wheel_support((7, 5), wheel) == "native"        # RTX 20 / T4 (Turing)
+    assert wheel_support((8, 6), wheel) == "native"        # RTX 30 / A2000 (Ampere)
+    assert wheel_support((8, 9), wheel) == "compat"        # RTX 40 (借 sm_86 cubin)
+    assert wheel_support((9, 0), wheel) == "native"        # H100
+    assert wheel_support((12, 0), wheel) == "native"       # RTX 50 (Blackwell)
+
+
+def test_wheel_support_legacy_wheel_covers_pascal():
+    """cu126 轮子 (含 sm_60) 让 P106(sm_61) 走 minor 兼容。"""
+    from adr.core.device import wheel_support
+
+    legacy = ["sm_50", "sm_60", "sm_70", "sm_75", "sm_80", "sm_86", "sm_90"]
+    assert wheel_support((6, 1), legacy) == "compat"
+
+
+def test_arch_table_and_precision_gates():
+    """架构表覆盖 P106→5090; bf16/fp16 按算力收口。"""
+    from adr.core.device import GPU_ARCHS, describe_arch, safe_precision
+
+    assert describe_arch((6, 1))["name"] == "Pascal"
+    assert describe_arch((7, 5))["name"] == "Turing"
+    assert describe_arch((8, 6))["name"] == "Ampere"
+    assert describe_arch((8, 9))["name"] == "Ada Lovelace"
+    assert describe_arch((12, 0))["name"] == "Blackwell"
+    assert describe_arch((13, 0))["name"] == "Blackwell"   # 未知新卡按主版本推断
+    assert safe_precision("bf16", (6, 1)) == "fp16"
+    assert safe_precision("bf16", (8, 6)) == "bf16"
+    assert safe_precision("fp16", (5, 2)) == "fp32"
+    assert (6, 1) in GPU_ARCHS and (12, 0) in GPU_ARCHS
+
+
 def test_setup_device_cuda_fallback_when_unavailable(monkeypatch, caplog):
     """请求 cuda 但 torch.cuda.is_available()=False → warning + 回退 cpu (批次41b)。"""
     import logging

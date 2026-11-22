@@ -265,7 +265,8 @@ def compute_mel(
         device: 'cuda' / 'cpu' (None 自动)
     """
     if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+        from adr.core.device import cuda_callable
+        device = "cuda" if cuda_callable() else "cpu"
 
     if fmax is None:
         fmax = sample_rate / 2.0
@@ -344,7 +345,8 @@ def compute_mel_bigvgan(
     训练数据 (npz) 与推理必须用本函数, 否则训练/声码器域错位。
     """
     if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+        from adr.core.device import cuda_callable
+        device = "cuda" if cuda_callable() else "cpu"
 
     y = torch.from_numpy(waveform).float()
     if y.ndim == 1:

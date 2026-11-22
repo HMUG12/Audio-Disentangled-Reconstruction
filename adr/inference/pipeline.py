@@ -85,7 +85,8 @@ class InferPipeline:
 
         # Device
         if self.config.device == "auto":
-            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            from adr.core.device import cuda_callable
+            self.device = torch.device("cuda" if cuda_callable() else "cpu")
         else:
             self.device = torch.device(self.config.device)
 

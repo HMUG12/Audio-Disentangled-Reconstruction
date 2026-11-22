@@ -135,9 +135,10 @@ class Trainer:
         self.config = config or TrainerConfig()
         self.log = get_logger("adr.training")
 
-        # 设备
+        # 设备 (auto 以「轮子能否真正执行」为准: Pascal 配新轮子会回落 CPU)
+        from adr.core.device import cuda_callable
         if self.config.device == "auto":
-            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            self.device = torch.device("cuda" if cuda_callable() else "cpu")
         else:
             self.device = torch.device(self.config.device)
 
@@ -146,7 +147,7 @@ class Trainer:
         torch.manual_seed(seed)
         random.seed(seed)
         np.random.seed(seed)
-        if torch.cuda.is_available():
+        if cuda_callable():
             torch.cuda.manual_seed_all(seed)
         if self.config.deterministic:
             torch.backends.cudnn.deterministic = True

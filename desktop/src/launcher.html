@@ -54,11 +54,12 @@
     --save-bg: #5EAAF7; --save-line: #5EAAF7; --save-txt: #FFFFFF; --save-hover: #4A9AEB;
     --save-shadow: 0 4px 12px rgba(94, 170, 247, 0.3);
   }
-  [data-theme="default"] #set::-webkit-scrollbar { width: 8px; }
-  [data-theme="default"] #set::-webkit-scrollbar-thumb { background: #CFE3FA; border-radius: 8px; }
-  [data-theme="default"] #set::-webkit-scrollbar-track { background: transparent; }
+  [data-theme="default"] .st-pane::-webkit-scrollbar { width: 8px; }
+  [data-theme="default"] .st-pane::-webkit-scrollbar-thumb { background: #CFE3FA; border-radius: 8px; }
+  [data-theme="default"] .st-pane::-webkit-scrollbar-track { background: transparent; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; }
+  html { height: 100%; background: var(--bg); }
+  body { height: 100%; }
   body {
     font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     background: var(--bg); color: var(--txt); height: 100vh;
@@ -359,6 +360,8 @@
     box-shadow: var(--modal-shadow); padding: 16px 18px; }
   .tour-tip > img { width: 64px; height: 64px; object-fit: contain; flex: none;
     border-radius: 12px; background: var(--tag-bg); }
+  /* 吉祥物暂时隐藏 (恢复显示时删除本段) */
+  .tour-tip > img { display: none; }
   .tour-body { flex: 1; min-width: 0; }
   .tour-step { font-size: 10.5px; letter-spacing: 1px; color: var(--brand); font-weight: 650; }
   .tour-body h3 { font-size: 15px; margin: 2px 0 5px; }
@@ -479,15 +482,35 @@
     border-color: var(--card-line); }
   #docs-ov .adr-docs-head { min-height: 52px; padding: 0 16px;
     border-bottom-color: var(--sep); background: var(--tag-bg); }
-  #docs-ov .adr-docs-body { grid-template-columns: 168px minmax(0, 1fr); }
+  #docs-ov .adr-docs-body { grid-template-columns: 190px minmax(0, 1fr); }
   #docs-ov .adr-docs-list { background: var(--tag-bg); border-right-color: var(--sep);
-    padding: 10px 8px; }
+    padding: 10px 8px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
   #docs-ov .adr-docs-list button { width: 100%; text-align: left; font-family: inherit;
     font-size: 12.5px; cursor: pointer; color: var(--muted); background: none;
-    border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; }
+    border: 1px solid transparent; border-radius: 8px; padding: 7px 10px; }
   #docs-ov .adr-docs-list button:hover { color: var(--txt); background: var(--field); }
   #docs-ov .adr-docs-list button.on { color: var(--brand); background: var(--code-bg);
     border-color: var(--focus); font-weight: 600; }
+  #docs-ov .docs-search { width: 100%; flex: none; font-family: inherit; font-size: 12px;
+    color: var(--txt); background: var(--field); border: 1px solid var(--tag-line);
+    border-radius: 8px; padding: 6px 9px; outline: none; }
+  #docs-ov .docs-search:focus { border-color: var(--focus); }
+  #docs-ov .docs-items { display: flex; flex-direction: column; gap: 2px; min-height: 0;
+    overflow-y: auto; }
+  #docs-ov .docs-group { font-size: 10px; letter-spacing: 1.2px; color: var(--faint);
+    padding: 9px 10px 3px; }
+  #docs-ov .docs-empty { font-size: 11.5px; color: var(--dim); padding: 12px 10px; }
+  #docs-ov .docs-lang { display: flex; gap: 2px; border: 1px solid var(--tag-line);
+    border-radius: 999px; padding: 2px; margin-right: 8px; }
+  #docs-ov .docs-lang button { font-family: inherit; font-size: 11px; padding: 2px 9px;
+    border: none; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+  #docs-ov .docs-lang button.on { background: var(--code-bg); color: var(--brand); }
+  #docs-ov .docs-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 11.5px; color: var(--dim); padding: 6px 0 10px;
+    border-bottom: 1px solid var(--sep); margin-bottom: 12px; }
+  #docs-ov .docs-meta .tag { font-size: 10.5px; color: var(--tag-txt);
+    background: var(--tag-bg); border: 1px solid var(--tag-line); border-radius: 999px;
+    padding: 1px 8px; }
   #docs-ov .adr-docs-main { padding: 4px 22px 32px; }
   #docs-ov .adr-doc { max-width: none; }
   #docs-ov .adr-docs-x { border-color: var(--tag-line); }
@@ -570,32 +593,53 @@
   #about .ab-note { font-size: 11px; line-height: 1.7; color: var(--faint);
     border-top: 1px solid var(--sep); padding-top: 14px; }
 
-  /* 全局设置 (P0: 由模态框升级为整页; 保存栏吸底, 顶部导航吸顶) */
+  /* 全局设置 (P0: 由模态框升级为整页; 左侧分页导航, 右侧单页内容, 不整页滚动) */
   /* 用 visibility 代替 display:none, 否则出/入都没有过渡; 淡出结束后才隐藏 */
   #set-ov { position: fixed; inset: 0; z-index: 70; display: block; background: var(--bg);
     opacity: 0; visibility: hidden;
     transition: opacity .2s ease, visibility 0s linear .2s; }
   #set-ov.on { opacity: 1; visibility: visible; transition: opacity .2s ease; }
   #set {
-    width: 100%; height: 100%; overflow-y: auto; background: var(--bg);
-    padding: 0 max(20px, calc((100% - 920px) / 2)) 96px;
-    position: relative;
+    width: 100%; height: 100%; overflow: hidden; background: var(--bg);
+    padding: 0 max(18px, calc((100% - 1000px) / 2));
+    position: relative; display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     transition: transform .2s ease, opacity .2s ease;
   }
   #set-ov #set { transform: translateY(14px); opacity: 0; }
   #set-ov.on #set { transform: none; opacity: 1; }
-  #set .st-top { position: sticky; top: 0; z-index: 4; background: var(--bg);
-    padding: 20px 0 10px; border-bottom: 1px solid var(--sep); margin-bottom: 8px; }
-  .st-nav { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 12px; }
-  .st-nav a { font-size: 11.5px; font-weight: 600; color: var(--muted); cursor: pointer;
-    border: 1px solid var(--tag-line); border-radius: 999px; padding: 5px 11px; text-decoration: none; }
-  .st-nav a:hover { color: var(--brand); border-color: var(--focus); }
-  #set .st-close { position: fixed; top: 14px; right: 18px; z-index: 6; width: 28px; height: 28px;
+  #set .st-top { position: relative; z-index: 4; background: var(--bg);
+    padding: 16px 0 10px; border-bottom: 1px solid var(--sep); }
+  .st-main { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 20px;
+    min-height: 0; padding-top: 12px; }
+  .st-nav { display: flex; flex-direction: column; gap: 3px; margin-top: 0; min-height: 0; }
+  .st-nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+    border: 1px solid transparent; border-radius: 9px; padding: 8px 11px;
+    text-decoration: none; transition: color .14s, background .14s, border-color .14s; }
+  .st-nav a::after { content: "›"; color: var(--faint); font-size: 13px; }
+  .st-nav a:hover { color: var(--txt); background: var(--tag-bg); border-color: var(--tag-line); }
+  .st-nav a.on { color: var(--brand); background: var(--code-bg); border-color: var(--card-hover-line); }
+  .st-nav a.on::after { color: var(--brand); }
+  .st-pages { min-height: 0; min-width: 0; }
+  .st-page { display: none; height: 100%; min-height: 0; }
+  .st-page.on { display: block; animation: riseIn .22s cubic-bezier(.22, .8, .3, 1) both; }
+  .st-pane { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    padding: 0 8px 14px 0; }
+  .st-pane::-webkit-scrollbar { width: 8px; }
+  .st-pane::-webkit-scrollbar-thumb { background: var(--tag-line); border-radius: 8px; }
+  .st-pane::-webkit-scrollbar-track { background: transparent; }
+  .st-pane > .st-sec:first-child { margin-top: 0; border-top: none; padding-top: 0; }
+  #set .st-close { position: absolute; top: 14px; right: 18px; z-index: 6; width: 28px; height: 28px;
     display: grid; place-items: center; color: var(--dim); font-size: 18px;
     cursor: pointer; border-radius: 8px; border: none; background: none; }
   #set .st-close:hover { color: var(--txt); background: var(--close-hover-bg); }
   .st-title { font-size: 19px; font-weight: 700; margin-bottom: 3px; }
-  .st-sub { font-size: 11.5px; color: var(--dim); margin-bottom: 14px; }
+  .st-sub { font-size: 11.5px; color: var(--dim); }
+  .st-sec { font-size: 11.5px; font-weight: 650; color: var(--brand); letter-spacing: 1px;
+    margin: 16px 0 6px; border-top: 1px solid var(--sep); padding-top: 13px; }
+  .st-sec-note { font-size: 11px; font-weight: 400; color: var(--dim); letter-spacing: 0;
+    margin-left: 6px; }
   .st-jump { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
     background: var(--tag-bg); border: 1px solid var(--card-hover-line); border-radius: 12px;
     padding: 12px 14px; cursor: pointer; font-family: inherit; color: var(--strong); }
@@ -633,10 +677,9 @@
   .st-adv summary { font-size: 12px; color: var(--tag-txt); cursor: pointer; user-select: none; }
   .st-adv summary:hover { color: var(--brand); }
   .st-adv[open] summary { margin-bottom: 6px; }
-  .st-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+  .st-foot { position: relative; z-index: 5;
     display: flex; align-items: center; gap: 12px;
-    padding: 12px max(20px, calc((100% - 920px) / 2));
-    background: var(--bg); border-top: 1px solid var(--sep);
+    padding: 12px 0; background: var(--bg); border-top: 1px solid var(--sep);
     box-shadow: 0 -8px 24px #0000000a; }
   .st-foot .st-eff { font-size: 11px; color: var(--warn); margin-right: auto; }
   .st-danger { background: none; border: 1px solid var(--danger, #d9534f); color: var(--danger, #d9534f);
@@ -791,17 +834,21 @@
     <aside class="adr-docs-panel" role="dialog" aria-modal="true" aria-labelledby="docs-title">
       <div class="adr-docs-head">
         <b id="docs-title">使用文档</b>
-        <span class="adr-docs-badge">内置</span>
+        <span class="adr-docs-badge" id="docs-badge">文档中心</span>
         <span class="adr-docs-spacer"></span>
+        <span class="docs-lang" id="docs-lang" role="group" aria-label="文档语言">
+          <button type="button" data-lang="zh" class="on">中文</button>
+          <button type="button" data-lang="en">EN</button>
+        </span>
         <button class="adr-docs-x" type="button" data-docs-close title="关闭">✕</button>
       </div>
       <div class="adr-docs-body">
         <nav class="adr-docs-list" id="docs-list" aria-label="文档目录">
-          <button type="button" data-doc="guide" class="on">快速上手</button>
-          <button type="button" data-doc="faq">常见问题</button>
-          <button type="button" data-doc="api">API 参考</button>
+          <input class="docs-search" id="docs-search" type="search" placeholder="搜索标题或摘要…" autocomplete="off" spellcheck="false">
+          <div class="docs-items" id="docs-items"></div>
         </nav>
         <div class="adr-docs-main">
+          <div class="docs-meta" id="docs-meta"></div>
           <div class="adr-doc" id="docs-body"></div>
         </div>
       </div>
@@ -868,181 +915,264 @@
       <button class="st-close" id="set-x" title="关闭">✕</button>
       <div class="st-top">
         <div class="st-title">全局设置</div>
-        <div class="st-sub">外观与语言、引擎、网络、账号、数据都在这一个页面；改动保存后引擎相关项下次启动生效。</div>
-        <div class="st-nav">
-          <a data-go="g-look">外观与语言</a>
-          <a data-go="g-call">调用与网络</a>
-          <a data-go="g-voice">声音档案</a>
-          <a data-go="g-engine">下载与启动</a>
-          <a data-go="g-safety">声音安全</a>
-          <a data-go="g-account">本地账号</a>
-          <a data-go="g-reset">数据与重置</a>
-        </div>
+        <div class="st-sub">左侧分页逐项设置；引擎相关项保存后下次启动生效。</div>
       </div>
 
-      <div class="st-sec" id="g-look">外观与语言</div>
-      <div class="st-row">
-        <span>界面主题</span>
-        <span class="st-inline">
-          <label><input type="radio" name="st-theme" value="default"> 浅蓝（默认）</label>
-          <label><input type="radio" name="st-theme" value="classic"> 经典绿</label>
-        </span>
-      </div>
-      <div class="st-row">
-        <span>控制台语言</span>
-        <span class="st-inline">
-          <label><input type="radio" name="st-lang" value="zh"> 中文</label>
-          <label><input type="radio" name="st-lang" value="en"> English</label>
-        </span>
-      </div>
-      <div class="st-row">
-        <span>界面音效<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">进入控制台、保存反馈与引擎就绪时播放轻提示音。</small></span>
-        <input type="checkbox" id="st-sound">
-      </div>
-      <div class="st-hint">主题与语言只在这个设置页切换；已打开的控制台页面保存后刷新一次即可同步。</div>
+      <div class="st-main">
+        <nav class="st-nav" aria-label="设置分页">
+          <a data-page="look" class="on">外观与语言</a>
+          <a data-page="engine">引擎与并发</a>
+          <a data-page="call">调用与网络</a>
+          <a data-page="voice">声音与数据</a>
+          <a data-page="start">下载与启动</a>
+          <a data-page="safety">安全与保护</a>
+          <a data-page="advanced">高级设置</a>
+          <a data-page="account">本地账号</a>
+          <a data-page="reset">数据与重置</a>
+        </nav>
 
-      <button class="st-jump" id="st-open-synth" type="button">
-        <span><b>合成默认值</b><small>控制台里的改动是临时的；这里保存的才是每次启动的默认值</small></span>
-        <i>打开 →</i>
-      </button>
+        <div class="st-pages">
+          <!-- 1. 外观与语言 -->
+          <section class="st-page on" data-page="look">
+            <div class="st-pane">
+              <div class="st-sec">外观与语言</div>
+              <div class="st-row">
+                <span>界面主题</span>
+                <span class="st-inline">
+                  <label><input type="radio" name="st-theme" value="default"> 浅蓝（默认）</label>
+                  <label><input type="radio" name="st-theme" value="classic"> 经典绿</label>
+                </span>
+              </div>
+              <div class="st-row">
+                <span>控制台语言</span>
+                <span class="st-inline">
+                  <label><input type="radio" name="st-lang" value="zh"> 中文</label>
+                  <label><input type="radio" name="st-lang" value="en"> English</label>
+                </span>
+              </div>
+              <div class="st-row">
+                <span>界面音效<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">进入控制台、保存反馈与引擎就绪时播放轻提示音。</small></span>
+                <input type="checkbox" id="st-sound">
+              </div>
+              <div class="st-hint">主题与语言只在这个设置页切换；已打开的控制台页面保存后刷新一次即可同步。</div>
 
-      <div class="st-sec" id="g-call">调用与网络</div>
-      <div class="st-row">
-        <span>对外提供调用 (局域网)</span>
-        <input type="checkbox" id="st-lan">
-      </div>
-      <div class="st-hint">本机局域网地址: <code id="st-lan-ip">…</code> · 引擎地址: <code id="st-lan-url">…</code> <a id="st-copy-url" style="display:none">复制</a></div>
-      <div class="st-row st-input-row">
-        <span>API Key (多把逗号分隔)</span>
-        <input type="text" id="st-key" placeholder="留空 = 不鉴权；仅本机调用时可留空" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="st-hint">开启局域网后调用方请求头需带 <code>Authorization: Bearer &lt;key&gt;</code>。</div>
+              <button class="st-jump" id="st-open-synth" type="button">
+                <span><b>合成默认值</b><small>控制台里的改动是临时的；这里保存的才是每次启动的默认值</small></span>
+                <i>打开 →</i>
+              </button>
+            </div>
+          </section>
 
-      <div class="st-sec" id="g-voice">声音档案</div>
-      <div class="st-row st-input-row">
-        <span>存放目录</span>
-        <input type="text" id="st-datadir" placeholder="留空 = 默认位置 (%LOCALAPPDATA%\ADR\data)" spellcheck="false">
-      </div>
-      <div class="st-hint">当前生效: <code id="st-datadir-now">…</code> <a id="st-open-data">打开</a> · 更改后旧目录档案不会自动迁移，需手动复制。</div>
-      <div class="st-row st-input-row">
-        <span>默认声音档案</span>
-        <input type="text" id="st-profile" list="st-profiles" placeholder="留空 = 每次手动选择" spellcheck="false">
-        <datalist id="st-profiles"></datalist>
-      </div>
+          <!-- 2. 引擎与并发 -->
+          <section class="st-page" data-page="engine">
+            <div class="st-pane">
+              <div class="st-sec">引擎与并发<span class="st-sec-note">保存后下次启动引擎生效</span></div>
+              <div class="st-row">
+                <span>并发强度<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">自动 = 按显卡与显存推荐；越高同时合成的请求越多，显存占用也越高。</small></span>
+                <span class="st-inline">
+                  <select id="st-strength">
+                    <option value="">自动（按硬件）</option>
+                    <option value="low">省资源（单并发）</option>
+                    <option value="mid">偏省（低并发）</option>
+                    <option value="balanced">均衡</option>
+                    <option value="strong">高并发</option>
+                    <option value="max">最大</option>
+                  </select>
+                </span>
+              </div>
+              <div class="st-row st-input-row">
+                <span>显存上限占比 (0.1–1.0)</span>
+                <input type="number" id="st-gpu" min="0.1" max="1" step="0.05" placeholder="留空 = 不限制">
+              </div>
+              <div class="st-hint">多任务并行时限制单进程可用的显存比例，避免相邻任务互相挤爆显存。</div>
+              <div class="st-row">
+                <span>自动微调 (Autopilot)<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">运行中按显存与负载自动调整批大小与调度；关闭后固定按上面的档位执行。</small></span>
+                <input type="checkbox" id="st-autotune">
+              </div>
+              <div class="st-row st-input-row">
+                <span>流式首段字数</span>
+                <input type="number" id="st-streamhead" min="0" max="120" placeholder="留空/0 = 默认（14）">
+              </div>
+              <div class="st-hint">流式合成时第一段最多切多少字；调小首字更快，调大首段更连贯。</div>
+              <div class="st-row st-input-row">
+                <span>长段细分 / 切片字数</span>
+                <input type="number" id="st-splitmax" min="0" max="500" placeholder="留空/0 = 默认（40）">
+              </div>
+              <div class="st-hint">没有句读的长句会按这个字数再切分；调小更稳但语气衔接更碎，调大更连贯但更吃显存。</div>
+            </div>
+          </section>
 
-      <div class="st-sec" id="g-engine">下载与启动</div>
-      <div class="st-row">
-        <span>模型下载源</span>
-        <span class="st-inline">
-          <label><input type="radio" name="st-hf" value="off" checked> HuggingFace 官方</label>
-          <label><input type="radio" name="st-hf" value="mirror"> hf-mirror (国内)</label>
-        </span>
-      </div>
-      <div class="st-row">
-        <span>开机自启</span>
-        <input type="checkbox" id="st-autostart">
-      </div>
-      <div class="st-row">
-        <span>下载限速 (MB/s)</span>
-        <input type="number" id="st-dlrate" min="0" max="1024" step="0.5" placeholder="0 = 不限速">
-      </div>
+          <!-- 3. 调用与网络 -->
+          <section class="st-page" data-page="call">
+            <div class="st-pane">
+              <div class="st-sec">调用与网络</div>
+              <div class="st-row">
+                <span>对外提供调用 (局域网)</span>
+                <input type="checkbox" id="st-lan">
+              </div>
+              <div class="st-hint">本机局域网地址: <code id="st-lan-ip">…</code> · 引擎地址: <code id="st-lan-url">…</code> <a id="st-copy-url" style="display:none">复制</a></div>
+              <div class="st-row st-input-row">
+                <span>API Key (多把逗号分隔)</span>
+                <input type="text" id="st-key" placeholder="留空 = 不鉴权；仅本机调用时可留空" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="st-hint">开启局域网后调用方请求头需带 <code>Authorization: Bearer &lt;key&gt;</code>。</div>
+            </div>
+          </section>
 
-      <div class="st-sec" id="g-safety">声音安全</div>
-      <div class="st-row">
-        <span>审计日志 (上传/建档/合成事件记入数据目录 logs/audit.log，不含文本与声纹明文)</span>
-        <input type="checkbox" id="st-audit">
-      </div>
-      <div class="st-row">
-        <span>分发 WAV 标注 AI 生成 (输出 WAV 尾部写 LIST/INFO 元数据，默认开)</span>
-        <input type="checkbox" id="st-wavmeta">
-      </div>
-      <div class="st-row">
-        <span>设备标识: ADR 不采集设备指纹、不上报遥测，无任何外发设备标识。</span>
-      </div>
+          <!-- 4. 声音与数据 -->
+          <section class="st-page" data-page="voice">
+            <div class="st-pane">
+              <div class="st-sec">声音与数据</div>
+              <div class="st-row st-input-row">
+                <span>存放目录</span>
+                <input type="text" id="st-datadir" placeholder="留空 = 默认位置 (%LOCALAPPDATA%\ADR\data)" spellcheck="false">
+              </div>
+              <div class="st-hint">当前生效: <code id="st-datadir-now">…</code> <a id="st-open-data">打开</a> · 更改后旧目录档案不会自动迁移，需手动复制。</div>
+              <div class="st-row st-input-row">
+                <span>默认声音档案</span>
+                <input type="text" id="st-profile" list="st-profiles" placeholder="留空 = 每次手动选择" spellcheck="false">
+                <datalist id="st-profiles"></datalist>
+              </div>
+            </div>
+          </section>
 
-      <div class="st-sec" id="g-account">本地账号</div>
-      <div class="st-row">
-        <span>当前账号（仅本机登录用）</span>
-        <span class="st-inline"><code id="st-acct">…</code></span>
-      </div>
-      <div class="st-input-row">
-        <span>修改账号 / 密码（改密必须验证旧密码）</span>
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
-          <input type="password" id="st-acct-old" placeholder="旧密码" autocomplete="current-password" style="flex:1;min-width:120px">
-          <input type="text" id="st-acct-user" placeholder="用户名" spellcheck="false" style="flex:1;min-width:110px">
-          <input type="password" id="st-acct-pass" placeholder="新密码（至少 6 位）" autocomplete="new-password" style="flex:1;min-width:140px">
-          <button id="st-acct-save" style="background:var(--save-bg);border:1px solid var(--save-line);color:var(--save-txt);font-size:12.5px;font-weight:600;border-radius:9px;padding:8px 14px;cursor:pointer;font-family:inherit;white-space:nowrap">保存账号</button>
-          <button class="st-danger" id="st-logout" type="button">退出登录</button>
-        </div>
-        <div class="st-hint">口令只在本机以 PBKDF2 派生后保存（数据目录 .local_account），明文不落盘、不外发；账号仅用于解锁本机控制台，不涉及任何服务器。</div>
-      </div>
+          <!-- 5. 下载与启动 -->
+          <section class="st-page" data-page="start">
+            <div class="st-pane">
+              <div class="st-sec">下载与启动</div>
+              <div class="st-row">
+                <span>模型下载源</span>
+                <span class="st-inline">
+                  <label><input type="radio" name="st-hf" value="off" checked> HuggingFace 官方</label>
+                  <label><input type="radio" name="st-hf" value="mirror"> hf-mirror (国内)</label>
+                </span>
+              </div>
+              <div class="st-row">
+                <span>开机自启</span>
+                <input type="checkbox" id="st-autostart">
+              </div>
+              <div class="st-row">
+                <span>下载限速 (MB/s)</span>
+                <input type="number" id="st-dlrate" min="0" max="1024" step="0.5" placeholder="0 = 不限速">
+              </div>
+            </div>
+          </section>
 
-      <div class="st-sec" id="g-security">安全</div>
-      <div class="st-row">
-        <span>进入全局设置需要密码（每次打开都验证）</span>
-        <input type="checkbox" id="st-protect-settings">
-      </div>
-      <div class="st-row">
-        <span>导出模型包需要密码（每次导出都验证）</span>
-        <input type="checkbox" id="st-protect-export">
-      </div>
-      <div class="st-hint">两项都使用本机账号密码；仍在使用内置默认口令时不可开启。</div>
+          <!-- 6. 安全与保护 -->
+          <section class="st-page" data-page="safety">
+            <div class="st-pane">
+              <div class="st-sec">声音安全</div>
+              <div class="st-row">
+                <span>审计日志 (上传/建档/合成事件记入数据目录 logs/audit.log，不含文本与声纹明文)</span>
+                <input type="checkbox" id="st-audit">
+              </div>
+              <div class="st-row">
+                <span>分发 WAV 标注 AI 生成 (输出 WAV 尾部写 LIST/INFO 元数据，默认开)</span>
+                <input type="checkbox" id="st-wavmeta">
+              </div>
+              <div class="st-row">
+                <span>设备标识: ADR 不采集设备指纹、不上报遥测，无任何外发设备标识。</span>
+              </div>
+              <div class="st-sec">访问保护</div>
+              <div class="st-row">
+                <span>进入全局设置需要密码（每次打开都验证）</span>
+                <input type="checkbox" id="st-protect-settings">
+              </div>
+              <div class="st-row">
+                <span>导出模型包需要密码（每次导出都验证）</span>
+                <input type="checkbox" id="st-protect-export">
+              </div>
+              <div class="st-hint">两项都使用本机账号密码；仍在使用内置默认口令时不可开启。</div>
+            </div>
+          </section>
 
-      <details class="st-adv" id="g-advanced">
-        <summary>高级设置</summary>
-        <div class="st-row st-input-row">
-          <span>服务端口 (0 = 默认 9881，被占自动回退)</span>
-          <input type="number" id="st-port" min="0" max="65535" placeholder="0">
-        </div>
-        <div class="st-row st-input-row">
-          <span>NUMBA 缓存目录 (预热卡死在 numba 缓存时重定向可解)</span>
-          <input type="text" id="st-numba" placeholder="留空 = 默认" spellcheck="false">
-        </div>
-        <div class="st-row">
-          <span>推理设备 (低配/核显机器强制 CPU 排障)</span>
-          <span class="st-inline">
-            <select id="st-device">
-              <option value="auto">自动 (按可用性)</option>
-              <option value="cuda">GPU (CUDA)</option>
-              <option value="cpu">CPU</option>
-            </select>
-          </span>
-        </div>
-        <div class="st-row st-input-row">
-          <span>CPU 线程上限 (0 = PyTorch 默认按物理核)</span>
-          <input type="number" id="st-threads" min="0" max="128" placeholder="0">
-        </div>
-        <div class="st-row">
-          <span>日志级别 (排障时调 DEBUG，日志量会明显变大)</span>
-          <span class="st-inline">
-            <select id="st-loglevel">
-              <option value="">默认 (INFO)</option>
-              <option value="DEBUG">DEBUG</option>
-              <option value="INFO">INFO</option>
-              <option value="WARNING">WARNING</option>
-              <option value="ERROR">ERROR</option>
-            </select>
-          </span>
-        </div>
-        <div class="st-row st-input-row">
-          <span>训练数据加载进程数 (0 = 主进程加载，Windows 建议 0-2)</span>
-          <input type="number" id="st-workers" min="0" max="8" placeholder="0">
-        </div>
-        <div class="st-row">
-          <span>t2s CUDA Graph 加速 (3.77x 但音质有损，默认关)</span>
-          <input type="checkbox" id="st-cuda">
-        </div>
-        <div class="st-row">
-          <span>CPU 兼容模式 (13/14 代 Intel 计算闪退缓解，性能略降)<small id="st-compat-hint"></small></span>
-          <input type="checkbox" id="st-compat">
-        </div>
-      </details>
+          <!-- 7. 高级设置 -->
+          <section class="st-page" data-page="advanced">
+            <div class="st-pane">
+              <div class="st-sec">高级设置<span class="st-sec-note">排障用，不确定就保持默认</span></div>
+              <div class="st-row st-input-row">
+                <span>服务端口 (0 = 默认 9881，被占自动回退)</span>
+                <input type="number" id="st-port" min="0" max="65535" placeholder="0">
+              </div>
+              <div class="st-row st-input-row">
+                <span>NUMBA 缓存目录 (预热卡死在 numba 缓存时重定向可解)</span>
+                <input type="text" id="st-numba" placeholder="留空 = 默认" spellcheck="false">
+              </div>
+              <div class="st-row">
+                <span>推理设备 (低配/核显机器强制 CPU 排障)</span>
+                <span class="st-inline">
+                  <select id="st-device">
+                    <option value="auto">自动 (按可用性)</option>
+                    <option value="cuda">GPU (CUDA)</option>
+                    <option value="cpu">CPU</option>
+                  </select>
+                </span>
+              </div>
+              <div class="st-row st-input-row">
+                <span>CPU 线程上限 (0 = PyTorch 默认按物理核)</span>
+                <input type="number" id="st-threads" min="0" max="128" placeholder="0">
+              </div>
+              <div class="st-row">
+                <span>日志级别 (排障时调 DEBUG，日志量会明显变大)</span>
+                <span class="st-inline">
+                  <select id="st-loglevel">
+                    <option value="">默认 (INFO)</option>
+                    <option value="DEBUG">DEBUG</option>
+                    <option value="INFO">INFO</option>
+                    <option value="WARNING">WARNING</option>
+                    <option value="ERROR">ERROR</option>
+                  </select>
+                </span>
+              </div>
+              <div class="st-row st-input-row">
+                <span>训练数据加载进程数 (0 = 主进程加载，Windows 建议 0-2)</span>
+                <input type="number" id="st-workers" min="0" max="8" placeholder="0">
+              </div>
+              <div class="st-row">
+                <span>t2s CUDA Graph 加速 (3.77x 但音质有损，默认关)</span>
+                <input type="checkbox" id="st-cuda">
+              </div>
+              <div class="st-row">
+                <span>CPU 兼容模式 (13/14 代 Intel 计算闪退缓解，性能略降)<small id="st-compat-hint"></small></span>
+                <input type="checkbox" id="st-compat">
+              </div>
+            </div>
+          </section>
 
-      <div class="st-sec" id="g-reset">数据与重置</div>
-      <div class="st-row">
-        <span>恢复初始状态<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">
-          清空全部设置、主题语言与首启引导，重新走一次首次启动。模型、声音档案、训练产物与日志都会保留。</small></span>
-        <button class="st-danger" id="st-reset" type="button">恢复初始状态</button>
+          <!-- 8. 本地账号 -->
+          <section class="st-page" data-page="account">
+            <div class="st-pane">
+              <div class="st-sec">本地账号</div>
+              <div class="st-row">
+                <span>当前账号（仅本机登录用）</span>
+                <span class="st-inline"><code id="st-acct">…</code></span>
+              </div>
+              <div class="st-input-row">
+                <span>修改账号 / 密码（改密必须验证旧密码）</span>
+                <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+                  <input type="password" id="st-acct-old" placeholder="旧密码" autocomplete="current-password" style="flex:1;min-width:120px">
+                  <input type="text" id="st-acct-user" placeholder="用户名" spellcheck="false" style="flex:1;min-width:110px">
+                  <input type="password" id="st-acct-pass" placeholder="新密码（至少 6 位）" autocomplete="new-password" style="flex:1;min-width:140px">
+                  <button id="st-acct-save" style="background:var(--save-bg);border:1px solid var(--save-line);color:var(--save-txt);font-size:12.5px;font-weight:600;border-radius:9px;padding:8px 14px;cursor:pointer;font-family:inherit;white-space:nowrap">保存账号</button>
+                  <button class="st-danger" id="st-logout" type="button">退出登录</button>
+                </div>
+                <div class="st-hint">口令只在本机以 PBKDF2 派生后保存（数据目录 .local_account），明文不落盘、不外发；账号仅用于解锁本机控制台，不涉及任何服务器。</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 9. 数据与重置 -->
+          <section class="st-page" data-page="reset">
+            <div class="st-pane">
+              <div class="st-sec">数据与重置</div>
+              <div class="st-row">
+                <span>恢复初始状态<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">
+                  清空全部设置、主题语言与首启引导，重新走一次首次启动。模型、声音档案、训练产物与日志都会保留。</small></span>
+                <button class="st-danger" id="st-reset" type="button">恢复初始状态</button>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
 
       <div class="st-foot">
@@ -1076,12 +1206,24 @@ let timer = null;
 
 function showToast(msg, kind) {
   const ok = kind === true, warn = kind === "warn";
-  try { window.ADR_SFX && ADR_SFX.play(ok ? "ok" : warn ? "warn" : "err"); } catch (_) {}
   toast.textContent = msg;
   toast.classList.add("on");
   toast.style.background = ok ? "var(--ok-bg)" : warn ? "var(--warn-bg)" : "var(--err-bg)";
   toast.style.borderColor = ok ? "var(--ok-line)" : warn ? "var(--warn-line)" : "var(--err-line)";
   toast.style.color = ok ? "var(--ok-txt)" : warn ? "var(--warn)" : "var(--err-txt)";
+  // 同步弹桌面通知: 顶部下滑 + 持续 2s 警示音 + 点击唤起主窗口
+  // (窗口隐藏到托盘时同样可见; 通知失败才退回页内提示音)
+  const inv = window.__TAURI__?.core?.invoke;
+  const lvl = ok ? "ok" : warn ? "warn" : "err";
+  if (inv) {
+    inv("notify_show", {
+      title: ok ? "ADR Studio" : warn ? "需要留意" : "操作失败",
+      body: String(msg),
+      level: lvl,
+    }).catch(() => { try { window.ADR_SFX && ADR_SFX.play(lvl); } catch (_) {} });
+  } else {
+    try { window.ADR_SFX && ADR_SFX.play(lvl); } catch (_) {}
+  }
   clearTimeout(timer);
   timer = setTimeout(() => toast.classList.remove("on"), ok ? 5000 : warn ? 8000 : 7000);
 }
@@ -1175,11 +1317,203 @@ document.querySelectorAll(".qn[data-pro]").forEach(b => {
 document.getElementById("q-settings")?.addEventListener("click", () => openSettings());
 document.getElementById("q-lan")?.addEventListener("click", () => openSettings("call"));
 
-// ===== 内置文档抽屉: 读本地 Markdown 在启动器内渲染, 不调用系统程序 =====
+// ===== 文档抽屉: 与控制台「文档中心」同源 (/api/adr/v1/docs) =====
+// 两张源都只保留 4 篇与《使用指南》一致的文档 (入门 2 / 指南 1 / 开发 1),
+// 每篇都有中英两版, 语言开关在离线/在线状态都能真正切换。
 const docsOv = document.getElementById("docs-ov");
 const docsBody = document.getElementById("docs-body");
-const docsList = document.getElementById("docs-list");
+const docsItems = document.getElementById("docs-items");
+const docsMeta = document.getElementById("docs-meta");
+const docsBadge = document.getElementById("docs-badge");
+const docsSearch = document.getElementById("docs-search");
 let docsSeq = 0;
+let docsIndex = null;      // {lang, docs:[...]}
+let docsLang = "zh";
+let docsActive = "guide";
+let docsOffline = true;
+
+// 离线目录与控制台文档中心 DOC_CATALOG 完全对齐 (slug/顺序/分组/短标题一致)
+const OFFLINE_DOCS = [
+  { slug: "quickstart", title: "快速上手", title_en: "Quick start", group: "入门", group_en: "Getting started",
+    summary: "安装、启动与第一次语音合成", summary_en: "Install, launch and synthesize your first clip" },
+  { slug: "guide", title: "使用指南", title_en: "User guide", group: "入门", group_en: "Getting started",
+    summary: "控制台逐屏说明、合成与训练流程", summary_en: "Screen-by-screen tour, synthesis and training" },
+  { slug: "troubleshooting", title: "故障排查", title_en: "Troubleshooting", group: "指南", group_en: "Guides",
+    summary: "启动、显存、合成与训练异常的排查路径", summary_en: "Startup, VRAM, synthesis and training playbooks" },
+  { slug: "api", title: "TTS API 规范", title_en: "TTS API reference", group: "开发", group_en: "Developers",
+    summary: "HTTP / WebSocket 接口与参数", summary_en: "HTTP and WebSocket endpoints and parameters" },
+];
+try { docsLang = localStorage.getItem("adr.docs.lang") === "en" ? "en" : "zh"; } catch (_) {}
+
+// 按当前语言取标题/分组/摘要 (离线目录同时带中英字段)
+function docsView(d) {
+  const en = docsLang === "en";
+  return {
+    title: (en && d.title_en) || d.title || "",
+    group: (en && d.group_en) || d.group || "",
+    summary: (en && d.summary_en) || d.summary || "",
+  };
+}
+function docsSource() {
+  return docsIndex?.docs || OFFLINE_DOCS;
+}
+
+function docsBase() {
+  return Promise.resolve(dashBase).then(async base => {
+    if (!base) {
+      try { base = (await window.__TAURI__?.core.invoke("lan_info"))?.url || ""; } catch (_) { base = ""; }
+    }
+    return String(base || "").replace(/\/$/, "");
+  });
+}
+async function docsGet(path) {
+  const base = await docsBase();
+  if (!base) throw new Error("引擎未启动");
+  const r = await fetch(base + path, { headers: { Accept: "application/json" } });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+function renderDocsList() {
+  if (!docsItems) return;
+  const q = (docsSearch?.value || "").trim().toLowerCase();
+  const source = docsSource();
+  const list = q
+    ? source.filter(d => {
+        const v = docsView(d);
+        return (v.title + " " + v.summary + " " + v.group + " " + d.slug).toLowerCase().includes(q);
+      })
+    : source;
+  if (!list.length) {
+    docsItems.innerHTML = '<div class="docs-empty">' + (docsLang === "en" ? "No matching documents" : "没有匹配的文档") + "</div>";
+    return;
+  }
+  let html = "", group = "";
+  for (const d of list) {
+    const v = docsView(d);
+    if (v.group !== group) { group = v.group; html += '<div class="docs-group">' + docEsc(group) + "</div>"; }
+    html += '<button type="button" data-doc="' + docEsc(d.slug) + '"' +
+      (d.slug === docsActive ? ' class="on"' : "") + ">" + docEsc(v.title) + "</button>";
+  }
+  docsItems.innerHTML = html;
+}
+function renderDocsMeta(extra) {
+  if (!docsMeta) return;
+  const d = docsSource().find(x => x.slug === docsActive);
+  const v = d ? docsView(d) : { summary: "" };
+  const parts = [];
+  if (v.summary) parts.push("<span>" + docEsc(v.summary) + "</span>");
+  if (d?.updated) parts.push('<span class="tag">' + (docsLang === "en" ? "Updated " : "更新 ") + docEsc(d.updated) + "</span>");
+  if (extra) parts.push(extra);
+  docsMeta.innerHTML = parts.join("");
+}
+async function loadDocsBody(seq) {
+  try {
+    if (docsOffline) {
+      const inv = window.__TAURI__?.core.invoke;
+      const md = inv
+        ? await inv("read_docs", { kind: docsActive, lang: docsLang })
+        : "内置文档需在 ADR Studio 桌面应用内查看。";
+      if (seq !== docsSeq || !docsBody) return;
+      docsBody.innerHTML = docMd(md);
+    } else {
+      const j = await docsGet("/api/adr/v1/docs/" + encodeURIComponent(docsActive) + "?lang=" + docsLang);
+      if (seq !== docsSeq || !docsBody) return;
+      docsBody.innerHTML = docMd(j.markdown || "");
+      if (j.fallback) {
+        docsMeta?.insertAdjacentHTML("beforeend", '<span class="tag">暂无英文版 · 显示中文原文</span>');
+      }
+    }
+    docsBody.parentElement?.scrollTo?.(0, 0);
+  } catch (e) {
+    if (seq !== docsSeq || !docsBody) return;
+    // 引擎中途退出: 自动降级到离线文档再读一次
+    if (!docsOffline) {
+      docsOffline = true;
+      docsIndex = { lang: docsLang, docs: OFFLINE_DOCS };
+      if (!OFFLINE_DOCS.some(d => d.slug === docsActive)) docsActive = "guide";
+      if (docsBadge) docsBadge.textContent = docsLang === "en" ? "Built-in" : "离线内置";
+      renderDocsList();
+      renderDocsMeta('<span class="tag">' + (docsLang === "en" ? "Engine offline · built-in docs" : "引擎未启动 · 仅离线文档") + "</span>");
+      return loadDocsBody(seq);
+    }
+    docsBody.innerHTML = "<p>文档读取失败：" + docEsc(String(e)) + "</p>";
+  }
+}
+async function showDoc(slug) {
+  docsActive = slug || docsActive;
+  const seq = ++docsSeq;
+  const d = docsSource().find(x => x.slug === docsActive);
+  const titleEl = document.getElementById("docs-title");
+  if (titleEl) titleEl.textContent = (d && docsView(d).title) || (docsLang === "en" ? "Documentation" : "使用文档");
+  renderDocsList();
+  renderDocsMeta(docsOffline ? '<span class="tag">' + (docsLang === "en" ? "Engine offline · built-in docs" : "引擎未启动 · 仅离线文档") + "</span>" : "");
+  if (docsBody) docsBody.innerHTML = '<p class="adr-doc-loading">' + (docsLang === "en" ? "Loading…" : "读取中…") + "</p>";
+  await loadDocsBody(seq);
+}
+async function openDocs(slug) {
+  docsActive = slug || docsActive || "guide";
+  docsOv?.classList.add("open");
+  docsOv?.setAttribute("aria-hidden", "false");
+  if (docsSearch) docsSearch.value = "";
+  document.querySelectorAll("#docs-lang button").forEach(b =>
+    b.classList.toggle("on", b.dataset.lang === docsLang));
+  if (docsBody) docsBody.innerHTML = '<p class="adr-doc-loading">' + (docsLang === "en" ? "Loading…" : "读取中…") + "</p>";
+  if (docsMeta) docsMeta.innerHTML = "";
+  const seq = ++docsSeq;
+  try {
+    if (!docsIndex || docsIndex.lang !== docsLang) {
+      const j = await docsGet("/api/adr/v1/docs?lang=" + docsLang);
+      if (seq !== docsSeq) return;
+      if (!j || !Array.isArray(j.docs) || !j.docs.length) throw new Error("目录为空");
+      docsIndex = j;
+      docsOffline = false;
+    }
+  } catch (_) {
+    if (seq !== docsSeq) return;
+    docsIndex = null;
+    docsOffline = true;
+  }
+  if (seq !== docsSeq) return;
+  if (docsOffline) {
+    // 离线目录自带中英字段, 语言开关照常生效 (不再强制回中文)
+    docsIndex = { lang: docsLang, docs: OFFLINE_DOCS };
+    if (!OFFLINE_DOCS.some(d => d.slug === docsActive)) docsActive = "guide";
+  } else if (!docsIndex.docs.some(d => d.slug === docsActive)) {
+    docsActive = docsIndex.docs[0]?.slug || "guide";
+  }
+  if (docsBadge) {
+    docsBadge.textContent = docsOffline
+      ? (docsLang === "en" ? "Built-in" : "离线内置")
+      : (docsLang === "en" ? "Doc center" : "文档中心");
+  }
+  await showDoc(docsActive);
+}
+function closeDocs() {
+  docsOv?.classList.remove("open");
+  docsOv?.setAttribute("aria-hidden", "true");
+}
+docsItems?.addEventListener("click", e => {
+  const b = e.target.closest("button[data-doc]");
+  if (b) showDoc(b.getAttribute("data-doc"));
+});
+docsSearch?.addEventListener("input", renderDocsList);
+document.querySelectorAll("#docs-lang button").forEach(b => {
+  b.addEventListener("click", async () => {
+    const lang = b.dataset.lang;
+    if (lang === docsLang) return;
+    docsLang = lang;
+    try { localStorage.setItem("adr.docs.lang", lang); } catch (_) {}
+    document.querySelectorAll("#docs-lang button").forEach(x =>
+      x.classList.toggle("on", x.dataset.lang === lang));
+    docsIndex = null;
+    await openDocs(docsActive);
+  });
+});
+docsOv?.querySelectorAll("[data-docs-close]").forEach(b => b.addEventListener("click", closeDocs));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && docsOv?.classList.contains("open")) { e.preventDefault(); closeDocs(); }
+});
+document.getElementById("docs-link")?.addEventListener("click", () => openDocs("guide"));
 
 function docEsc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g,
@@ -1256,43 +1590,6 @@ function docMd(md) {
   return out.join("\n");
 }
 
-async function openDocs(kind) {
-  const k = kind || "guide";
-  docsList?.querySelectorAll("[data-doc]").forEach(b => {
-    b.classList.toggle("on", b.getAttribute("data-doc") === k);
-  });
-  docsOv?.classList.add("open");
-  docsOv?.setAttribute("aria-hidden", "false");
-  const titleEl = document.getElementById("docs-title");
-  if (titleEl) titleEl.textContent = (docsList?.querySelector('[data-doc="' + k + '"]')?.textContent || "使用文档");
-  const inv = window.__TAURI__?.core.invoke;
-  if (!inv) {
-    if (docsBody) docsBody.innerHTML = "<p>内置文档需在 ADR Studio 桌面应用内查看。</p>";
-    return;
-  }
-  const seq = ++docsSeq;
-  if (docsBody) docsBody.innerHTML = '<p class="adr-doc-loading">读取中…</p>';
-  try {
-    const md = await inv("read_docs", { kind: k });
-    if (seq !== docsSeq || !docsBody) return;   // 连续切换时只渲染最后一次
-    docsBody.innerHTML = docMd(md);
-    docsBody.parentElement?.scrollTo?.(0, 0);
-  } catch (e) {
-    if (seq === docsSeq && docsBody) docsBody.innerHTML = "<p>文档读取失败：" + docEsc(String(e)) + "</p>";
-  }
-}
-function closeDocs() {
-  docsOv?.classList.remove("open");
-  docsOv?.setAttribute("aria-hidden", "true");
-}
-docsList?.querySelectorAll("[data-doc]").forEach(b => {
-  b.addEventListener("click", () => openDocs(b.getAttribute("data-doc")));
-});
-docsOv?.querySelectorAll("[data-docs-close]").forEach(b => b.addEventListener("click", closeDocs));
-document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && docsOv?.classList.contains("open")) { e.preventDefault(); closeDocs(); }
-});
-document.getElementById("docs-link")?.addEventListener("click", () => openDocs("guide"));
 // 每次加载 (含从控制台纯导航返回) 通知壳更新托盘态
 window.__TAURI__ && window.__TAURI__.core.invoke("on_launcher_ready").catch(() => {});
 
@@ -1332,6 +1629,8 @@ let dashKey = null;     // shell 设置的 API Key (null = 尚未读取)
 let dashPolling = false;
 let dashStopping = false;
 let dashLastTrain = ""; // 上一轮训练状态 (完成/失败提示音只在状态跃迁时响)
+let dashLastStats = null;  // 最近一帧 stats: 链路节拍动画在两次轮询之间复用
+let chainBusyAt = 0;       // 本轮合成开始时刻 (ms), 用于 700ms 一格的流水线节拍
 let dashQueueArm = { id: "", timer: 0 }; // 排队取消的二次确认状态 (轮询重建列表时保留)
 
 function dashBar(el, pct) {
@@ -1361,8 +1660,15 @@ function dashClock(ts) {
   } catch (_) { return ""; }
 }
 
+let dashQueueSig = "";
 function renderQueue(list) {
   const box = dashEls.queueList;
+  // 内容签名不变就不重建列表 (整表重建会让排队项闪烁, 也会丢 hover/focus)
+  const sig = (list || []).map(it =>
+    [it.id, it.exp, it.epochs, it.recipe, it.created_at].join("\u0001")).join("\u0002")
+    + "#" + (dashQueueArm.id ?? "");
+  if (sig === dashQueueSig) return;
+  dashQueueSig = sig;
   box.textContent = "";
   (list || []).forEach(it => {
     const li = document.createElement("li");
@@ -1387,30 +1693,37 @@ function renderQueue(list) {
   });
 }
 
+function setCls(el, c) { if (el.className !== c) el.className = c; }
+function setTxt(el, s) { if (el.textContent !== s) el.textContent = s; }
 function renderChain(st) {
   const steps = dashEls.chain.children;
-  for (const el of steps) el.className = "chain-step";
   const busy = !!(st && st.synth_busy);
   const loading = !!(st && st.engine_loading);
   const ready = !!(st && st.engine_ready);
-  if (busy) {
-    steps[0].className = "chain-step done";
-    steps[1].className = "chain-step done";
-    steps[2].className = "chain-step on";
-  } else if (loading) {
-    steps[0].className = "chain-step on";
-  } else if (ready) {
-    for (const el of steps) el.className = "chain-step done";
+  const now = Date.now();
+  if (busy && !chainBusyAt) chainBusyAt = now;
+  if (!busy) chainBusyAt = 0;
+  // 服务端没有逐段事件, 繁忙时按 700ms 一格推进高亮, 让流水线"动起来";
+  // 结束 (busy→0) 立即落回就绪态, 不残留半截进度。
+  const idx = busy ? Math.min(steps.length - 1, Math.floor((now - chainBusyAt) / 700)) : -1;
+  for (let i = 0; i < steps.length; i++) {
+    let c = "chain-step";
+    if (busy) c += i < idx ? " done" : i === idx ? " on" : "";
+    else if (loading) c += i === 0 ? " on" : "";
+    else if (ready) c += " done";
+    setCls(steps[i], c);
   }
   dashEls.chain.classList.toggle("active", busy || loading);
-  dashEls.chainFill.style.width = (busy ? 72 : ready ? 100 : loading ? 28 : 0) + "%";
+  const w = busy ? (18 + idx * 23) + "%" : ready ? "100%" : loading ? "12%" : "0%";
+  if (dashEls.chainFill.style.width !== w) dashEls.chainFill.style.width = w;
   document.getElementById("wave")?.classList.toggle("live", busy);
   const rt = st && st.runtime;
-  dashEls.chainTxt.textContent = !st ? "等待引擎"
-    : busy ? `合成中 · 并发 ${st.synth_busy}${st.queue_depth ? ` · ${st.queue_depth} 等待` : ""}`
+  setTxt(dashEls.chainTxt, !st ? "等待引擎"
+    : busy ? `合成中 · 并发 ${st.synth_busy} · ${((now - chainBusyAt) / 1000).toFixed(1)}s`
+      + (st.queue_depth ? ` · ${st.queue_depth} 等待` : "")
     : loading ? `预热中${st.engine_stage_text ? " · " + st.engine_stage_text : st.engine_stage ? " · " + st.engine_stage : ""}`
     : ready ? `链路就绪${rt && rt.stream != null ? " · 最近" + (rt.stream ? "流式" : "整段") : ""}`
-    : "引擎未启动";
+    : "引擎未启动");
 }
 
 function renderDash(phase, st) {
@@ -1483,6 +1796,7 @@ function renderDash(phase, st) {
   d.trainBarWrap.hidden = !(running && Number(t.epochs) > 0 && cur != null);
   dashBar(d.trainBar, running && t.epochs && cur != null ? cur / t.epochs * 100 : 0);
 
+  dashLastStats = st;
   renderChain(st);
 }
 
@@ -1496,6 +1810,9 @@ async function pollDash(phase) {
       renderDash(phase, null);
       return;
     }
+    // 壳侧代取 /system/stats (IPC): 不受页面 CSP / CORS / API Key 配置影响。
+    // 之前页面直连 fetch 时, 一旦被拦就整块仪表盘停在初始态 (链路"无反应")。
+    const st = await core.invoke("engine_stats");
     if (!dashBase) {
       try { dashBase = (await core.invoke("lan_info"))?.url || ""; } catch (_) { dashBase = ""; }
       if (dashKey == null) {
@@ -1504,15 +1821,9 @@ async function pollDash(phase) {
           dashKey = String(cfg?.api_key || "").split(",").map(k => k.trim()).find(Boolean) || "";
         } catch (_) { dashKey = ""; }
       }
-      if (!dashBase) { renderDash(phase, null); return; }
     }
-    const r = await fetch(dashBase.replace(/\/$/, "") + "/api/adr/v1/system/stats",
-      { headers: dashKey ? { "X-API-Key": dashKey } : {} });
-    if (r.status === 401) dashKey = null;  // 设置里改过 Key → 下轮重读
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    renderDash(phase, await r.json());
+    renderDash(phase, st);
   } catch (_) {
-    dashBase = "";                   // 引擎重启后端口会变, 下轮重取
     renderDash(phase, null);
   } finally {
     dashPolling = false;
@@ -1600,6 +1911,7 @@ dashEls.queueList.addEventListener("click", async (ev) => {
 });
 
 let lastPhase = "";
+let curPhase = "stopped";
 async function pollEngine() {
   if (!window.__TAURI__) { eng.textContent = "● 请在 ADR Studio 桌面应用内使用"; return; }
   if (document.hidden) return;   // 窗口在后台时不轮询, 回到前台立即补一次
@@ -1609,6 +1921,7 @@ async function pollEngine() {
     eng.textContent = ENG_TXT[phase] || ENG_TXT.stopped;
     eng.className = phase === "ready" ? "ready" : phase === "loading" ? "loading" : "stopped";
   } catch (_) { /* 忽略轮询错误 */ }
+  curPhase = phase;
   // 预热完毕 (含手动重启后回 ready) 给一声轻提示, 首次加载不响
   if (phase === "ready" && lastPhase && lastPhase !== "ready") {
     try { window.ADR_SFX && ADR_SFX.play("notify"); } catch (_) {}
@@ -1622,7 +1935,11 @@ async function pollEngine() {
   pollDash(phase);
 }
 pollEngine();
-setInterval(pollEngine, 2000);          // 资源/训练状态 2s 一轮, 缩短旧版 3s 的迟滞
+setInterval(pollEngine, 1200);          // 引擎状态 1.2s 一轮
+setInterval(() => { if (!document.hidden) pollDash(curPhase); }, 600);  // 链路/资源 600ms 一轮, 合成反应更及时
+setInterval(() => {                      // 两次轮询之间也推进链路节拍 (繁忙时)
+  if (!document.hidden && dashLastStats) renderChain(dashLastStats);
+}, 650);
 window.addEventListener("focus", pollEngine);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollEngine(); });
 
@@ -1636,7 +1953,7 @@ aboutOv.addEventListener("click", e => { if (e.target === aboutOv) aboutOv.class
   try {
     const v = await window.__TAURI__.app.getVersion();
     el.textContent = `version ${v}`;
-  } catch (_) { el.textContent = "version 1.3.1-beta.82"; }
+  } catch (_) { el.textContent = "version 1.3.1-beta.83"; }
 })();
 document.getElementById("about-qq").addEventListener("click", e => {
   const t = e.currentTarget.textContent.replace(/^QQ\s*/, "");
@@ -1659,6 +1976,7 @@ const ST_TRACK_IDS = [
   "st-lan", "st-key", "st-datadir", "st-profile", "st-autostart", "st-dlrate",
   "st-audit", "st-wavmeta", "st-port", "st-numba", "st-device", "st-threads",
   "st-loglevel", "st-workers", "st-cuda", "st-compat",
+  "st-strength", "st-gpu", "st-streamhead", "st-splitmax", "st-autotune",
   "st-protect-settings", "st-protect-export",
 ];
 function stSnapshot() {
@@ -1743,6 +2061,17 @@ async function fillProfiles(base, keys) {
   } catch (_) { /* 服务未就绪/网络失败: 下拉留空, 文本输入不受影响 */ }
 }
 
+/* 设置分页: 左侧导航切换, 只有内容区滚动 */
+function switchSetPage(page) {
+  const key = (!page || page === "g-look") ? "look" : String(page).replace(/^g-/, "");
+  const target = document.querySelector(`.st-page[data-page="${key}"]`);
+  if (!target) return;
+  document.querySelectorAll(".st-nav a").forEach(a => a.classList.toggle("on", a.dataset.page === key));
+  document.querySelectorAll(".st-page").forEach(p => p.classList.toggle("on", p === target));
+  const pane = target.querySelector(".st-pane");
+  if (pane) pane.scrollTop = 0;
+}
+
 async function openSettings(section) {
   const inv = window.__TAURI__?.core.invoke;
   if (!inv) { showToast("请在 ADR Studio 桌面应用内使用"); return; }
@@ -1781,6 +2110,12 @@ async function openSettings(section) {
     $st("st-threads").value = cfg.torch_threads || "";
     $st("st-loglevel").value = cfg.log_level || "";
     $st("st-workers").value = cfg.s2_num_workers || "";
+    // 并发/显存/切片: 空串表示自动, 与后端 null 互转
+    $st("st-strength").value = cfg.strength || "";
+    $st("st-gpu").value = cfg.gpu_mem_fraction || "";
+    $st("st-streamhead").value = cfg.stream_head || "";
+    $st("st-splitmax").value = cfg.split_max || "";
+    $st("st-autotune").checked = cfg.autotune !== false;
     _compatTouched = false;   // 每次打开面板重置触碰标记
     stCompatLoaded = cfg.compat_cpu;  // 记住加载真值 (saveSettings 需判断"此前是否显式")
     $st("st-compat").checked = !!cfg.compat_cpu;
@@ -1824,11 +2159,8 @@ async function openSettings(section) {
     $st("st-protect-export").checked = !!(sv && sv.security && sv.security.protect_export);
     fillProfiles(lan?.url || "", cfg.api_key);
     stBaseline = stSnapshot();
-    // 快捷入口 (如「对外调用」) 加载完再滚到对应分区
-    if (typeof section === "string" && section) {
-      const sec = document.getElementById(section === "call" ? "g-call" : "g-" + section);
-      if (sec) setTimeout(() => sec.scrollIntoView({ block: "start", behavior: "smooth" }), 40);
-    }
+    // 快捷入口 (如「对外调用」) 直接切到对应分页
+    switchSetPage(typeof section === "string" && section ? section : "look");
   } catch (e) { showToast("加载设置失败: " + e); }
 }
 
@@ -1870,6 +2202,15 @@ async function saveSettings() {
       torch_threads: Math.min(Math.max(parseInt($st("st-threads").value, 10) || 0, 0), 128),
       log_level: $st("st-loglevel").value,
       s2_num_workers: Math.min(Math.max(parseInt($st("st-workers").value, 10) || 0, 0), 8),
+      // 并发强度/显存上限/流式首段/长段切片: 留空 = 自动 (null)
+      strength: $st("st-strength").value || null,
+      gpu_mem_fraction: (() => {
+        const v = parseFloat($st("st-gpu").value);
+        return Number.isFinite(v) ? Math.min(Math.max(v, 0.1), 1) : null;
+      })(),
+      stream_head: parseInt($st("st-streamhead").value, 10) || null,
+      split_max: parseInt($st("st-splitmax").value, 10) || null,
+      autotune: $st("st-autotune").checked,
       // 批次57 review: 仅用户主动设置过 (或此前就是显式值) 才发 true/false —
       // 未触碰保持 null 自动语义, 避免"只改 API key 保存一次"就把 13 代
       // 自动兼容固化成 Some(false) 而静默失效
@@ -1943,10 +2284,7 @@ $st("st-sound").addEventListener("change", e => {
   if (e.target.checked) ADR_SFX.play("ok");
 });
 document.querySelectorAll(".st-nav a").forEach(a => {
-  a.addEventListener("click", () => {
-    const el = document.getElementById(a.dataset.go);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
+  a.addEventListener("click", () => switchSetPage(a.dataset.page));
 });
 document.querySelectorAll('input[name="st-theme"]').forEach(b => {
   b.addEventListener("change", () => {
@@ -1959,6 +2297,8 @@ $st("st-reset").addEventListener("click", async () => {
   if (!confirm("再次确认：此操作不可撤销。")) return;
   try {
     ["adr.theme", "adr_lang", "adr_api_key"].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+    // 下一次进入预热页直接显示首启向导 (factory_reset 已清 setup 标记)
+    try { sessionStorage.setItem("adr.bootView", "setup"); } catch (_) {}
     await inv("factory_reset");
   } catch (e) { showToast("重置失败: " + e); }
 });
@@ -2046,12 +2386,33 @@ function paintAccount(info) {
     : "";
   if (out) out.style.display = info.logged_in ? "" : "none";
 }
-document.getElementById("acct-out").addEventListener("click", async () => {
+// 退出登录: 立即回登录视图 (提示音 + 登录态清除)
+let leaving = false;
+async function leaveForLogin() {
+  if (leaving) return;
+  leaving = true;
+  try { window.ADR_SFX && ADR_SFX.play("warn"); } catch (_) {}
+  // 标记下一次进入预热页直接落登录视图 (避免闪一帧预热/加载面板)
+  try { sessionStorage.setItem("adr.bootView", "login"); } catch (_) {}
   const inv = window.__TAURI__?.core.invoke;
-  if (!inv) return;
-  await inv("account_logout");
-  // 批次102: 退出登录回到预热页登录视图 (登录已前移, 这里不再弹遮罩)
-  location.href = "prewarm.html";
+  try {
+    if (inv) await inv("account_logout");
+  } catch (e) {
+    leaving = false;
+    showToast(String(e));
+    return;
+  }
+  // 立即回登录页: 不再显示整屏「即将关闭引擎」遮罩 (用户反馈像加载页);
+  // retry_prewarm 内部 kill_current → 导航 prewarm.html → 重新预热 (未登录时停在登录视图)
+  if (inv) {
+    inv("retry_prewarm").catch(() => { location.href = "prewarm.html"; });
+  } else {
+    location.href = "prewarm.html";
+  }
+}
+document.getElementById("acct-out").addEventListener("click", () => {
+  if (!confirm("退出登录？引擎将停止，下次启动需要重新输入密码。")) return;
+  leaveForLogin();
 });
 document.getElementById("st-acct-save").addEventListener("click", async () => {
   const inv = window.__TAURI__?.core.invoke;
@@ -2074,10 +2435,7 @@ document.getElementById("st-acct-save").addEventListener("click", async () => {
 });
 document.getElementById("st-logout").addEventListener("click", async () => {
   if (!confirm("退出登录？下次启动需要重新输入密码。")) return;
-  try {
-    await window.__TAURI__?.core.invoke("account_logout");
-    location.href = "prewarm.html";
-  } catch (e) { showToast(String(e)); }
+  await leaveForLogin();
 });
 refreshAccount().then(paintAccount);
 

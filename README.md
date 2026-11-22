@@ -49,17 +49,16 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 ### 内置文档中心
 
 - 入口：各控制台右上角「文档」、索引页的「文档中心」卡片，或桌面启动器左栏「使用文档」
-- 离线可读：随安装包携带 10 篇用户文档；联网时可「检查更新」与官方仓库逐篇比对
-- 中英双语：有译文的篇目可切换 English；缺英文时**回落中文原文并明确提示**，不报错、不空白
+- 离线可读：随安装包携带 4 篇用户文档，全部为中英双语；联网时可「检查更新」与官方仓库逐篇比对
+- 中英双语：每篇都有独立英文原文，切换 English 不会回落中文
 - 模糊搜索：拼写近似、中文短句按字符覆盖率兜底；无结果时推荐排障与使用指南。范围只收录
-  用户文档 / API 规范 / 发布说明，内部计划与审计材料不在白名单
+  用户文档 / API 规范，内部计划、审计材料与过期说明不在白名单
 
 | 分组（篇数） | 篇目（slug） | 本地文件 |
 | --- | --- | --- |
-| 入门（3） | quickstart、guide、demos | `README.md`、[docs/en/quickstart.md](docs/en/quickstart.md)、[docs/guide.md](docs/guide.md)、[docs/en/guide.md](docs/en/guide.md)、[docs/demos.md](docs/demos.md) |
-| 指南（4） | troubleshooting、gpu、install、update | [docs/troubleshooting.md](docs/troubleshooting.md)、[docs/en/troubleshooting.md](docs/en/troubleshooting.md)、[docs/gpu-compat.md](docs/gpu-compat.md)、[docs/architecture/windows-install-acceptance.md](docs/architecture/windows-install-acceptance.md)、[docs/update-manifest.md](docs/update-manifest.md) |
-| 开发（2） | api、arch | [docs/tts-api-spec.md](docs/tts-api-spec.md)、[docs/architecture-design.md](docs/architecture-design.md) |
-| 发布（1） | release | [docs/release-notes-v1.2.0.md](docs/release-notes-v1.2.0.md) |
+| 入门（2） | quickstart、guide | [README.md](README.md)、[docs/en/quickstart.md](docs/en/quickstart.md)、[docs/guide.md](docs/guide.md)、[docs/en/guide.md](docs/en/guide.md) |
+| 指南（1） | troubleshooting | [docs/troubleshooting.md](docs/troubleshooting.md)、[docs/en/troubleshooting.md](docs/en/troubleshooting.md) |
+| 开发（1） | api | [docs/tts-api-spec.md](docs/tts-api-spec.md)、[docs/en/tts-api-spec.md](docs/en/tts-api-spec.md) |
 
 文档 API 前缀为 `/api/adr/v1/docs`：`GET /` 索引、`GET /search?q=` 搜索、`GET /check` 比对
 官方仓库、`GET /{slug}?lang=zh|en&source=local|online` 读取单篇。
@@ -90,7 +89,7 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 3. 首次启动同意使用条款，完成首启向导，等待预热页下载底模并加载引擎，随后进入启动器；
    预热完成后即可完全离线运行。
 
-批量部署可用静默安装：`ADR-Studio-1.3.1-beta.82-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
+批量部署可用静默安装：`ADR-Studio-1.3.1-beta.83-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
 ### 方式二：源码运行
 
@@ -129,7 +128,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   #
 curl http://127.0.0.1:9881/api/adr/v1/health
 ```
 
-两个镜像标签：`adr-server:1.3.1-beta.82-cpu` 与 `adr-server:1.3.1-beta.82-cuda`
+两个镜像标签：`adr-server:1.3.1-beta.83-cpu` 与 `adr-server:1.3.1-beta.83-cuda`
 （compose 已按标签引用，本地构建会就地覆盖同名镜像）。
 
 CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎会回退 CPU。详细说明见
@@ -254,7 +253,7 @@ npm run build    # tauri build
 
 - **未正式发布一律 `1.3.1-beta.<提交数>`**，不因功能合入升 minor；正式发布才升 minor
 - 版本号三处必须一致：`pyproject.toml`、`desktop/package.json`、
-  `desktop/src-tauri/tauri.conf.json`；当前均为 `1.3.1-beta.92`
+  `desktop/src-tauri/tauri.conf.json`；改版本时三处同步（`scripts/stamp_beta_version.py` 可自动改写）
 - 容器镜像 tag 跟随版本号（`-cpu` / `-cuda`），常青 tag 指向最新发布版
 
 ## 已知限制与故障排查

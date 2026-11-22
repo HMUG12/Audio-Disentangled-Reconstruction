@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <title>ADR Studio</title>
 <script src="theme.js"></script>
+<script src="sfx.js"></script>
 <style>
   /* classic: 原暗色配色 (变量取原值) */
   :root {
     color-scheme: dark;
+    /* 页面切换节奏: __adrNav 取 max(本值, 1s), 动画更长时按动画走 */
+    --nav-ms: 1200ms;
     --bg: #0a0d14; --txt: #e8ecf4; --glow1: #0e749033; --glow2: #4f46e526; --glow-op: .5;
     --brand: #2dd4bf; --sub: #7c8aa5;
     --card-grad: linear-gradient(160deg, #131a2a, #0e1422); --card-line: #202a44; --card-shadow: none;
@@ -20,6 +23,8 @@
     --foot: #47556e; --tbody: #aeb9cf; --strong: #e8ecf4;
     --agree-bg: #134e4a; --agree-txt: #5eead4; --agree-line: #2dd4bf66;
     --spin: #2dd4bf; --agree-shadow: none;
+    /* 登录卡新增 token (不改变既有配色, 仅由品牌色派生) */
+    --brand-l: #5eead4; --on-brand: #04211d; --field: #0b1120; --focus: #2dd4bf55;
   }
   /* default: 浅蓝手绘风 */
   [data-theme="default"] {
@@ -37,11 +42,15 @@
     --foot: #718096; --tbody: #4A5568; --strong: #1A202C;
     --agree-bg: #5EAAF7; --agree-txt: #FFFFFF; --agree-line: #5EAAF7;
     --spin: #5EAAF7; --agree-shadow: 0 4px 12px rgba(94, 170, 247, 0.3);
+    /* 登录卡新增 token (不改变既有配色, 仅由品牌色派生) */
+    --brand-l: #5EAAF7; --on-brand: #FFFFFF; --field: #FFFFFF; --focus: #5EAAF755;
   }
   [data-theme="default"] .tbody::-webkit-scrollbar { width: 8px; }
   [data-theme="default"] .tbody::-webkit-scrollbar-thumb { background: #CFE3FA; border-radius: 8px; }
   [data-theme="default"] .tbody::-webkit-scrollbar-track { background: transparent; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
+  /* html 也铺底色: 页面加载/导航瞬间不露白 (整页刷新不闪) */
+  html { background: var(--bg); }
   body {
     font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     background: var(--bg); color: var(--txt); min-height: 100vh;
@@ -125,6 +134,7 @@
   /* 批次61: 首启条款视图 — 盖住预热流程 (引擎后台照常预热), 同意后切回 */
   body.terms-mode .sub, body.terms-mode .panel,
   body.terms-mode #tip, body.terms-mode #acts, body.terms-mode .foot { display: none; }
+  body.terms-mode #login, body.terms-mode #setup { display: none; }
   #terms { display: none; }
   body.terms-mode #terms { display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .tcard {
@@ -224,40 +234,141 @@
     background: transparent; color: var(--dot-txt); border: 1px solid var(--dot-line);
   }
   .smini button:hover { border-color: var(--brand); color: var(--brand); }
-  /* 批次102: 本机账号登录视图 (壳启动即弹, 登录前不放行进入启动器) */
-  body.login-mode { overflow-y: auto; justify-content: flex-start; padding: 28px 0; }
+  /* 批次102/110: 本机账号登录视图 (壳启动即弹, 登录前不放行进入启动器) */
+  body.login-mode { overflow-y: auto; justify-content: safe center; padding: 26px 0; gap: 16px; }
   body.login-mode .sub, body.login-mode .panel,
   body.login-mode #tip, body.login-mode #acts,
   body.login-mode .foot, body.login-mode #terms,
   body.login-mode #setup { display: none; }
+  /* 从启动器退出登录进来: 只要登录卡, 不显示后台预热进度条 (看起来像加载页) */
+  body.from-logout.login-mode .eng { display: none; }
   #login { display: none; }
-  body.login-mode #login { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  body.login-mode #login { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  @keyframes adrRise { from { opacity: 0; transform: translateY(10px) scale(.99); } }
+  .lwrap { width: min(420px, 92vw); animation: adrRise .32s cubic-bezier(.22, .8, .3, 1) backwards; }
   .lcard {
-    width: min(420px, 92vw); border-radius: 13px; padding: 20px 24px;
-    background: var(--card-grad); border: 1px solid var(--card-line);
-    box-shadow: var(--card-shadow);
-    display: flex; flex-direction: column; gap: 11px;
+    position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 13px;
+    padding: 26px 28px 20px; border-radius: 16px;
+    background: var(--card-grad); border: 1px solid var(--card-line); box-shadow: var(--card-shadow);
+    transition: opacity .3s ease, transform .3s ease;
   }
-  .lcard h2 { font-size: 16.5px; font-weight: 700; }
-  .lcard h2 em { font-style: normal; color: var(--brand); }
-  .lcard .lsub { font-size: 12px; color: var(--muted); margin-top: -6px; }
-  .lgrid { display: flex; flex-direction: column; gap: 9px; }
-  .lfld { display: flex; flex-direction: column; gap: 5px; }
+  .lcard.shake { animation: lShake .38s ease; }
+  @keyframes lShake { 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+  /* 提交中: 卡片顶边一条扫光 */
+  .lcard::before { content: ""; position: absolute; left: 0; top: 0; width: 40%; height: 2px;
+    border-radius: 2px; opacity: 0; background: linear-gradient(90deg, transparent, var(--brand), transparent);
+    transition: opacity .2s; }
+  .lcard[data-st="busy"]::before { opacity: 1; animation: lSlide 1.2s ease-in-out infinite; }
+  @keyframes lSlide { from { transform: translateX(-120%); } to { transform: translateX(320%); } }
+  .lhead { display: flex; align-items: center; gap: 14px; }
+  .avatar { width: 44px; height: 44px; flex: none; border-radius: 14px; display: grid; place-items: center;
+    font-size: 18px; font-weight: 700; color: var(--on-brand);
+    background: linear-gradient(150deg, var(--brand-l), var(--brand));
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--brand) 26%, transparent); transition: transform .2s; }
+  .lcard:focus-within .avatar { transform: scale(1.04); }
+  .lhead h2 { font-size: 19px; font-weight: 700; }
+  .lcard .lsub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .lgrid { display: flex; flex-direction: column; gap: 11px; }
+  .lfld { display: flex; flex-direction: column; gap: 6px; }
   .lfld label { font-size: 12px; color: var(--muted); }
-  .lfld input {
-    font: inherit; font-size: 13px; color: var(--txt);
-    background: var(--dot-bg); border: 1px solid var(--dot-line);
-    border-radius: 9px; padding: 8px 10px; outline: none; width: 100%;
+  .inp { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 10px 0 12px;
+    border-radius: 10px; background: var(--dot-bg); border: 1px solid var(--dot-line);
+    transition: border-color .16s, box-shadow .16s, background-color .16s; }
+  .inp > svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; color: var(--dot-txt); transition: color .16s; }
+  .inp:focus-within { border-color: var(--brand); background: var(--field); box-shadow: 0 0 0 3px var(--focus); }
+  .inp:focus-within > svg { color: var(--brand); }
+  .inp.bad { border-color: var(--err); box-shadow: 0 0 0 3px color-mix(in srgb, var(--err) 16%, transparent); }
+  .inp input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 13.5px; color: var(--txt); }
+  .inp input::placeholder { color: var(--foot); }
+  .eye { flex: none; width: 28px; height: 28px; display: grid; place-items: center;
+    border: 0; border-radius: 8px; cursor: pointer; background: transparent; color: var(--dot-txt);
+    transition: color .15s, background-color .15s; }
+  .eye:hover { color: var(--brand); background: var(--dot-bg); }
+  .eye svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .eye .off { display: none; }
+  .eye[aria-pressed="true"] .on { display: none; }
+  .eye[aria-pressed="true"] .off { display: block; }
+  .caps { display: none; font-size: 11.5px; color: var(--warn); }
+  .caps.on { display: block; }
+  .remember { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
+    cursor: pointer; width: fit-content; margin-top: 2px; }
+  .remember input { width: 14px; height: 14px; accent-color: var(--brand); }
+  /* 错误行保留高度, 卡片不跳 */
+  .lcard .smsg { min-height: 18px; display: flex; align-items: center;
+    font-size: 12px; color: var(--err-soft);
+    opacity: 0; transform: translateY(-3px); transition: opacity .2s, transform .2s; }
+  .lcard .smsg:not(:empty) { opacity: 1; transform: none; }
+  .go { height: 42px; width: 100%; display: inline-flex; align-items: center; justify-content: center;
+    gap: 8px; cursor: pointer; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 700;
+    background: var(--agree-bg); color: var(--agree-txt); border: 1px solid var(--agree-line);
+    box-shadow: var(--agree-shadow); transition: transform .15s, filter .15s, opacity .15s; }
+  .go:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+  .go:disabled { cursor: progress; opacity: .88; }
+  .go .spin, .go .ck { display: none; }
+  .go .spin { width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite; }
+  .go .ck { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 3;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .lcard[data-st="busy"] .go .spin { display: block; }
+  .lcard[data-st="ok"] .go .ck { display: block; animation: lPop .28s ease; }
+  @keyframes lPop { from { transform: scale(.5); } }
+  .lrow { text-align: center; }
+  .link { border: 0; background: none; cursor: pointer; font: inherit; font-size: 11.5px;
+    color: var(--dot-txt); transition: color .15s; }
+  .link:hover { color: var(--brand); }
+  .lcard[data-mode="reset"] .lrow { display: none; }
+  /* 忘记密码: 卡内折叠确认 (替代 confirm 弹窗) */
+  .rbox { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s ease; }
+  .rbox.open { grid-template-rows: 1fr; }
+  .rin { min-height: 0; overflow: hidden; }
+  .rtxt { font-size: 12px; line-height: 1.7; color: var(--warn); background: var(--warn-bg);
+    border: 1px solid var(--warn-line); border-radius: 10px; padding: 10px 12px; }
+  .racts { display: flex; gap: 8px; margin-top: 8px; }
+  .mini { font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 8px;
+    padding: 5px 12px; background: transparent; color: var(--dot-txt); border: 1px solid var(--dot-line);
+    transition: border-color .15s, color .15s; }
+  .mini:hover { border-color: var(--brand); color: var(--brand); }
+  .mini.danger { color: var(--err); border-color: var(--failed-line); }
+  .mini.danger:hover { border-color: var(--err); color: var(--err); }
+  .lcard .tfoot { display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11px; color: var(--foot); }
+  .lcard .tfoot svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; }
+  /* 卡下引擎状态胶囊 (登录期间后台预热) */
+  .eng { display: flex; align-items: center; gap: 10px; max-width: min(420px, 92vw); padding: 8px 14px;
+    border-radius: 999px; font-size: 12px; color: var(--muted);
+    background: var(--card-grad); border: 1px solid var(--card-line); box-shadow: var(--card-shadow);
+    animation: adrRise .34s cubic-bezier(.22, .8, .3, 1) .08s backwards; }
+  .eng > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .edot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--warn);
+    animation: dashPulse 1.5s ease-out infinite; }
+  .eng[data-st="ready"] .edot { background: var(--ok); animation: readyPulse 2.4s ease-out infinite; }
+  .eng[data-st="failed"] .edot { background: var(--err); animation: none; }
+  @keyframes dashPulse { 0% { box-shadow: 0 0 0 0 var(--warn-line); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @keyframes readyPulse { 0% { box-shadow: 0 0 0 0 var(--done-line); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  .ebar { width: 64px; height: 3px; flex: none; border-radius: 3px; background: var(--dot-bg); overflow: hidden; }
+  .ebar i { display: block; height: 100%; width: 100%; transform-origin: left;
+    transform: scaleX(var(--p, .05)); background: var(--brand);
+    transition: transform .5s ease, background-color .3s; }
+  .eng[data-st="failed"] .ebar i { background: var(--err); }
+
+  /* 视图交接遮罩: 登录→预热 / 预热→启动器 (整页底色淡入淡出, 不闪白) */
+  #veil { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px;
+    background: var(--bg); color: var(--sub); font-size: 13.5px;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .55s ease, visibility .55s; }
+  #veil.on { opacity: 1; visibility: visible; pointer-events: auto; }
+  #veil .vspin { width: 30px; height: 30px; border: 2.5px solid var(--dot-line);
+    border-top-color: var(--brand); border-radius: 50%; animation: spin .9s linear infinite; }
+  #veil .vlogo { font-size: 22px; font-weight: 700; letter-spacing: 1px; color: var(--txt); }
+  #veil .vlogo em { font-style: normal; color: var(--brand); }
+  @media (prefers-reduced-motion: reduce) {
+    .lwrap, .eng, #veil { animation: none; transition: none; }
   }
-  .lfld input:focus { border-color: var(--brand); }
-  .lacts { display: flex; gap: 12px; justify-content: center; }
-  .lacts button {
-    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
-    border-radius: 10px; padding: 9px 24px; transition: transform .15s, opacity .15s;
-  }
-  .lacts button:hover { transform: translateY(-2px); }
-  .lacts button:disabled { opacity: .55; cursor: default; transform: none; }
-  #pwLogin { background: var(--agree-bg); color: var(--agree-txt); border: 1px solid var(--agree-line); box-shadow: var(--agree-shadow); }
 
   /* 批次109: 预热主区 — 左框 / 右图。品牌标仍在整页正中, 副标题同列居中。 */
   .pw-main {
@@ -292,6 +403,8 @@
     50% { transform: translateY(-7px) rotate(-.35deg); }
   }
   @media (prefers-reduced-motion: reduce) { #mascot { animation: none; } }
+  /* 吉祥物暂时隐藏 (恢复显示时删除本段) */
+  #mascot { display: none; }
 
   /* 覆盖式场景: 预热主区退场, 形象只做背景点缀 */
   body.terms-mode .pw-main, body.setup-mode .pw-main, body.login-mode .pw-main { display: contents; }
@@ -318,6 +431,19 @@
 <link rel="stylesheet" href="app-shell.css">
 </head>
 <body data-adr-page="prewarm">
+<script>
+/* 退出登录 / 恢复初始状态 → 首帧就落在目标视图, 不再闪一帧预热/加载面板。
+   标记由 launcher 写入 sessionStorage, 读完立刻删除 (只影响这一次导航)。 */
+try {
+  var _bv = sessionStorage.getItem("adr.bootView");
+  if (_bv === "login") {
+    document.body.classList.add("login-mode", "from-logout");
+  } else if (_bv === "setup") {
+    document.body.classList.add("setup-mode");
+  }
+  sessionStorage.removeItem("adr.bootView");
+} catch (_) {}
+</script>
   <div class="logo"><span class="adr-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-4M8 17V7M12 20V4M16 17V7M20 14v-4"/></svg></span>ADR <em>Studio</em></div>
   <div class="sub">引擎正在苏醒。等灯亮起来，我们一起进去。</div>
 
@@ -413,6 +539,7 @@
           </div>
           <div class="shint">请设置只有你知道的密码；内置默认口令不再预填。之后可在「启动器 → 设置 → 账号」修改。</div>
           <div class="shint">口令只会以 PBKDF2 派生值留在本机——明文不保存，也不联网校验。</div>
+          <div class="shint">引导共 3 步：账号 → 硬件与性能 → 模型位置。忘记密码时重置账号，会重新回到这里。</div>
         </section>
 
         <!-- 第 2 页: 设备与性能 -->
@@ -440,6 +567,7 @@
               </div>
             </div>
             <div class="shint">不确定就选「自动」：启动时我会先测一遍显卡与内存，挑一个稳妥的组合。训练与推理共用同一块设备。</div>
+            <div class="shint">老显卡（P106 / GTX 10 系等 Pascal）在当前 CUDA 13 运行时下会自动回退 CPU：仍可正常合成，只是速度较慢。</div>
           </div>
           <details class="oadv">
             <summary>高级选项（可选）：CPU 线程与显存上限</summary>
@@ -469,6 +597,7 @@
             </div>
             <div class="shint" id="su-env-msg" style="white-space:pre-line"></div>
             <div class="shint" id="su-models-msg">只读取本机文件，不联网、不下载；缺失的部分会在预热时补齐。自定义权重按 GPT-SoVITS 的目录结构放入即可，随后在「启动器 → 模型」切换。</div>
+            <div class="shint">重置账号或恢复初始设置都不会删除：模型权重、声音档案、训练产物与日志。</div>
           </div>
 
           <div class="ogrp">
@@ -492,32 +621,79 @@
 
   <!-- 批次102: 本机账号登录 (壳启动即弹; 登录前不放行进入启动器) -->
   <div id="login">
-    <div class="lcard">
-      <h2>欢迎回来</h2>
-      <div class="lsub">登录后继续你的声音工作台。</div>
-      <div class="lgrid">
-        <div class="lfld">
-          <label>账号</label>
-          <input type="text" id="pw-user" placeholder="ADR" autocomplete="username" spellcheck="false">
+    <div class="lwrap">
+      <form class="lcard" id="lform" data-st="idle" data-mode="login" novalidate>
+        <div class="lhead">
+          <div class="avatar" id="pw-avatar" aria-hidden="true">A</div>
+          <div>
+            <h2 id="pw-title">欢迎回来</h2>
+            <div class="lsub" id="pw-sub">登录后继续你的声音工作台。</div>
+          </div>
         </div>
-        <div class="lfld">
-          <label>密码</label>
-          <input type="password" id="pw-pass" placeholder="请输入密码" autocomplete="current-password">
+        <div class="lgrid">
+          <div class="lfld">
+            <label for="pw-user">账号</label>
+            <div class="inp" id="inpUser">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.6-3.6 3.6-5.6 7.2-5.6s6.6 2 7.2 5.6"/></svg>
+              <input type="text" id="pw-user" placeholder="ADR" autocomplete="username" spellcheck="false">
+            </div>
+          </div>
+          <div class="lfld">
+            <label for="pw-pass">密码</label>
+            <div class="inp" id="inpPass">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.4"/><path d="M8 10V7.4a4 4 0 0 1 8 0V10"/></svg>
+              <input type="password" id="pw-pass" placeholder="请输入密码" autocomplete="current-password">
+              <button type="button" class="eye" id="pw-eye" aria-pressed="false" title="显示密码" aria-label="显示密码">
+                <svg class="on" viewBox="0 0 24 24"><path d="M2.4 12S6 5.6 12 5.6 21.6 12 21.6 12 18 18.4 12 18.4 2.4 12 2.4 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+                <svg class="off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M9.9 5.9A9.8 9.8 0 0 1 12 5.6c6 0 9.6 6.4 9.6 6.4a18 18 0 0 1-3.3 4"/><path d="M6.2 7.6A17.5 17.5 0 0 0 2.4 12S6 18.4 12 18.4a9.5 9.5 0 0 0 4.1-.9"/><path d="M10.1 10.2a2.7 2.7 0 0 0 3.8 3.8"/></svg>
+              </button>
+            </div>
+            <div class="caps" id="pw-caps">大写锁定已开启</div>
+          </div>
         </div>
-      </div>
-      <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);margin-top:10px;cursor:pointer">
-        <input type="checkbox" id="pw-remember" style="accent-color:var(--brand);width:14px;height:14px">
-        记住我（7 天免密登录）
-      </label>
-      <div class="smsg" id="pw-msg"></div>
-      <div class="lacts">
-        <button id="pwLogin">进入</button>
-      </div>
-      <div style="text-align:center;margin-top:10px">
-        <a id="pw-forgot" style="font-size:11.5px;color:var(--dim);cursor:pointer;text-decoration:none">忘记密码？</a>
-      </div>
-      <div class="tfoot">账号只在本机校验，不上传。</div>
+        <label class="remember">
+          <input type="checkbox" id="pw-remember">
+          记住我（7 天免密登录）
+        </label>
+        <div class="smsg" id="pw-msg" role="alert" aria-live="assertive"></div>
+        <button type="submit" class="go" id="pwLogin">
+          <span class="spin" aria-hidden="true"></span>
+          <svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+          <span id="pw-lbl">进入</span>
+        </button>
+        <div class="lrow">
+          <button type="button" class="link" id="pw-forgot">忘记密码？</button>
+        </div>
+        <div class="rbox" id="rbox">
+          <div class="rin">
+            <div class="rtxt">
+              重置后本机账号与已保存的密码会被清除，并重新运行首次引导（账号 / 硬件 / 存放三步）。
+              模型、声音档案与训练产物不受影响。
+              <div class="racts">
+                <button type="button" class="mini danger" id="rOk">确认重置</button>
+                <button type="button" class="mini" id="rCancel">再想想</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tfoot">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.4"/><path d="M8 10V7.4a4 4 0 0 1 8 0V10"/></svg>
+          账号只在本机校验，不上传。
+        </div>
+      </form>
     </div>
+    <div class="eng" id="eng" data-st="loading" role="status" aria-live="polite">
+      <i class="edot" aria-hidden="true"></i>
+      <span id="engTx">引擎后台预热中…</span>
+      <span class="ebar" aria-hidden="true"><i id="engFill"></i></span>
+    </div>
+  </div>
+
+  <!-- 视图交接遮罩: 登录→预热 / 预热→启动器 -->
+  <div id="veil" aria-hidden="true">
+    <div class="vlogo">ADR <em>Studio</em></div>
+    <div class="vspin"></div>
+    <div id="veilTx">正在准备引擎…</div>
   </div>
 
 <script>
@@ -558,6 +734,17 @@ function setStep(idx, cls) {
   });
 }
 
+function setEng(stage, text) {
+  const el = document.getElementById("eng");
+  if (!el) return;
+  el.dataset.st = stage === "ready" ? "ready" : (stage === "failed" ? "failed" : "loading");
+  if (text) document.getElementById("engTx").textContent = text;
+  const p = ENG_P[stage];
+  if (typeof p === "number") document.getElementById("engFill").style.setProperty("--p", p);
+}
+// 引擎阶段 → 胶囊进度 (只影响登录卡下的细条)
+const ENG_P = { starting: .08, queued: .18, importing: .3, downloading: .55, loading: .8, kernel: .94, ready: 1 };
+
 // 壳 (Rust) 通过 eval 驱动: window.__adrPrewarm(stage, text)
 const errBox = document.getElementById("errbox");
 const errTx = document.getElementById("errtx");
@@ -576,6 +763,7 @@ window.__adrPrewarm = function (stage, text) {
   if (stage === "ready") {
     steps.forEach(s => (s.className = "step done"));
     setTip(text || "预热完成，正在进入启动器…", "ok");
+    setEng("ready", "引擎已就绪 · 正在进入启动器…");
     setMascot("sing");
     acts.style.display = "none";
     hideErr();
@@ -587,6 +775,7 @@ window.__adrPrewarm = function (stage, text) {
     if (cur >= 0) steps[cur].className = "step failed";
     steps[cur >= 0 ? cur : 3].querySelector("p").textContent = text || "预热失败";
     setTip("预热失败，可重试；引擎就绪前启动器不开放（也可选择「仍要进入」）", "warn");
+    setEng("failed", text || "引擎预热失败，可在本页重试");
     setMascot("idle");
     acts.style.display = "flex";
     return;
@@ -597,6 +786,7 @@ window.__adrPrewarm = function (stage, text) {
   setStep(idx, "active");
   setMascot(MASCOT_BY_STEP[idx]);
   setTip(text || "预热中…");
+  setEng(stage, text || "引擎后台预热中…");
 };
 
 // start_server 失败时的状态文本也走这里
@@ -832,10 +1022,16 @@ $su("su-openmodels").addEventListener("click", async () => {
   }
 });
 
-// ===== 批次102: 本机账号登录 (壳启动即弹, 登录前不放行进入启动器) =====
+// ===== 批次102/110: 本机账号登录 (壳启动即弹, 登录前不放行进入启动器) =====
 // 登录从 launcher 前移到预热页首屏: 引擎预热与登录并行, 但导航必须等登录完成。
 const $pw = id => document.getElementById(id);
+const SFX = window.ADR_SFX || { play: function () {} };
+const card = $pw("lform");
+const btnLogin = $pw("pwLogin");
 let pwResetMode = false;   // 忘记密码流程: 已清账号, 正在设置新口令
+let navPending = false;    // __adrNav 已接管, 由它负责跳转
+let veilTimer = 0;
+
 function setLoginMode(on) {
   document.body.classList.toggle("login-mode", on);
   if (on) setMascot("idle");
@@ -843,20 +1039,56 @@ function setLoginMode(on) {
 function pwMsg(text) {
   $pw("pw-msg").textContent = text || "";
 }
+// 登录卡状态: idle / busy / ok, 统一按钮图标与文案
+function uiState(st, label) {
+  card.dataset.st = st;
+  btnLogin.disabled = st !== "idle";
+  $pw("pw-lbl").textContent = label || (pwResetMode ? "设置并进入" : "进入");
+}
+function uiError(text) {
+  uiState("idle");
+  pwMsg(text || "");
+  $pw("inpUser").classList.toggle("bad", !$pw("pw-user").value.trim());
+  $pw("inpPass").classList.add("bad");
+  card.classList.remove("shake");
+  void card.offsetWidth;   // 重置动画
+  card.classList.add("shake");
+  SFX.play("err");
+}
+function syncAvatar() {
+  const v = ($pw("pw-user").value || "").trim();
+  $pw("pw-avatar").textContent = (v ? v[0] : "A").toUpperCase();
+}
+// 交接遮罩: 登录 → 预热面板 / 预热 → 启动器 (整页底色淡入淡出, 不闪)
+function veilOn(text) {
+  $pw("veilTx").textContent = text || "正在准备引擎…";
+  $pw("veil").classList.add("on");
+}
+function veilOff(delay) {
+  clearTimeout(veilTimer);
+  veilTimer = setTimeout(() => $pw("veil").classList.remove("on"), delay || 30);
+}
+
 // 返回 true = 需要用户登录 (已显示登录视图); false = 已登录或命令不可用
 async function initLogin() {
   const inv = window.__TAURI__?.core.invoke;
   if (!inv) return false;
   try {
     const acc = await inv("account_info");
-    if (acc?.logged_in) return false;
-    pwResetMode = false;
+    if (acc?.logged_in) { setLoginMode(false); return false; }
     $pw("pw-user").value = acc?.username || "ADR";
     $pw("pw-pass").value = "";
     $pw("pw-pass").placeholder = acc?.customized ? "请输入密码" : "请先在向导中设置密码";
-    $pw("pwLogin").textContent = "进入";
+    pwResetMode = false;
+    card.dataset.mode = "login";
+    $pw("pw-title").textContent = "欢迎回来";
+    $pw("pw-sub").textContent = "登录后继续你的声音工作台。";
+    uiState("idle", "进入");
     pwMsg("");
+    syncAvatar();
+    document.body.classList.remove("setup-mode");
     setLoginMode(true);
+    setTimeout(() => $pw("pw-pass").focus(), 60);
     return true;
   } catch (_) {
     return false;
@@ -874,21 +1106,24 @@ async function afterLogin() {
     }
   } catch (_) { /* 引擎未就绪 → 等 prewarm_flow 就绪后放行 */ }
   setTip("登录成功，等待引擎就绪…", "ok");
+  setEng("loading", "登录成功 · 引擎仍在准备，就绪后自动进入");
 }
 async function doLogin() {
   const inv = window.__TAURI__?.core.invoke;
-  const btn = $pw("pwLogin");
-  if (!inv) { pwMsg("请在本机桌面应用中运行"); return; }
-  btn.disabled = true; btn.textContent = pwResetMode ? "设置中…" : "登录中…";
+  if (!inv) { uiError("请在本机桌面应用中运行"); return; }
+  if (btnLogin.disabled) return;   // 防连点
   pwMsg("");
+  $pw("inpUser").classList.remove("bad");
+  $pw("inpPass").classList.remove("bad");
+  uiState("busy", pwResetMode ? "设置中…" : "登录中…");
   try {
     const user = $pw("pw-user").value.trim();
     const pass = $pw("pw-pass").value;
     if (pwResetMode) {
       // 忘记密码: 直接设置新口令 (不走默认口令), account_set 成功即置登录态
-      if (!user) { pwMsg("请填写账号"); btn.disabled = false; btn.textContent = "设置并进入"; return; }
-      if (pass.length < 6) { pwMsg("密码至少 6 位"); btn.disabled = false; btn.textContent = "设置并进入"; return; }
-      if (pass === "Adr12345@") { pwMsg("请不要使用内置默认口令"); btn.disabled = false; btn.textContent = "设置并进入"; return; }
+      if (!user) { uiError("请填写账号"); return; }
+      if (pass.length < 6) { uiError("密码至少 6 位"); return; }
+      if (pass === "Adr12345@") { uiError("请不要使用内置默认口令"); return; }
       await inv("account_set", { username: user, password: pass, oldPassword: null });
       pwResetMode = false;
       if ($pw("pw-remember").checked) {
@@ -899,36 +1134,95 @@ async function doLogin() {
         username: user, password: pass, remember: $pw("pw-remember").checked,
       });
     }
+    // 成功: 打勾 → 整页底色过场 → 预热面板 (与进入启动器同一种感觉)
+    uiState("ok", pwResetMode ? "已设置" : "已登录");
+    SFX.play("enter");
+    await new Promise(r => setTimeout(r, 380));
+    veilOn("正在准备引擎…");
+    await new Promise(r => setTimeout(r, 440));
     setMascot("sing");
     setLoginMode(false);
     setTip("欢迎回来，正在准备引擎…", "ok");
     await afterLogin();
+    await new Promise(r => setTimeout(r, 60));
+    if (!navPending) veilOff(150);   // 已由 __adrNav 接管时让遮罩撑到跳转
   } catch (e) {
-    pwMsg(String(e));
+    uiError(String(e));
   }
-  btn.disabled = false; btn.textContent = pwResetMode ? "设置并进入" : "进入";
 }
-$pw("pwLogin").addEventListener("click", doLogin);
-$pw("pw-forgot").addEventListener("click", async () => {
+card.addEventListener("submit", (ev) => { ev.preventDefault(); doLogin(); });
+$pw("pw-forgot").addEventListener("click", () => {
+  if (!window.__TAURI__?.core.invoke) { uiError("请在本机桌面应用中操作"); return; }
+  $pw("rbox").classList.add("open");
+});
+$pw("rCancel").addEventListener("click", () => $pw("rbox").classList.remove("open"));
+$pw("rOk").addEventListener("click", async () => {
   const inv = window.__TAURI__?.core.invoke;
-  if (!inv) { pwMsg("请在本机桌面应用中操作"); return; }
-  if (!confirm("忘记密码将清除本机账号文件（声音档案、模型与训练产物不受影响），随后立即设置新密码。继续？")) return;
+  if (!inv) return;
+  const ok = $pw("rOk");
+  ok.disabled = true;
   try {
     await inv("account_reset");
-    pwResetMode = true;
-    $pw("pw-pass").value = "";
-    $pw("pw-pass").placeholder = "设置新密码（至少 6 位）";
-    $pw("pwLogin").textContent = "设置并进入";
-    pwMsg("请输入新密码；设置成功后直接进入。");
-    $pw("pw-pass").focus();
-  } catch (e) { pwMsg(String(e)); }
+    $pw("rbox").classList.remove("open");
+    pwResetMode = false;
+    pwMsg("");
+    // 账号重置 = 回到首次引导 (Rust 侧已清 setup 标记): 直接进向导,
+    // 不留在登录卡上, 避免用户以为重置没生效
+    setLoginMode(false);
+    setSetupMode(true);
+    await initSetup();
+    suMsg("账号已重置，请重新完成三步引导；模型、声音档案与训练产物不受影响。");
+  } catch (e) {
+    uiError(String(e));
+  }
+  ok.disabled = false;
+});
+$pw("pw-user").addEventListener("input", syncAvatar);
+$pw("pw-user").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") { ev.preventDefault(); $pw("pw-pass").focus(); }
 });
 $pw("pw-pass").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") doLogin();
+  if (ev.key === "Enter") { ev.preventDefault(); doLogin(); }
 });
-$pw("pw-user").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") $pw("pw-pass").focus();
+$pw("pw-eye").addEventListener("click", () => {
+  const b = $pw("pw-eye");
+  const show = b.getAttribute("aria-pressed") !== "true";
+  b.setAttribute("aria-pressed", show ? "true" : "false");
+  b.title = show ? "隐藏密码" : "显示密码";
+  b.setAttribute("aria-label", b.title);
+  $pw("pw-pass").type = show ? "text" : "password";
+  $pw("pw-pass").focus();
 });
+$pw("pw-pass").addEventListener("keyup", (ev) => {
+  if (typeof ev.getModifierState === "function") {
+    $pw("pw-caps").classList.toggle("on", ev.getModifierState("CapsLock"));
+  }
+});
+
+// 预热 → 启动器 / 控制台: 接管导航, 先播过场与提示音, 再跳转。
+// 时长取 CSS --nav-ms; 不足 1s 统一按 1s (动画更长时按动画走)。
+function navMs() {
+  try {
+    const v = parseInt(getComputedStyle(document.documentElement)
+      .getPropertyValue("--nav-ms"), 10);
+    return Math.max(isFinite(v) ? v : 0, 1000);
+  } catch (_) { return 1000; }
+}
+window.__adrNav = function (url) {
+  try {
+    const u = String(url || "");
+    if (!/launcher\.html|console|easy|pro|call|settings|index\.html/i.test(u)) return false;
+    const toConsole = !/launcher\.html/i.test(u);
+    navPending = true;
+    clearTimeout(veilTimer);
+    veilOn(toConsole ? "正在进入控制台…" : "正在进入启动器…");
+    SFX.play("enter");
+    setTimeout(function () {
+      try { location.replace(u); } catch (_) { location.href = u; }
+    }, navMs());
+    return true;
+  } catch (_) { return false; }
+};
 
 // 条款同意后 → 若首启配置未做, 接续显示向导; 已做过 → 直接进登录
 async function maybeShowSetup() {
@@ -936,6 +1230,7 @@ async function maybeShowSetup() {
   if (!inv) return;
   try {
     if (!(await inv("setup_done"))) {
+      setLoginMode(false);
       setSetupMode(true);
       await initSetup();
       return;

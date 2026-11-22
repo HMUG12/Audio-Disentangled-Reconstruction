@@ -101,6 +101,11 @@ def _gpu_stats() -> dict | None:
         import torch
         if not torch.cuda.is_available():
             return None
+        # 驱动可见但轮子不含该卡算力 (如 Pascal 配 CUDA 12.8+) 时 engine
+        # 已回落 CPU, 这里同样不显示 GPU (否则控制台会谎报在用显卡)。
+        from adr.core.device import cuda_callable
+        if not cuda_callable():
+            return None
         free, total = torch.cuda.mem_get_info(0)
         return {
             "name": torch.cuda.get_device_name(0),

@@ -46,7 +46,8 @@ def _get_device_info() -> dict:
     """当前设备概要 (不带型号厂商完整名, 避免设备表耦合)."""
     try:
         import torch
-        if not torch.cuda.is_available():
+        from adr.core.device import cuda_callable
+        if not cuda_callable():
             return {"type": "cpu"}
         # 只取算力 (如 8.9) + 显存 GB, 不取完整 device_name
         cap = torch.cuda.get_device_capability(0)

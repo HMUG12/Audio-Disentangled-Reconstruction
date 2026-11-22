@@ -1,10 +1,10 @@
 """文档中心 API 回归 (2026-11-14 深审 A1/A6 补测)。
 
 覆盖四件事:
-1. 白名单 10 篇在源码树里全部可读 (文档改名/移路径会在这里红, 而不是装完才发现)
+1. 白名单内全部篇章在源码树里可读 (文档改名/移路径会在这里红, 而不是装完才发现)
 2. 非白名单 slug 一律 404, 不做路径穿越
 3. 安装包漏拷 docs/ 时 /check 必须给出 local=0 的可识别信号, 而不是"已是最新"
-4. 双语文档与模糊搜索: 缺英文回落中文并标 fallback, 拼错/中文短句也能命中
+4. 双语文档与模糊搜索: 白名单每篇都有中英两版, 拼错/中文短句也能命中
 """
 import pytest
 from fastapi.testclient import TestClient
@@ -78,22 +78,26 @@ def test_check_reports_missing_bundled_docs(monkeypatch, tmp_path, client):
     assert client.get("/api/adr/v1/docs").json()["docs"] == []
 
 
-def test_index_english_marks_fallback(client):
-    """英文索引: 有英文原文的标 en, 没有的回落中文并标 fallback。"""
+def test_index_english_all_bilingual(client):
+    """英文索引: 白名单每篇都必须有英文原文 (否则中英切换会静默回落)。"""
     body = client.get("/api/adr/v1/docs?lang=en").json()
     assert body["lang"] == "en"
     by = {d["slug"]: d for d in body["docs"]}
-    assert by["guide"]["lang"] == "en" and by["guide"]["fallback"] is False
-    assert by["gpu"]["lang"] == "zh" and by["gpu"]["fallback"] is True
+    assert set(by) == set(DOC_CATALOG)
+    for slug in DOC_CATALOG:
+        assert by[slug]["lang"] == "en" and by[slug]["fallback"] is False
     # 分组名跟界面语言走, 不跟文档实际语言走
-    assert by["gpu"]["group"] == "Guides"
+    assert by["troubleshooting"]["group"] == "Guides"
 
 
-def test_read_doc_lang_falls_back_to_chinese(client):
+def test_read_doc_lang_switches(client):
     en = client.get("/api/adr/v1/docs/guide", params={"lang": "en"}).json()
-    assert en["lang"] == "en" and en["markdown"].strip()
-    zh = client.get("/api/adr/v1/docs/gpu", params={"lang": "en"}).json()
-    assert zh["lang"] == "zh" and zh["fallback"] is True
+    assert en["lang"] == "en" and en["fallback"] is False and en["markdown"].strip()
+    zh = client.get("/api/adr/v1/docs/guide", params={"lang": "zh"}).json()
+    assert zh["lang"] == "zh" and zh["fallback"] is False and zh["markdown"].strip()
+    # 无法识别的语言按中文处理, 而不是 500
+    other = client.get("/api/adr/v1/docs/guide", params={"lang": "fr"}).json()
+    assert other["lang"] == "zh" and other["fallback"] is False
 
 
 def test_search_fuzzy_english_and_chinese(client):
@@ -104,7 +108,7 @@ def test_search_fuzzy_english_and_chinese(client):
 
     zh = client.get("/api/adr/v1/docs/search", params={"q": "显存不足"}).json()
     assert zh["results"]
-    assert zh["results"][0]["slug"] in ("gpu", "troubleshooting")
+    assert zh["results"][0]["slug"] == "troubleshooting"
 
     blank = client.get("/api/adr/v1/docs/search", params={"q": "  "}).json()
     assert blank["results"] == []

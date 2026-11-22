@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
+import subprocess
 from dataclasses import dataclass
 from typing import Literal, Optional
 
@@ -63,6 +66,49 @@ VRAM_PRESETS = {
 }
 
 
+# ===== GPU 架构适配 (P106 … RTX 5090) =====
+# PyTorch 轮子只编进部分算力的 SASS。卡不在其中时 torch.cuda.is_available()
+# 仍为 True (驱动层面可见), 但第一个 kernel 就报
+# "no kernel image is available for execution on the device" —— 必须在建
+# DeviceConfig 前探测并回退 CPU。下表只描述「卡」的能力与所需轮子, 实际
+# 支持情况一律与 torch.cuda.get_arch_list() 对账, 不假设某个轮子含某个架构。
+GPU_ARCHS: dict[tuple[int, int], dict] = {
+    # Pascal: P106/P104/P102 (矿卡系) 与 GTX 10 系同为 sm_61
+    (6, 1): {"name": "Pascal", "cards": "P106/P104/P102, GTX 10 系, Titan Xp",
+             "channel": "cu126", "torch_range": "2.6 ~ 2.10",
+             "bf16": False, "fp16": True, "flash_attn": False},
+    (7, 0): {"name": "Volta", "cards": "V100 / Titan V",
+             "channel": "cu126", "torch_range": "2.6 ~ 2.10",
+             "bf16": False, "fp16": True, "flash_attn": False},
+    (7, 5): {"name": "Turing", "cards": "RTX 20 系 / GTX 16 系 / T4",
+             "channel": "cu130", "torch_range": "2.1 ~ 2.10",
+             "bf16": False, "fp16": True, "flash_attn": False},
+    (8, 0): {"name": "Ampere", "cards": "A100 / A30 / RTX 30 系",
+             "channel": "cu130", "torch_range": "2.1 ~ 2.10",
+             "bf16": True, "fp16": True, "flash_attn": True},
+    (8, 6): {"name": "Ampere", "cards": "RTX 30 系 / A10 / A2000",
+             "channel": "cu130", "torch_range": "2.1 ~ 2.10",
+             "bf16": True, "fp16": True, "flash_attn": True},
+    (8, 7): {"name": "Ampere", "cards": "Jetson Orin",
+             "channel": "cu130", "torch_range": "2.1 ~ 2.10",
+             "bf16": True, "fp16": True, "flash_attn": True},
+    (8, 9): {"name": "Ada Lovelace", "cards": "RTX 40 系 / L40",
+             "channel": "cu130", "torch_range": "2.1 ~ 2.10",
+             "bf16": True, "fp16": True, "flash_attn": True},
+    (9, 0): {"name": "Hopper", "cards": "H100 / H200",
+             "channel": "cu130", "torch_range": "2.4 ~ 2.10",
+             "bf16": True, "fp16": True, "flash_attn": True},
+    (10, 0): {"name": "Blackwell", "cards": "B200 / GB200",
+              "channel": "cu130", "torch_range": "2.7 ~ 2.10",
+              "bf16": True, "fp16": True, "flash_attn": True},
+    (12, 0): {"name": "Blackwell", "cards": "RTX 50 系 (5090/5080/5070)",
+              "channel": "cu130", "torch_range": "2.7 ~ 2.10",
+              "bf16": True, "fp16": True, "flash_attn": True},
+}
+
+_ARCH_TAG = re.compile(r"^(sm|compute)_(\d+)$")
+
+
 @dataclass
 class DeviceConfig:
     """设备配置。"""
@@ -87,6 +133,12 @@ class DeviceConfig:
     use_gradient_checkpointing: bool = True
     use_flash_attn: bool = False
 
+    # GPU 兼容性 (探测结果: 与 torch 轮子编译架构对账后的结论)
+    gpu_compute: str = ""            # 算力, 如 "8.6"
+    gpu_arch: str = ""               # 架构, 如 Pascal / Ampere / Blackwell
+    gpu_support: str = ""            # native / compat / ptx / unsupported / cpu
+    gpu_reason: str = ""             # 存在但不可调用时的原因 (回退 CPU 说明)
+
     @property
     def is_cuda(self) -> bool:
         return self.device.startswith("cuda")
@@ -105,9 +157,13 @@ class DeviceConfig:
     def capability(self) -> str:
         """功能分级 (AMD/Intel/MPS 用户的明确预期)。"""
         if self.is_cuda:
-            return "全功能 (NVIDIA CUDA: 训练 + GPU 推理)"
+            tag = f" {self.gpu_arch} sm_{self.gpu_compute}" if self.gpu_arch else ""
+            return f"全功能 (NVIDIA CUDA{tag}: 训练 + GPU 推理)"
         if self.is_mps:
             return "实验性 (Apple MPS: 推理未验证, 训练不支持)"
+        if self.gpu_support == "unsupported" and self.gpu_arch:
+            return (f"受限 (检测到 {self.gpu_arch} sm_{self.gpu_compute}, "
+                    "但当前 torch 轮子不含该算力: 已回退 CPU, 训练不支持)")
         return "受限 (无 NVIDIA GPU: CPU 推理+声纹门禁可用, 训练不支持)"
 
     def summary(self) -> str:
@@ -116,6 +172,9 @@ class DeviceConfig:
             f"  Device      : {self.device}",
             f"  GPU         : {self.gpu_name or 'N/A'}",
             f"  VRAM        : {self.vram_str}",
+            f"  Compute     : sm_{self.gpu_compute} ({self.gpu_arch})"
+            if self.gpu_arch else "  Compute     : N/A",
+            f"  GPU support : {self.gpu_support or 'N/A'}",
             f"  Capability  : {self.capability}",
             f"  Preset      : {self.vram_preset}",
             f"  Precision   : {self.precision}",
@@ -124,41 +183,247 @@ class DeviceConfig:
             f"  FlashAttn   : {self.use_flash_attn}",
             f"  GradCkpt    : {self.use_gradient_checkpointing}",
         ]
+        if self.gpu_reason:
+            lines.append(f"  Note        : {self.gpu_reason}")
         return "\n".join(lines)
 
 
-def detect_device() -> DeviceConfig:
-    """自动检测设备 + 显存档位。"""
-    if torch.cuda.is_available():
-        device = "cuda"
-        gpu_name = torch.cuda.get_device_name(0)
-        # PyTorch 2.10+ 改名为 total_memory
-        props = torch.cuda.get_device_properties(0)
-        gpu_vram_gb = getattr(props, "total_memory", getattr(props, "total_mem", 0)) / 1e9
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        device = "mps"
-        gpu_name = "Apple Silicon"
-        gpu_vram_gb = 0  # MPS 共享内存
-    else:
-        device = "cpu"
-        gpu_name = ""
-        gpu_vram_gb = 0
+def _arch_cc(tag: str) -> Optional[tuple[int, int]]:
+    """sm_86 / sm_120 → (major, minor)。"""
+    m = _ARCH_TAG.match(str(tag).strip().lower())
+    if not m:
+        return None
+    d = m.group(2)
+    return (int(d[:-1]), int(d[-1])) if len(d) >= 2 else (int(d), 0)
 
-    # 根据显存选 preset
-    if gpu_vram_gb >= 12:
+
+def describe_arch(cc: tuple[int, int]) -> dict:
+    """算力 → 架构 / 推荐轮子 / 精度能力 (未知算力按主版本就近推断)。"""
+    if cc in GPU_ARCHS:
+        return GPU_ARCHS[cc]
+    major = cc[0]
+    if major >= 10:
+        return GPU_ARCHS[(10, 0)]
+    if major == 9:
+        return GPU_ARCHS[(9, 0)]
+    if major == 8:
+        return GPU_ARCHS[(8, 9)] if cc[1] >= 9 else GPU_ARCHS[(8, 6)]
+    if major == 7:
+        return GPU_ARCHS[(7, 5)] if cc[1] >= 5 else GPU_ARCHS[(7, 0)]
+    return GPU_ARCHS[(6, 1)]
+
+
+def wheel_support(cc: tuple[int, int], arch_list) -> str:
+    """当前轮子对该算力的支持级别: native / compat / ptx / unsupported。
+
+    - native: 轮子里有同算力 SASS
+    - compat: 有同主版本更低算力的 SASS (cubin 向后兼容, 如 sm_86 → sm_89)
+    - ptx  : 有 PTX, 驱动可 JIT 到该算力
+    """
+    sass: set[tuple[int, int]] = set()
+    ptx: set[tuple[int, int]] = set()
+    for tag in arch_list or []:
+        v = _arch_cc(tag)
+        if not v:
+            continue
+        (ptx if str(tag).strip().lower().startswith("compute") else sass).add(v)
+    if cc in sass:
+        return "native"
+    if any(major == cc[0] and minor <= cc[1] for major, minor in sass):
+        return "compat"
+    if any(cc >= v for v in ptx):
+        return "ptx"
+    return "unsupported"
+
+
+def _nvidia_smi_info(index: int = 0) -> dict:
+    """torch 看不到 CUDA 时从驱动侧取卡信息 (nvidia-smi 缺失/超时 → 空)。"""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return {}
+    try:
+        kw = {}
+        if os.name == "nt":
+            kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        r = subprocess.run(
+            [exe, "-i", str(index),
+             "--query-gpu=name,compute_cap,memory.total,driver_version",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=3, **kw)
+        rows = (r.stdout or "").strip().splitlines()
+        if not rows:
+            return {}
+        parts = [p.strip() for p in rows[0].split(",")]
+        cc = None
+        if len(parts) > 1 and parts[1].count(".") == 1:
+            a, b = parts[1].split(".")
+            cc = (int(a), int(b))
+        return {
+            "name": parts[0],
+            "cc": cc,
+            # nvidia-smi 的 memory.total 是 MiB → 十进制 GB (与 torch 口径一致)
+            "vram_gb": float(parts[2]) * 1048576 / 1e9
+            if len(parts) > 2 and parts[2] else 0.0,
+            "driver": parts[3] if len(parts) > 3 else "",
+        }
+    except Exception:
+        return {}
+
+
+def probe_gpu_compat(index: int = 0, with_driver: bool = False) -> dict:
+    """检查「这张卡 + 当前 torch 轮子」能否真正执行 CUDA kernel。
+
+    P106 → RTX 5090 的适配结论都从这里出: 驱动可见 ≠ 可调用, Pascal(sm_61)
+    配 CUDA 12.8+ 轮子就是典型 (轮子已不含 sm_61 的 SASS)。
+    """
+    try:
+        arch_list = [str(a) for a in torch.cuda.get_arch_list()]
+    except Exception:
+        arch_list = []
+    info = {
+        "available": False, "usable": False, "support": "unsupported",
+        "driver_issue": False, "name": "", "cc": None, "arch": "",
+        "vram_gb": 0.0, "driver": "", "arch_list": arch_list,
+        "torch": getattr(torch, "__version__", "?"),
+        "cuda": torch.version.cuda or "",
+        "channel": "", "torch_range": "", "bf16": False, "fp16": False,
+        "flash_attn": False, "reason": "",
+    }
+    cc = None
+    if torch.cuda.is_available():
+        try:
+            props = torch.cuda.get_device_properties(index)
+            cc = (int(props.major), int(props.minor))
+            info.update({
+                "available": True,
+                "name": str(props.name),
+                "vram_gb": getattr(props, "total_memory",
+                                   getattr(props, "total_mem", 0)) / 1e9,
+            })
+        except Exception as e:
+            info["reason"] = f"读取显卡属性失败: {e}"
+    if cc is None and with_driver:
+        smi = _nvidia_smi_info(index)
+        if smi:
+            info["name"] = smi.get("name", "")
+            info["driver"] = smi.get("driver", "")
+            info["vram_gb"] = smi.get("vram_gb", 0.0)
+            cc = smi.get("cc")
+    if cc is None:
+        info["support"] = "cpu"
+        info["fp16"] = True
+        info["reason"] = info["reason"] or "未检测到可用的 NVIDIA GPU"
+        return info
+
+    info["cc"] = f"{cc[0]}.{cc[1]}"
+    meta = describe_arch(cc)
+    info.update({
+        "arch": meta["name"], "channel": meta["channel"],
+        "torch_range": meta["torch_range"], "bf16": meta["bf16"],
+        "fp16": meta["fp16"], "flash_attn": meta["flash_attn"],
+    })
+    wheel_ok = wheel_support(cc, arch_list)
+    info["support"] = wheel_ok if torch.cuda.is_available() else "unsupported"
+    info["usable"] = info["support"] in ("native", "compat", "ptx")
+    if info["usable"]:
+        return info
+
+    sms = ", ".join(sorted(a for a in arch_list if a.startswith("sm_"))) or "无"
+    if not arch_list:
+        why = f"当前 torch {info['torch']} 是 CPU 轮子, 未编译任何 CUDA 架构"
+    elif wheel_ok != "unsupported" and not info["available"]:
+        info["driver_issue"] = True
+        why = (f"{info['name']} 本身在轮子支持范围内, 但 torch CUDA 初始化失败 "
+               f"(驱动 {info['driver'] or '?'} 过旧或不可用)")
+    else:
+        why = (f"{info['name']} 算力 sm_{cc[0]}{cc[1]} ({meta['name']}) 不在本轮子"
+               f"编译架构内 (torch {info['torch']} / CUDA {info['cuda']}: {sms})")
+    info["reason"] = (f"{why}; 该卡需 CUDA {meta['channel']} 轮子 "
+                      f"(torch {meta['torch_range']}), 当前回退 CPU")
+    info["bf16"] = False
+    info["flash_attn"] = False
+    return info
+
+
+def cuda_callable() -> bool:
+    """当前轮子能否真正执行 kernel (探测异常时保守回退 is_available)。"""
+    try:
+        return bool(probe_gpu_compat().get("usable"))
+    except Exception:
+        return bool(torch.cuda.is_available())
+
+
+def _cc_of(info: dict) -> Optional[tuple[int, int]]:
+    """probe 结果里的 "8.6" → (8, 6)。"""
+    txt = str(info.get("cc") or "")
+    if txt.count(".") != 1:
+        return None
+    try:
+        a, b = txt.split(".")
+        return (int(a), int(b))
+    except ValueError:
+        return None
+
+
+def safe_precision(precision: str, cc: Optional[tuple[int, int]]) -> str:
+    """按算力降级精度: bf16 需 Ampere(8.0+), fp16 需 Maxwell 之后 (6.0+)。"""
+    if precision == "bf16" and (cc is None or cc < (8, 0)):
+        return "fp16"
+    if precision == "fp16" and cc is not None and cc < (6, 0):
+        return "fp32"
+    return precision
+
+
+def detect_device() -> DeviceConfig:
+    """自动检测设备 + 显存档位。
+
+    可用性以「轮子是否含该卡算力」为准: P106 等 Pascal 配 CUDA 12.8+ 轮子时
+    torch.cuda.is_available() 仍为 True, 但第一个 kernel 就报 "no kernel image",
+    必须提前回退 CPU (原因写入 gpu_reason, 供 doctor/日志展示)。
+    """
+    compat = probe_gpu_compat()
+    cc = _cc_of(compat)
+    if compat["usable"]:
+        device = "cuda"
+        gpu_name = compat["name"]
+        gpu_vram_gb = float(compat["vram_gb"] or 0)
+    else:
+        device = ""
+        gpu_name = compat["name"] if cc else ""
+        gpu_vram_gb = float(compat["vram_gb"] or 0) if cc else 0.0
+        if cc:
+            try:
+                from adr.core.logging import get_logger
+                get_logger("adr.device").warning("[gpu] %s", compat["reason"])
+            except Exception:
+                pass
+    if not device:
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            device = "mps"
+            gpu_name = "Apple Silicon"
+            gpu_vram_gb = 0.0  # MPS 共享内存
+        else:
+            device = "cpu"
+
+    # 根据显存选 preset (CPU 兜底时不吃 GPU 显存档位)
+    preset_vram = gpu_vram_gb if device == "cuda" else 0.0
+    if preset_vram >= 12:
         preset = "12gb+"
-    elif gpu_vram_gb >= 8:
+    elif preset_vram >= 8:
         preset = "8gb"
-    elif gpu_vram_gb >= 6:
+    elif preset_vram >= 6:
         preset = "6gb"
-    elif gpu_vram_gb >= 4:
+    elif preset_vram >= 4:
         preset = "4gb"
     else:
         preset = "default"
 
-    # 应用 preset
+    # 应用 preset (bf16/flash-attn 再按算力收口)
     preset_params = VRAM_PRESETS.get(preset, VRAM_PRESETS["8gb"])
-    is_half = preset_params["precision"] in ("fp16", "bf16") and device != "cpu"
+    precision = safe_precision(preset_params["precision"], cc)
+    is_half = precision in ("fp16", "bf16") and device != "cpu"
+    flash = (bool(preset_params["use_flash_attn"]) and device == "cuda"
+             and cc is not None and cc >= (8, 0))
 
     return DeviceConfig(
         device=device,
@@ -166,7 +431,7 @@ def detect_device() -> DeviceConfig:
         gpu_vram_gb=gpu_vram_gb,
         vram_preset=preset,
         is_half=is_half,
-        precision=preset_params["precision"],
+        precision=precision,
         x_pad=preset_params["x_pad"],
         x_query=preset_params["x_query"],
         x_center=preset_params["x_center"],
@@ -174,7 +439,11 @@ def detect_device() -> DeviceConfig:
         batch_size=preset_params["batch_size"],
         max_mel_frames=preset_params["max_mel_frames"],
         use_gradient_checkpointing=preset_params["use_gradient_checkpointing"],
-        use_flash_attn=preset_params["use_flash_attn"],
+        use_flash_attn=flash,
+        gpu_compute=compat["cc"] or "",
+        gpu_arch=compat["arch"] or "",
+        gpu_support=("cpu" if not cc else compat["support"]),
+        gpu_reason=compat["reason"] if cc and not compat["usable"] else "",
     )
 
 
@@ -193,15 +462,14 @@ def setup_device(
     cfg = detect_device()
 
     if device is not None:
-        if device.startswith("cuda") and not torch.cuda.is_available():
+        if device.startswith("cuda") and not cuda_callable():
             # 批次41b: 请求 CUDA 但不可用时不再静默, 明确告警并回退 CPU
             from adr.core.logging import get_logger
 
+            _why = probe_gpu_compat().get("reason") or "CUDA 不可用"
             get_logger("adr.device").warning(
-                f"请求设备 '{device}', 但 torch.cuda.is_available() 为 False "
-                "(可能原因: 未安装 CUDA 版 PyTorch / 无 NVIDIA GPU / 驱动未就绪), "
-                "已回退到 CPU"
-            )
+                f"请求设备 '{device}', 但当前 torch 轮子无法调用 CUDA "
+                f"({_why}), 已回退到 CPU")
             cfg.device = "cpu"
         else:
             cfg.device = device
@@ -216,16 +484,22 @@ def setup_device(
             cfg.x_max = params["x_max"]
             cfg.batch_size = params["batch_size"]
             cfg.max_mel_frames = params["max_mel_frames"]
-            cfg.precision = params["precision"]
+            # 档位精度按算力收口: Pascal/Volta 无 bf16, 强制 bf16 会直接报错
+            cc = _cc_of({"cc": cfg.gpu_compute})
+            cfg.precision = safe_precision(params["precision"], cc)
             # CPU 不吃半精度 (批次28 复审 P6, 对齐 detect_device 的守卫)
-            cfg.is_half = params["precision"] in ("fp16", "bf16") and cfg.device != "cpu"
+            cfg.is_half = cfg.precision in ("fp16", "bf16") and cfg.device != "cpu"
             cfg.use_gradient_checkpointing = params["use_gradient_checkpointing"]
-            cfg.use_flash_attn = params["use_flash_attn"]
+            cfg.use_flash_attn = (bool(params["use_flash_attn"]) and cfg.is_cuda
+                                  and cc is not None and cc >= (8, 0))
 
     # 设置 PyTorch 后端
     if cfg.is_cuda:
-        torch.backends.cuda.matmul.allow_tf32 = True
-        torch.backends.cudnn.allow_tf32 = True
+        cc = _cc_of({"cc": cfg.gpu_compute})
+        if cc is None or cc >= (8, 0):
+            # TF32 仅 Ampere(8.0)+ 有效, 旧卡开着无害但会误导排障
+            torch.backends.cuda.matmul.allow_tf32 = True
+            torch.backends.cudnn.allow_tf32 = True
         torch.cuda.set_per_process_memory_fraction(0.9)  # 预留 10% 给系统
 
     # 缓存

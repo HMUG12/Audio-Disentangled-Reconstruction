@@ -654,7 +654,19 @@ def test_resolve_runtime_device_keeps_cuda_when_available(monkeypatch):
     from adr.models.gsv_engine import resolve_runtime_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    # is_available 只是驱动可见; 是否真能执行 kernel 由轮子架构对账决定
+    monkeypatch.setattr("adr.core.device.cuda_callable", lambda: True)
     assert resolve_runtime_device("cuda") == "cuda"
+
+
+def test_resolve_runtime_device_falls_back_when_arch_unsupported(monkeypatch):
+    """驱动可见但轮子不含该卡算力 (P106 + cu130) → 必须回落 CPU。"""
+    import torch
+    from adr.models.gsv_engine import resolve_runtime_device
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr("adr.core.device.cuda_callable", lambda: False)
+    assert resolve_runtime_device("cuda") == "cpu"
 
 
 def test_resolve_runtime_device_never_upgrades_cpu(monkeypatch):

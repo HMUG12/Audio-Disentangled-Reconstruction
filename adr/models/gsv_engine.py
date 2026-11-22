@@ -121,11 +121,19 @@ def resolve_runtime_device(device: str) -> str:
         return device
     try:
         import torch
-        if torch.cuda.is_available():
+        if not torch.cuda.is_available():
+            logging.getLogger("adr").warning(
+                "[gpu] 配置要求 CUDA, 但本轮子 (torch %s) 的 CUDA 不可用 — 已回落 CPU"
+                " (CPU 包或驱动缺失时不要在设置里选 CUDA)", torch.__version__)
+            return "cpu"
+        # P106/P104 等 Pascal 卡配 CUDA 12.8+ 轮子时 is_available() 仍为 True,
+        # 但没有 sm_61 的 SASS → 第一个 kernel 即崩; 以轮子架构对账为准。
+        from adr.core.device import cuda_callable, probe_gpu_compat
+        if cuda_callable():
             return "cuda"
+        _why = probe_gpu_compat().get("reason") or "当前轮子不含该卡的编译架构"
         logging.getLogger("adr").warning(
-            "[gpu] 配置要求 CUDA, 但本轮子 (torch %s) 的 CUDA 不可用 — 已回落 CPU"
-            " (CPU 包或驱动缺失时不要在设置里选 CUDA)", torch.__version__)
+            "[gpu] 检测到 CUDA 设备但无法调用: %s — 已回落 CPU", _why)
     except Exception:
         logging.getLogger("adr").warning("[gpu] torch 不可用 — 已回落 CPU")
     return "cpu"

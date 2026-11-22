@@ -80,7 +80,7 @@ pub(crate) fn create_main_window(app: &App) -> tauri::Result<()> {
 
 /// 创建桌面置顶通知窗 (无边框 / 透明 / 不抢焦点 / 不进任务栏)。
 fn build_notice_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    tauri::webview::WebviewWindowBuilder::new(
+    let builder = tauri::webview::WebviewWindowBuilder::new(
         app,
         "notify",
         tauri::WebviewUrl::App("notify.html".into()),
@@ -90,16 +90,20 @@ fn build_notice_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .resizable(false)
     .decorations(false)
     .transparent(true)
+    .shadow(false)          // 去掉系统窗口阴影, 避免透明窗口外圈像一条边框
     .always_on_top(true)
     .skip_taskbar(true)
     .focused(false)
-    .visible(false)
-    .build()
+    .visible(false);
+    // 通知窗没有用户点击手势, WebView2 默认会拦截自动播放 → 警示音失效。
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args("--autoplay-policy=no-user-gesture-required");
+    builder.build()
 }
 
-/// 贴主屏右下角 (避开任务栏)。
+/// 贴主屏右上角 (从顶部向下弹出, 避开任务栏与窗口标题区)。
 fn place_notice(win: &WebviewWindow) {
-    let (w, h) = (372.0, 148.0);
+    let (w, _h) = (372.0, 148.0);
     let Some(mon) = win.primary_monitor().ok().flatten() else {
         let _ = win.set_position(tauri::LogicalPosition::new(16.0, 16.0));
         return;
@@ -107,9 +111,8 @@ fn place_notice(win: &WebviewWindow) {
     let scale = mon.scale_factor();
     let size = mon.size();
     let lw = size.width as f64 / scale;
-    let lh = size.height as f64 / scale;
     let x = (lw - w - 18.0).max(0.0);
-    let y = (lh - h - 52.0).max(0.0);
+    let y = 14.0;
     let _ = win.set_position(tauri::LogicalPosition::new(x, y));
 }
 
@@ -128,7 +131,10 @@ pub(crate) fn desktop_notice(app: &AppHandle, title: &str, body: &str, level: &s
         Some(w) => w,
         None => match build_notice_window(app) {
             Ok(w) => w,
-            Err(_) => return,
+            Err(e) => {
+                crate::lifecycle::proc_log("notice", &format!("创建通知窗失败: {e}"));
+                return;
+            }
         },
     };
     place_notice(&win);
@@ -158,6 +164,26 @@ pub(crate) fn notify_close(app: AppHandle) {
     if let Some(w) = app.get_webview_window("notify") {
         let _ = w.destroy();
     }
+}
+
+/// 点击桌面通知 → 唤起并聚焦主窗口 (最小化 / 隐藏到托盘时也能恢复)。
+#[tauri::command]
+pub(crate) fn notify_focus_main(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    if let Some(n) = app.get_webview_window("notify") {
+        let _ = n.destroy();
+    }
+}
+
+/// 前端弹出提示时同步弹一条桌面通知 (与托盘「测试桌面通知」同一套窗口 /
+/// 2s 警示音 / 点击唤起主窗)。窗口隐藏到托盘时同样可见。
+#[tauri::command]
+pub(crate) fn notify_show(app: AppHandle, title: String, body: String, level: Option<String>) {
+    desktop_notice(&app, &title, &body, level.as_deref().unwrap_or("info"));
 }
 
 /// 模拟一条报错通知 (托盘菜单「测试桌面通知」用)。
@@ -306,9 +332,15 @@ pub(crate) fn shell_origin_param(window: &Option<WebviewWindow>) -> String {
 }
 
 /// 把窗口导航到目标页 (必须是绝对 URL, 见 TAURI_ORIGIN 注释)。
+///
+/// 页面可挂 `window.__adrNav(url)` 做退场动画: 返回 true 表示由页面接管,
+/// 稍后再自行 `location.replace`; 未挂载或返回 false 时立即跳转 (原行为)。
 pub(crate) fn navigate(window: &Option<WebviewWindow>, url: &str) {
     if let Some(w) = window {
-        let _ = w.eval(&format!("location.replace({});", js_quote(url)));
+        let u = js_quote(url);
+        let _ = w.eval(&format!(
+            "(function(){{try{{if(window.__adrNav&&window.__adrNav({u}))return;}}catch(e){{}}location.replace({u});}})();"
+        ));
     }
 }
 

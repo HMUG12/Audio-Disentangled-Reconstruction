@@ -8,10 +8,13 @@
   /* classic: 原暗色配色 (变量取原值) */
   :root {
     color-scheme: dark;
+    /* 页面切换节奏: __adrNav 取 max(本值, 1s) */
+    --nav-ms: 1200ms;
     --bg: #0b1120; --txt: #e2e8f0; --ring: #1e293b; --ring-top: #2dd4bf;
     --status: #94a3b8; --hint: #475569;
     --back-bg: #16202f; --back-txt: #aebad0; --back-line: #2b3a55;
     --back-hover: #2dd4bf66; --back-hover-txt: #e8ecf4; --h1: #e2e8f0;
+    --halo: rgba(45, 212, 191, .20);
   }
   /* default: 浅蓝手绘风 */
   [data-theme="default"] {
@@ -20,78 +23,191 @@
     --status: #718096; --hint: #718096;
     --back-bg: #FFFFFF; --back-txt: #2B6CB0; --back-line: #A9D0FA;
     --back-hover: #2B6CB0; --back-hover-txt: #2B6CB0; --h1: #2B6CB0;
+    --halo: rgba(94, 170, 247, .18);
   }
+  * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
+  html { background: var(--bg); }
   body {
-    display: grid; place-items: center;
+    display: grid; place-items: center; overflow: hidden;
     background: var(--bg); color: var(--txt);
-    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
     user-select: none;
   }
-  .box { text-align: center; }
-  .mascot {
-    width: 132px; height: 132px; margin: 0 auto 18px; display: block;
-    object-fit: contain; animation: breath 3.6s ease-in-out infinite;
+  /* 环境光: 纯装饰, 用主题色低透明度, 不改配色 */
+  .glow {
+    position: fixed; border-radius: 50%; pointer-events: none;
+    background: var(--ring-top); opacity: .10; filter: blur(90px);
   }
-  .bar { width: 168px; height: 3px; margin: 16px auto 0; border-radius: 999px;
-    background: var(--ring); overflow: hidden; }
-  .bar i { display: block; width: 40%; height: 100%; border-radius: inherit;
-    background: var(--ring-top); animation: slide 1.4s ease-in-out infinite; }
-  h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; letter-spacing: .5px; color: var(--h1); }
-  #status { font-size: 13px; color: var(--status); min-height: 18px; }
-  .hint { font-size: 12px; color: var(--hint); margin-top: 26px; }
+  .glow.a { width: 420px; height: 420px; left: -120px; top: -140px; }
+  .glow.b { width: 380px; height: 380px; right: -140px; bottom: -160px; opacity: .08; }
+
+  .box {
+    position: relative; z-index: 1; width: min(460px, 86vw);
+    text-align: center; animation: rise .55s cubic-bezier(.2, .85, .3, 1) both;
+  }
+  .halo {
+    position: relative; width: 168px; height: 168px; margin: 0 auto 8px;
+    display: grid; place-items: center; border-radius: 50%;
+    background: radial-gradient(circle at 50% 45%, var(--halo), transparent 68%);
+  }
+  .halo::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    border: 1px solid var(--ring-top); opacity: .22;
+    animation: pulse 2.8s ease-in-out infinite;
+  }
+  .mascot {
+    width: 132px; height: 132px; display: block; object-fit: contain;
+    animation: breath 3.6s ease-in-out infinite;
+  }
+  /* 吉祥物暂时隐藏 (恢复显示时删除本段): 连 .halo 一起收起, 避免留下空光圈 */
+  .halo, #exit img { display: none; }
+  h1 { font-size: 21px; font-weight: 650; margin: 6px 0 8px; letter-spacing: .6px; color: var(--h1); }
+  #status { font-size: 13px; color: var(--status); min-height: 20px; letter-spacing: .2px; }
+  .bar {
+    width: 208px; height: 4px; margin: 18px auto 0; border-radius: 999px;
+    background: var(--ring); overflow: hidden;
+  }
+  .bar i {
+    display: block; width: 42%; height: 100%; border-radius: inherit;
+    background: var(--ring-top); animation: slide 1.5s cubic-bezier(.4, 0, .2, 1) infinite;
+  }
+  .steps {
+    display: flex; justify-content: center; gap: 22px; margin-top: 26px;
+    font-size: 11.5px; color: var(--hint); letter-spacing: .3px;
+  }
+  .steps span { position: relative; padding-left: 13px; }
+  .steps span::before {
+    content: ""; position: absolute; left: 0; top: 50%; width: 6px; height: 6px;
+    margin-top: -3px; border-radius: 50%; background: var(--ring-top); opacity: .35;
+  }
+  .steps span.on { color: var(--status); }
+  .steps span.on::before { opacity: 1; animation: blink 1.6s ease-in-out infinite; }
+  .hint { font-size: 12px; color: var(--hint); margin-top: 20px; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   @keyframes breath {
     0%, 100% { transform: translateY(0) scale(1); }
     50% { transform: translateY(-4px) scale(1.015); }
   }
+  @keyframes pulse {
+    0%, 100% { transform: scale(.94); opacity: .16; }
+    50% { transform: scale(1.06); opacity: .30; }
+  }
   @keyframes slide {
     0% { transform: translateX(-120%); }
-    100% { transform: translateX(320%); }
+    100% { transform: translateX(330%); }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .mascot, .bar i { animation: none; }
-    .bar i { width: 100%; }
-  }
+  @keyframes blink { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
   #back {
     display: none; margin: 22px auto 0; background: var(--back-bg); color: var(--back-txt);
-    border: 1px solid var(--back-line); border-radius: 8px; padding: 8px 18px;
-    font-size: 13px; cursor: pointer;
+    border: 1px solid var(--back-line); border-radius: 9px; padding: 8px 20px;
+    font-size: 13px; cursor: pointer; transition: border-color .15s, color .15s, transform .12s;
   }
   #back:hover { border-color: var(--back-hover); color: var(--back-hover-txt); }
+  #back:active { transform: scale(.97); }
 
+  /* 退场过渡: 与登录页一致的整屏淡出 + 提示 */
+  #exit {
+    position: fixed; inset: 0; z-index: 9; display: grid; place-items: center;
+    background: var(--bg); opacity: 0; visibility: hidden;
+    transition: opacity .32s ease, visibility .32s;
+  }
+  #exit.on { opacity: 1; visibility: visible; }
+  #exit .inner { text-align: center; animation: rise .4s ease both; }
+  #exit img { width: 96px; height: 96px; object-fit: contain; animation: breath 2.2s ease-in-out infinite; }
+  #exit p { margin: 14px 0 0; font-size: 14px; color: var(--txt); letter-spacing: .4px; }
+  #exit small { display: block; margin-top: 6px; font-size: 12px; color: var(--status); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mascot, .bar i, .halo::after, #exit img, .box { animation: none; }
+    .bar i { width: 100%; }
+  }
 </style>
 <link rel="stylesheet" href="app-shell.css">
 </head>
 <body data-adr-page="loading">
+  <div class="glow a"></div>
+  <div class="glow b"></div>
   <div class="box">
-    <img class="mascot" id="mascot" src="assets/mascot/load.png" alt="">
+    <div class="halo"><img class="mascot" id="mascot" src="assets/mascot/load.png" alt=""></div>
     <h1>正在准备引擎</h1>
-    <div id="status">马上就好…</div>
+    <div id="status">正在启动本地引擎…</div>
     <div class="bar"><i></i></div>
+    <div class="steps" id="steps">
+      <span>读取配置</span><span class="on">加载权重</span><span>启动服务</span>
+    </div>
     <button id="back" onclick="goLauncher()">← 返回启动器</button>
     <div class="hint">第一次启动会久一点，之后就快了。</div>
   </div>
+  <div id="exit" aria-hidden="true">
+    <div class="inner">
+      <img src="assets/mascot/load.png" alt="">
+      <p id="exit-text">正在进入启动器</p>
+      <small>马上就好，请不要关闭窗口</small>
+    </div>
+  </div>
+<script src="sfx.js"></script>
 <script>
+"use strict";
+(function () {
+  var STEPS = ["读取配置", "加载权重", "启动服务"];
+  var statusEl = document.getElementById("status");
+  var stepsEl = document.getElementById("steps");
+
+  function setStep(idx) {
+    var spans = stepsEl.children;
+    for (var i = 0; i < spans.length; i++) spans[i].classList.toggle("on", i === idx);
+  }
+
   // 壳通过 eval 调用此函数更新启动状态
   window.__adrStatus = function (text) {
-    document.getElementById("status").textContent = text;
+    text = String(text || "");
+    statusEl.textContent = text;
+    // 从文案推断阶段, 让进度指示与真实启动过程一致
+    if (/导入|权重|模型/.test(text)) setStep(1);
+    else if (/服务|端口|就绪|监听/.test(text)) setStep(2);
+    else if (/配置|检测|环境/.test(text)) setStep(0);
     // 出现失败/超时字样时亮出返回按钮, 避免卡死在加载页
-    if (/失败|超时/.test(text)) {
+    if (/失败|超时|错误/.test(text)) {
       document.getElementById("back").style.display = "block";
       document.getElementById("mascot").src = "assets/mascot/work.png";
     }
   };
-  function goLauncher() {
+
+  // 壳跳转前调用的退场钩子: 返回 true 表示由本页接管(延迟 replace)
+  function navMs() {
+    try {
+      var v = parseInt(getComputedStyle(document.documentElement)
+        .getPropertyValue("--nav-ms"), 10);
+      return Math.max(isFinite(v) ? v : 0, 1000);
+    } catch (_) { return 1000; }
+  }
+  window.__adrNav = function (url) {
+    var u = String(url || "");
+    var toConsole = /\/console|\/easy|\/pro|\/call|127\.0\.0\.1/.test(u) && !/launcher\.html/.test(u);
+    document.getElementById("exit-text").textContent = toConsole ? "正在进入控制台" : "正在进入启动器";
+    var box = document.getElementById("exit");
+    box.classList.add("on");
+    box.setAttribute("aria-hidden", "false");
+    try { window.ADR_SFX && window.ADR_SFX.play("enter"); } catch (_) {}
+    setTimeout(function () { location.replace(u); }, navMs());
+    return true;
+  };
+
+  window.goLauncher = function () {
     // P0: 不再直接 location.replace 绕过门禁 — 首启 / 预热 / 登录未完成时
     // 壳侧会拒绝, 这里把原因显示出来, 而不是跳进半成品启动器。
     if (!window.__TAURI__) {
-      document.getElementById("status").textContent = "请在本机桌面应用中操作";
+      statusEl.textContent = "请在本机桌面应用中操作";
       return;
     }
-    window.__TAURI__.core.invoke("back_to_launcher").catch((e) => {
-      document.getElementById("status").textContent = String(e);
+    window.__TAURI__.core.invoke("back_to_launcher").catch(function (e) {
+      statusEl.textContent = String(e);
     });
-  }
+  };
+})();
 </script>
 </body>
 </html>
