@@ -36,6 +36,11 @@ _events: deque = deque(maxlen=20)
 _applied: dict[str, str] = {}          # runtime 写入的 env 值 (区分来源)
 _known_good: dict[str, str | None] | None = None
 _frozen = False                        # 回退后冷却: 本进程不再微调
+# 工作实际模式计数 (启动器展示): 今日合成时长/次数 + 最近一次合成方式
+_day = ""                              # 本地日期 YYYY-MM-DD, 跨天自动清零
+_today_sec = 0.0
+_today_count = 0
+_last_stream: bool | None = None
 
 
 def _thresholds() -> dict:
@@ -75,10 +80,17 @@ def record(*, ok: bool, elapsed_s: float, audio_s: float = 0.0,
            ttfb_ms: int | None = None, mem_mb: int | None = None,
            stream: bool = False) -> None:
     """记录一次合成 (引擎在持槽后调用, 不含排队时间)。"""
+    global _day, _today_sec, _today_count, _last_stream
     rtf = round(elapsed_s / audio_s, 3) if ok and audio_s > 0 else None
     with _lock:
         _samples.append({"ok": ok, "rtf": rtf, "ttfb_ms": ttfb_ms,
                          "mem_mb": mem_mb, "stream": stream})
+        day = time.strftime("%Y-%m-%d")
+        if day != _day:            # 跨天清零, 今日时长只算当天
+            _day, _today_sec, _today_count = day, 0.0, 0
+        _today_sec += max(0.0, float(elapsed_s or 0.0))
+        _today_count += 1
+        _last_stream = bool(stream)
     # 批次87 (PERF-01): 评估移到 _lock 之外 (旧实现 policy.load() 的读盘与
     # 统计都在锁内)。非阻塞: 已有评估在跑就跳过本次 — 窗口是近似的, 少评估
     # 一次不影响结论, 但不能让合成线程排队等 IO。
@@ -139,6 +151,17 @@ def _evaluate() -> None:
         _known_good = snapshot
         _samples.clear()        # 微调后窗口重新计, 回退判断只看新配置下的样本
         _event("tune", f"窗口 RTF 中位数 {med:.2f} > {th['slow_rtf']}, 收短流式分块", changes)
+
+
+def usage() -> dict[str, Any]:
+    """工作实际模式计数 (供 /system/stats): 今日合成时长/次数 + 最近合成方式。"""
+    with _lock:
+        same_day = time.strftime("%Y-%m-%d") == _day
+        return {
+            "today_synth_sec": round(_today_sec, 1) if same_day else 0.0,
+            "today_synth_count": _today_count if same_day else 0,
+            "last_stream": _last_stream,
+        }
 
 
 def report() -> dict[str, Any]:

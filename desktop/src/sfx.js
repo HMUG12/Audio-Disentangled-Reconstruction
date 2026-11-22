@@ -1,7 +1,7 @@
-/* sfx.js — 内置界面音效 (4 个 wav, 无依赖)。
+/* sfx.js — 内置界面音效 (5 个 wav, 无依赖)。
  *
  * 开关: localStorage["adr_sound"] !== "0" (默认开), 由启动器设置页写入。
- * 用法: ADR_SFX.play("enter" | "ok" | "err" | "notify")
+ * 用法: ADR_SFX.play("enter" | "ok" | "err" | "warn" | "notify")
  * 说明: 音量固定 0.35, 浏览器自动播放策略下首次点击前的提示音会被静默拒绝,
  *       因此这里统一 catch, 不影响交互。
  */
@@ -10,6 +10,7 @@
     enter: "assets/sfx/enter.wav",
     ok: "assets/sfx/ok.wav",
     err: "assets/sfx/err.wav",
+    warn: "assets/sfx/warn.wav",
     notify: "assets/sfx/notify.wav",
   };
   var pool = {};

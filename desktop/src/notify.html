@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ADR 通知</title>
+<script src="theme.js"></script>
+<style>
+  /* classic: 暗色 (与启动器同源变量值) */
+  :root {
+    color-scheme: dark;
+    --card: linear-gradient(160deg, #131a2a, #0e1422);
+    --line: #202a44; --txt: #e8ecf4; --sub: #8391ab;
+    --err: #f87171; --warn: #fbbf24; --ok: #34d399; --info: #60a5fa;
+    --shadow: 0 18px 40px rgba(0, 0, 0, .55);
+    --chip-bg: #1b2438; --x: #7c8aa5; --x-hover: #e8ecf4;
+  }
+  /* default: 浅蓝手绘风 */
+  [data-theme="default"] {
+    color-scheme: light;
+    --card: #FFFFFF;
+    --line: #DCEBFB; --txt: #1A202C; --sub: #718096;
+    --err: #DC2626; --warn: #B7791F; --ok: #2F855A; --info: #2B6CB0;
+    --shadow: 0 18px 40px rgba(94, 170, 247, .24);
+    --chip-bg: #EAF4FF; --x: #718096; --x-hover: #1A202C;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: transparent; }
+  body {
+    font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    color: var(--txt); overflow: hidden; user-select: none;
+    padding: 10px;
+  }
+  .card {
+    position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) 24px;
+    gap: 12px; align-items: start; height: 100%;
+    padding: 16px 14px 18px 18px; border-radius: 14px;
+    background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
+    overflow: hidden; animation: slide .28s cubic-bezier(.2, .9, .25, 1) both;
+  }
+  /* 左侧等级光条 */
+  .card::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+    background: var(--accent, var(--info));
+  }
+  .card::after {
+    content: ""; position: absolute; left: -40px; top: -40px; width: 150px; height: 150px;
+    border-radius: 50%; background: var(--accent, var(--info)); opacity: .12; filter: blur(30px);
+    pointer-events: none;
+  }
+  .card[data-level="err"] { --accent: var(--err); }
+  .card[data-level="warn"] { --accent: var(--warn); }
+  .card[data-level="ok"] { --accent: var(--ok); }
+  .card[data-level="info"] { --accent: var(--info); }
+  .ic {
+    position: relative; z-index: 1; width: 34px; height: 34px; border-radius: 10px;
+    display: grid; place-items: center; font-size: 16px; font-weight: 800;
+    color: var(--accent, var(--info)); background: var(--chip-bg);
+    border: 1px solid var(--line);
+  }
+  .tx { position: relative; z-index: 1; min-width: 0; }
+  .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+  .ttl {
+    font-size: 13.5px; font-weight: 700; letter-spacing: .2px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tag {
+    flex: none; font-size: 10px; font-weight: 700; letter-spacing: .4px;
+    color: var(--accent, var(--info)); background: var(--chip-bg);
+    border-radius: 999px; padding: 2px 7px; border: 1px solid var(--line);
+  }
+  .bd {
+    font-size: 12px; line-height: 1.65; color: var(--sub);
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    word-break: break-word;
+  }
+  .x {
+    position: relative; z-index: 2; font: inherit; font-size: 17px; line-height: 1;
+    width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
+    color: var(--x); background: transparent; border: none;
+    transition: background .15s, color .15s;
+  }
+  .x:hover { color: var(--x-hover); background: var(--chip-bg); }
+  /* 底部倒计时进度条 */
+  .life {
+    position: absolute; left: 0; bottom: 0; height: 2.5px; width: 100%;
+    background: var(--accent, var(--info)); opacity: .55; transform-origin: left center;
+    animation: life 8s linear forwards;
+  }
+  @keyframes slide {
+    from { opacity: 0; transform: translateX(26px) scale(.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes life { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+</style>
+</head>
+<body>
+<div class="card" id="card" data-level="err" role="alert">
+  <div class="ic" id="ic">!</div>
+  <div class="tx">
+    <div class="hd"><span class="ttl" id="ttl">通知</span><span class="tag" id="tag">错误</span></div>
+    <p class="bd" id="bd"></p>
+  </div>
+  <button class="x" id="x" title="关闭" aria-label="关闭">×</button>
+  <i class="life" id="life"></i>
+</div>
+<script>
+"use strict";
+(function () {
+  const T = window.__TAURI__;
+  const ICONS = { err: "!", warn: "!", ok: "✓", info: "i" };
+  const TAGS = { zh: { err: "错误", warn: "警告", ok: "完成", info: "提示" },
+                 en: { err: "Error", warn: "Warning", ok: "Done", info: "Notice" } };
+  const card = document.getElementById("card");
+  const ttl = document.getElementById("ttl");
+  const bd = document.getElementById("bd");
+  const tag = document.getElementById("tag");
+  const ic = document.getElementById("ic");
+  const life = document.getElementById("life");
+  let timer = 0;
+
+  function lang() {
+    try {
+      const s = localStorage.getItem("adr_lang");
+      if (s === "zh" || s === "en") return s;
+    } catch (_) {}
+    return "zh";
+  }
+
+  function close() {
+    clearTimeout(timer);
+    if (T && T.core) T.core.invoke("notify_close").catch(function () {});
+    else window.close();
+  }
+
+  function render(p) {
+    const level = p && p.level && ICONS[p.level] ? p.level : "info";
+    card.setAttribute("data-level", level);
+    ic.textContent = ICONS[level];
+    tag.textContent = (TAGS[lang()] || TAGS.zh)[level];
+    ttl.textContent = (p && p.title) || "ADR Studio";
+    bd.textContent = (p && p.body) || "";
+    // 重启倒计时动画
+    life.style.animation = "none";
+    void life.offsetWidth;
+    life.style.animation = "";
+    clearTimeout(timer);
+    timer = setTimeout(close, 8000);
+  }
+
+  function load() {
+    if (!T || !T.core) return;
+    T.core.invoke("notify_payload").then(render).catch(function () {});
+  }
+
+  // Rust 侧复用窗口时用 eval 调这个刷新内容
+  window.__adrNotify = load;
+  document.getElementById("x").addEventListener("click", close);
+  card.addEventListener("click", function (e) {
+    if (e.target.id !== "x") close();
+  });
+
+  if (T && T.core) load();
+  else render({ title: "ADR Studio", body: "桌面通知预览", level: "err" });
+})();
+</script>
+</body>
+</html>

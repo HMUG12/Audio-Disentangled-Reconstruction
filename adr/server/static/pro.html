@@ -196,10 +196,10 @@
 
   .hint { font-size: 12px; color: var(--dim); line-height: 1.7; }
   .toast {
-    position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(20px);
+    position: fixed; left: 50%; top: 78px; transform: translateX(-50%) translateY(-14px);
     background: var(--toast-bg); color: var(--txt); border: 1px solid var(--toast-line);
     padding: 10px 20px; border-radius: 10px; font-size: 13px; opacity: 0;
-    pointer-events: none; transition: .25s; z-index: 99; max-width: 70vw;
+    pointer-events: none; transition: .22s; z-index: 99; max-width: 70vw;
     box-shadow: var(--panel-shadow);
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -524,6 +524,7 @@ const api = p => p;  // 凭据改走 X-API-Key 头, URL 不再拼接 api_key
 const $ = id => document.getElementById(id);
 let toastTimer = null;
 function toast(msg, isErr) {
+  if (window.ADRUI) { ADRUI.toast(msg, isErr ? false : undefined); return; }   // 统一组件 (app-shell.js)
   const t = $("toast");
   t.textContent = msg;
   t.className = "toast show" + (isErr ? " err" : "");
@@ -544,6 +545,10 @@ async function jfetch(url, opts) {
 // 批次113 (R5-FE-06): 与 easy/call 共用 i18n.js 的同一套转义 (& < > " ')
 const esc = adrEsc;
 const fmtGB = v => v == null ? "—" : v.toFixed(1);
+// 统一二次确认: 优先用 app-shell.js 的 ADRUI.confirm, 组件未就绪时退回原生 confirm
+const okConfirm = (text, danger) => window.ADRUI
+  ? ADRUI.confirm({ title: I.t("pro.confirm_title"), body: esc(text).replace(/\n/g, "<br>"), danger: !!danger })
+  : Promise.resolve(confirm(text));
 
 /* ---- 环境诊断 (一键 / 自动修复, 批次18; 修复指引+复制报告 批次92) ---- */
 let lastDoctor = null;
@@ -621,17 +626,20 @@ back.onclick = () => {
 
 /* ---- Tab 切换 ---- */
 let curTab = "ov";
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+function switchTab(name) {
+  const b = document.querySelector(`nav button[data-tab="${name}"]`);
+  if (!b) return;
   document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
   document.querySelectorAll("section.tab").forEach(x => x.classList.remove("on"));
   b.classList.add("on");
-  curTab = b.dataset.tab;
+  curTab = name;
   $("tab-" + curTab).classList.add("on");
   if (curTab === "tts") loadProfiles();
   if (curTab === "models") loadModels();
   if (curTab === "train") drawCurve();
   if (curTab === "ov") drawSpark();
-});
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
 /* ================================================================
  * 总览: 状态轮询 + 环形仪表 + 显存 sparkline
@@ -707,7 +715,7 @@ function drawSpark() {
   ctx.fillText(I.t("pro.spark_peak", { v: maxT.toFixed(1) }), pad, 14);
 }
 
-const TRAIN_STATE_TXT = () => ({ idle: I.t("pro.st_idle"), running: I.t("pro.st_running"), done: I.t("pro.st_done"), failed: I.t("pro.st_failed"), stopped: I.t("pro.st_stopped") });
+const TRAIN_STATE_TXT = () => ({ idle: I.t("pro.st_idle"), starting: I.t("pro.st_starting"), queued: I.t("pro.st_queued"), running: I.t("pro.st_running"), done: I.t("pro.st_done"), failed: I.t("pro.st_failed"), stopped: I.t("pro.st_stopped") });
 
 async function loadStats() {
   try {
@@ -764,7 +772,10 @@ async function loadStats() {
   }
 }
 loadStats();
-setInterval(loadStats, 4000);
+setInterval(() => { if (!document.hidden) loadStats(); }, 8000);   // 8s 一次, 后台标签不轮询
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { loadStats(); pollTrain(); }   // 回到前台立即补一次
+});
 
 /* ================================================================
  * 声音克隆: 上传 → 启动 → 轮询(日志 + 门禁曲线)
@@ -842,16 +853,19 @@ $("tStart").onclick = async () => {
   if (v.startsWith("resume:")) {
     body.resume_from = v.slice(7);
     body.bind_voice = "";  // 后端自动绑回同一档案 (闭环)
-    if (!confirm(I.t("pro.confirm_resume", { name: body.resume_from })))
+    if (!(await okConfirm(I.t("pro.confirm_resume", { name: body.resume_from }))))
       return;
   }
   try {
     $("tStart").disabled = true;
-    await jfetch("/api/adr/v1/train/start", {
+    const res = await jfetch("/api/adr/v1/train/start", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
-    toast(I.t("pro.toast_train_started"));
+    toast(res && res.state === "queued"
+      ? I.t("pro.toast_train_queued", { pos: res.position })
+      : I.t("pro.toast_train_started"));
+    if (window.ADR_SFX) ADR_SFX.play("enter");
     pollTrain();
   } catch (e) { toast(I.t("pro.toast_start_fail", { msg: e.message }), true); }
   finally { $("tStart").disabled = false; }
@@ -865,14 +879,16 @@ $("tStop").onclick = async () => {
 let trainPollTimer = null;
 function pollTrain() {
   clearTimeout(trainPollTimer);
+  if (document.hidden) { trainPollTimer = setTimeout(pollTrain, 3000); return; }
   jfetch("/api/adr/v1/train/status").then(updateTrain).catch(() => {}).finally(() => {
-    trainPollTimer = setTimeout(pollTrain, 2000);
+    const busy = lastTrainState === "running" || lastTrainState === "starting";
+    trainPollTimer = setTimeout(pollTrain, busy ? 2000 : 10000);   // 空闲降频, 有任务保持 2s
   });
 }
 
 let lastCurve = [], lastBase = null, lastTrainState = null;
 function updateTrain(d) {
-  const running = d.state === "running";
+  const running = d.state === "running" || d.state === "starting";
   $("tStop").disabled = !running;
   const st = $("tState");
   st.textContent = (TRAIN_STATE_TXT()[d.state] || d.state) + (d.early_stop ? " · " + I.t("pro.early_stop") : "");
@@ -900,6 +916,12 @@ function updateTrain(d) {
   // 批次50: 训练完成退化警告 (running→done 边沿触发, 防轮询重复弹)
   if (d.state === "done" && lastTrainState === "running" && d.degraded && d.bind_voice)
     toast(I.t("pro.toast_degraded", { new_sim: d.degraded.new_sim.toFixed(2), old_sim: d.degraded.old_sim.toFixed(2), name: d.bind_voice }), true);
+  // 音效: 只在状态跃迁时响一次 (完成/失败/被停止)
+  if (lastTrainState && lastTrainState !== d.state && window.ADR_SFX) {
+    if (d.state === "done") ADR_SFX.play("ok");
+    else if (d.state === "failed") ADR_SFX.play("err");
+    else if (d.state === "stopped") ADR_SFX.play("warn");
+  }
   lastTrainState = d.state;
 }
 
@@ -1158,7 +1180,9 @@ $("sGo").onclick = async () => {
         <a class="btn" href="${lastUrl}" download="adr_tts_${Date.now()}.${ext}">${I.t("pro.dl_audio")}</a>
       </div>`;
     toast(I.t("pro.toast_synth_done"));
+    if (window.ADR_SFX) ADR_SFX.play("ok");
   } catch (e) {
+    if (window.ADR_SFX) ADR_SFX.play("err");
     toast(I.t("pro.toast_synth_fail", { msg: e.name === "AbortError" ? I.t("pro.timeout_10min") : e.message }), true);
   } finally {
     btn.disabled = false;
@@ -1222,7 +1246,7 @@ async function verifyModel(name) {
   } catch (e) { toast(I.t("pro.verify_fail", { msg: e.message }), true); }
 }
 async function deleteModel(name) {
-  if (!confirm(I.t("pro.delete_confirm", { name }))) return;
+  if (!(await okConfirm(I.t("pro.delete_confirm", { name }), true))) return;
   try {
     await jfetch(`/api/adr/v1/models/${encodeURIComponent(name)}`, { method: "DELETE" });
     toast(I.t("pro.delete_done", { name }));
@@ -1305,5 +1329,16 @@ I.init("pro", { onSwitch: () => {
 if (window.adrTheme) window.adrTheme.onChange(() => { loadStats(); drawCurve(); drawSpark(); });
 </script>
 <script src="/app-shell.js"></script>
+<script>
+/* 启动器快捷跳转: ?tab=train|tts|models 直达子页, 切换后清掉参数 (刷新不再强制) */
+(() => {
+  const u = new URL(location.href);
+  const tab = u.searchParams.get("tab");
+  if (!tab || !["train", "tts", "models"].includes(tab)) return;
+  switchTab(tab);
+  u.searchParams.delete("tab");
+  history.replaceState(null, "", u.pathname + (u.search || "") + u.hash);
+})();
+</script>
 </body>
 </html>

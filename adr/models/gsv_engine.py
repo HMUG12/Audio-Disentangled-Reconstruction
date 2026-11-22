@@ -1036,6 +1036,15 @@ class GSVEngine:
                         "[gpu] 未走 CUDA (不可用或强制 CPU); 未检出 N 卡驱动")
             else:
                 logging.getLogger("adr").info("[gpu] CPU 版 torch (无 CUDA 轮子), 以 CPU 运行")
+            # 工作实际模式 (启动器展示): 记录本轮实际推理设备/显卡
+            _RUNTIME_INFO["device"] = device
+            if device == "cuda":
+                try:
+                    _RUNTIME_INFO["gpu_name"] = torch.cuda.get_device_name(0)
+                except Exception:
+                    _RUNTIME_INFO["gpu_name"] = ""
+            else:
+                _RUNTIME_INFO["gpu_name"] = ""
             # 批次4 yaml 漂移修复: GSV 的 init_vits_weights 会把热换权重写回
             # tts_infer.yaml 的 custom 段 (实测两次进程启动基线 0.812→0.759 漂移,
             # 任何引擎重启都会静默换权重)。对策: 只取 yaml 的 v2 原始段 (预训练
@@ -1593,6 +1602,8 @@ def loading_seconds() -> float:
 
 
 _STAGE = ""        # 预热细分阶段: queued/importing/loading/kernel/failed (供前端实时显示)
+# 工作实际模式: 引擎本轮实际落地的推理设备与显卡 (未加载时为空, 由 runtime_info 推断)
+_RUNTIME_INFO: dict = {"device": "", "gpu_index": 0, "gpu_name": ""}
 # 批次73: 预热失败原因摘要 (traceback 末几行, 最多 1200 字)。原实现 failed 只
 # log.warning, 前端与壳只见"失败"二字, 用户无从判断是缺权重 / 显存不足 / 依赖坏。
 _STAGE_ERROR = ""
@@ -1616,6 +1627,24 @@ def is_ready() -> bool:
 def is_stalled() -> bool:
     """引擎是否处于卡死降级态 (批次90, 供 /readyz 与看门狗; 不触发加载)。"""
     return _ENGINE is not None and bool(_ENGINE._stalled)
+
+
+def runtime_info() -> dict:
+    """工作实际模式快照 (不触发加载): 实际设备/显卡; 未加载时按配置推断。"""
+    info = dict(_RUNTIME_INFO)
+    if not info.get("device"):
+        dev = "cpu"
+        try:
+            d = settings.tts_device()
+            if d == "auto":
+                t = sys.modules.get("torch")
+                dev = "cuda" if (t is not None and t.cuda.is_available()) else "cpu"
+            elif d in ("cpu", "cuda"):
+                dev = d
+        except Exception:
+            dev = "cpu"
+        info["device"] = dev
+    return info
 
 
 def degraded_seconds() -> float:

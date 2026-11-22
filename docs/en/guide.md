@@ -17,7 +17,7 @@ On the very first launch you will see:
 1. **Terms of use** — you must accept before the engine starts.
 2. **Setup wizard (3 steps)** — local account, device/performance, storage and privacy. “Use defaults” skips the details.
 3. **Prewarm page** — downloads the ~2 GB base model and loads the engine. Progress and stage are shown; the launcher appears only when both are done.
-4. **Launcher** — console cards, model library, settings, and about page.
+4. **Launcher** — three console cards, a quick-jump bar (Pro tabs / global settings / external API), and a **Docs** entry in the left rail.
 
 Prewarm normally happens once. After that, ADR runs entirely offline.
 
@@ -177,7 +177,7 @@ $env:ADR_TTS_API_KEY = "<your-key>"     # comma-separated for multiple keys
 python -m adr.server --addr 0.0.0.0
 ```
 
-Otherwise any device that can reach the port can call it without authentication.
+With the desktop app you don't need the command line: open **Launcher → Settings → Call & network**, turn on **Expose to LAN**, set an API key, save, and restart the engine. Otherwise any device that can reach the port can call it without authentication.
 
 ### API surfaces
 
@@ -303,7 +303,7 @@ Notes:
 
 ## 9. Documentation center
 
-- Open it from the **Docs** button in any console, or from the Docs card on the index page.
+- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / FAQ / API reference) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
 - All user-facing documents are bundled and readable offline; when online, **Check for updates** compares them with the official repository.
 - Documents with an English version can switch to it. Documents without one **fall back to Chinese with a clear notice** instead of returning an error.
 - Search is fuzzy and accepts everyday phrasing (“no sound”, “won't install”, “OOM”, “401”) and maps it to the right document.

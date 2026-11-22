@@ -353,7 +353,7 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
             let _ = t.set_tooltip(Some("ADR Studio 引擎重启中…"));
         }
         std::thread::sleep(Duration::from_secs(2));
-        match start_and_wait(&app, &mode, &window, &state) {
+        match start_and_wait(&app, &mode, &window, &state, None) {
             Some((c, _, t0)) => {
                 child = c;
                 my_pid = child.id();

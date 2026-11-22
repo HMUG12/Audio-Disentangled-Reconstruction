@@ -37,8 +37,9 @@ ADR（Audio Disentangled Reconstruction）是运行在**你自己电脑上**的�
 并有「文档」按钮直达文档中心。
 
 **桌面壳怎么进**：首次启动依次经过条款页 → 三步首启向导 → 预热页（下载约 2 GB 底模并加载
-引擎）→ 启动器。启动器里是三张控制台卡片，以及模型入口、设置和关于页；卡片会拉起本地服务
-并跳转路由。源码 / 服务形态没有登录页，直接打开 `http://127.0.0.1:9881/easy`。
+引擎）→ 启动器。启动器左侧栏是引擎状态、「使用文档」与维护入口（文档在窗口内以抽屉渲染本地
+Markdown，不调用系统程序），右侧是三张控制台卡片、状态区与快捷跳转条（专业台子页 / 全局设置 /
+对外调用）；卡片会拉起本地服务并跳转路由。源码 / 服务形态没有登录页，直接打开 `http://127.0.0.1:9881/easy`。
 
 设置页写入的是**控制台前端默认值**，落盘为数据目录下的 `settings.json`，通过
 `GET/PUT/DELETE /api/adr/v1/settings` 读写，不改变未显式传参的外部 API 调用行为；临时改参只对当前一次合成或训练生效。
@@ -47,7 +48,7 @@ ADR（Audio Disentangled Reconstruction）是运行在**你自己电脑上**的�
 
 ### 内置文档中心
 
-- 入口：各控制台右上角「文档」，或索引页的「文档中心」卡片
+- 入口：各控制台右上角「文档」、索引页的「文档中心」卡片，或桌面启动器左栏「使用文档」
 - 离线可读：随安装包携带 10 篇用户文档；联网时可「检查更新」与官方仓库逐篇比对
 - 中英双语：有译文的篇目可切换 English；缺英文时**回落中文原文并明确提示**，不报错、不空白
 - 模糊搜索：拼写近似、中文短句按字符覆盖率兜底；无结果时推荐排障与使用指南。范围只收录
@@ -89,7 +90,7 @@ ADR（Audio Disentangled Reconstruction）是运行在**你自己电脑上**的�
 3. 首次启动同意使用条款，完成首启向导，等待预热页下载底模并加载引擎，随后进入启动器；
    预热完成后即可完全离线运行。
 
-批量部署可用静默安装：`ADR-Studio-1.3.1-beta.92-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
+批量部署可用静默安装：`ADR-Studio-1.3.1-beta.82-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
 ### 方式二：源码运行
 
@@ -128,7 +129,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   #
 curl http://127.0.0.1:9881/api/adr/v1/health
 ```
 
-两个镜像标签：`adr-server:1.3.1-beta.92-cpu` 与 `adr-server:1.3.1-beta.92-cuda`
+两个镜像标签：`adr-server:1.3.1-beta.82-cpu` 与 `adr-server:1.3.1-beta.82-cuda`
 （compose 已按标签引用，本地构建会就地覆盖同名镜像）。
 
 CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎会回退 CPU。详细说明见

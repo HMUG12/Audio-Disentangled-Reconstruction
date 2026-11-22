@@ -294,10 +294,18 @@
     root.addEventListener("click", function (e) {
       if (e.target.closest("[data-close]")) closeDocs();
       if (e.target.closest("#adrDocsBack")) {
+        // 返回目录 = 退出阅读态并清空搜索, 否则搜索结果会一直粘在左侧列表里
         var panel = root.querySelector(".adr-docs-panel");
         if (panel) panel.classList.remove("reading");
+        var q = document.getElementById("adrDocsQ");
+        if (q) q.value = "";
+        docs.query = "";
+        docs.results = null;
+        renderList();
         var groups = document.getElementById("adrDocsGroups");
         if (groups) groups.scrollTop = 0;
+        var mainEl = document.getElementById("adrDocsMain");
+        if (mainEl) mainEl.scrollTop = 0;
         return;
       }
       var item = e.target.closest("[data-slug]");
@@ -327,8 +335,8 @@
         list.innerHTML = '<div class="adr-docs-empty">' + esc(tr("没有匹配的文档", "No matching documents")) + "</div>";
         return;
       }
-      list.innerHTML = '<div class="adr-docs-group">' +
-        esc(tr("搜索结果", "Search results")) + " · " + docs.results.length + "</div>" +
+      list.innerHTML = '<div class="adr-docs-group"><span>' +
+        esc(tr("搜索结果", "Search results")) + "</span><i>" + docs.results.length + "</i></div>" +
         docs.results.map(function (d) {
           return '<button type="button" data-slug="' + esc(d.slug) + '"' +
             (d.slug === docs.slug ? ' class="on"' : "") + "><b>" + esc(d.title) + badgeFallback(d) +
@@ -341,12 +349,22 @@
     docs.index.forEach(function (d) {
       (groups[d.group] = groups[d.group] || []).push(d);
     });
-    list.innerHTML = Object.keys(groups).map(function (g) {
-      return '<div class="adr-docs-group">' + esc(g) + "</div>" + groups[g].map(function (d) {
-        return '<button type="button" data-slug="' + esc(d.slug) + '"' +
-          (d.slug === docs.slug ? ' class="on"' : "") + "><b>" + esc(d.title) + badgeFallback(d) + "</b>" +
-          "<span>" + esc(d.summary || (tr("更新于 ", "Updated ") + (d.updated || "—"))) + "</span></button>";
-      }).join("");
+    // 固定分组顺序 (入门→指南→开发→发布→问题处理), 未知分组排在最后
+    var ORDER = { "入门": 0, "指南": 1, "开发": 2, "发布": 3, "问题处理": 4,
+      "Getting started": 0, "Guide": 1, "Guides": 1, "Development": 2,
+      "Release": 3, "Releases": 3, "Troubleshooting": 4 };
+    var keys = Object.keys(groups).sort(function (a, b) {
+      var ai = ORDER[a] == null ? 99 : ORDER[a];
+      var bi = ORDER[b] == null ? 99 : ORDER[b];
+      return ai - bi || String(a).localeCompare(String(b));
+    });
+    list.innerHTML = keys.map(function (g) {
+      return '<div class="adr-docs-group"><span>' + esc(g) + "</span><i>" + groups[g].length + "</i></div>" +
+        groups[g].map(function (d) {
+          return '<button type="button" data-slug="' + esc(d.slug) + '"' +
+            (d.slug === docs.slug ? ' class="on"' : "") + "><b>" + esc(d.title) + badgeFallback(d) + "</b>" +
+            "<span>" + esc(d.summary || (tr("更新于 ", "Updated ") + (d.updated || "—"))) + "</span></button>";
+        }).join("");
     }).join("");
   }
 
@@ -447,6 +465,78 @@
     document.documentElement.style.overflow = "";
   }
 
+  function escRe(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  /* 在正文里标出搜索词, 返回所有命中节点 (顺序即文档顺序) */
+  function applyMarks(scope, query) {
+    var terms = String(query || "").trim().split(/\s+/).filter(Boolean);
+    if (!scope || !terms.length) return [];
+    var re = new RegExp("(" + terms.map(escRe).join("|") + ")", "gi");
+    var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        for (var p = n.parentNode; p && p !== scope; p = p.parentNode) {
+          if (/^(PRE|CODE|SCRIPT|STYLE)$/.test(p.nodeName)) return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var nodes = [], n, marks = [];
+    while ((n = walker.nextNode())) nodes.push(n);
+    nodes.forEach(function (t) {
+      if (marks.length > 240) return;
+      var text = t.nodeValue;
+      re.lastIndex = 0;
+      if (!re.test(text)) return;
+      re.lastIndex = 0;
+      var frag = document.createDocumentFragment(), last = 0, m, added = 0;
+      while ((m = re.exec(text)) && marks.length < 240) {
+        if (!m[0]) { re.lastIndex++; continue; }
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var mk = document.createElement("mark");
+        mk.className = "adr-doc-mark";
+        mk.textContent = m[0];
+        frag.appendChild(mk);
+        marks.push(mk);
+        added++;
+        last = m.index + m[0].length;
+      }
+      if (!added) return;
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      t.parentNode.replaceChild(frag, t);
+    });
+    return marks;
+  }
+
+  /* 元信息行右侧的「上一处 / 下一处」, 让搜索能准确跳到每一处命中 */
+  function addHitBar(marks) {
+    if (!marks.length) return;
+    var meta = document.querySelector("#adrDocsMain .adr-docs-meta");
+    if (!meta) return;
+    var bar = document.createElement("span");
+    bar.className = "adr-doc-hits";
+    bar.id = "adrDocHits";
+    bar.innerHTML = "<em>1 / " + marks.length + "</em>" +
+      '<button type="button" data-hit="-1" title="' + esc(tr("上一处", "Previous")) + '">↑</button>' +
+      '<button type="button" data-hit="1" title="' + esc(tr("下一处", "Next")) + '">↓</button>';
+    meta.appendChild(bar);
+    var idx = 0, total = marks.length;
+    function go(step) {
+      marks.forEach(function (m) { m.classList.remove("hit-on"); });
+      idx = ((idx + step) % total + total) % total;
+      marks[idx].classList.add("hit-on");
+      bar.querySelector("em").textContent = (idx + 1) + " / " + total;
+      try { marks[idx].scrollIntoView({ block: "center", behavior: "smooth" }); } catch (_) {}
+    }
+    bar.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-hit]");
+      if (b) go(parseInt(b.getAttribute("data-hit"), 10) || 1);
+    });
+    go(0);
+  }
+
   function loadDoc(slug, source) {
     docs.slug = slug;
     // P7: 连点两篇时慢响应可能后到并覆盖新正文 — 只认最后一次请求
@@ -483,6 +573,8 @@
         var btn = document.getElementById("adrDocsOnline");
         if (btn) btn.addEventListener("click", function () { loadDoc(slug, "online"); });
         main.scrollTop = 0;
+        // 从搜索进入时高亮命中并可逐处跳转; 普通打开不打扰阅读
+        addHitBar(applyMarks(main.querySelector(".adr-doc"), docs.query));
         var panel = document.querySelector(".adr-docs-panel");
         if (panel) panel.classList.add("reading");
       })
@@ -631,10 +723,327 @@
       .catch(function () {});
   }
 
+  /* ── 共享 UI 组件层 (样式在 app-shell.css 末尾) ───────────────────────
+     ADRUI.toast(msg, ok)                          轻提示, 成功 2.6s / 失败 4.2s 自熄
+     ADRUI.alert({title, body, okText})            单按钮弹窗 → Promise
+     ADRUI.confirm({title, body, okText, danger})  二次确认 → Promise<boolean>
+     ADRUI.modal({title, body, actions, wide})     多按钮对话框 → Promise<值>
+     ADRUI.drawer({title, body, side})             侧滑抽屉 → {close}
+     [data-tip="文案"]                             悬停 / 聚焦提示 (tooltip)
+     取色一律走页面已有变量 (--panel/--line/--txt/--brand...), 两套主题不串色。 */
+  var uiHost = null;
+  var uiStack = [];    // 打开中的浮层, Esc 只关最上层
+
+  function uiLayer() {
+    if (uiHost && uiHost.parentNode) return uiHost;
+    uiHost = el("div", "adr-ui");
+    document.body.appendChild(uiHost);
+    var box = el("div", "adr-toasts");
+    box.setAttribute("aria-live", "polite");
+    uiHost.appendChild(box);
+    return uiHost;
+  }
+
+  /* ok: true 成功 / false 错误 / 省略 中性 */
+  function toast(msg, ok) {
+    var host = uiLayer();
+    var box = host.querySelector(".adr-toasts");
+    var t = el("div", "adr-toast" + (ok === true ? " ok" : ok === false ? " err" : ""));
+    t.setAttribute("role", "status");
+    t.textContent = msg;
+    box.appendChild(t);
+    requestAnimationFrame(function () { t.classList.add("on"); });
+    setTimeout(function () {
+      t.classList.remove("on");
+      setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 240);
+    }, ok === false ? 4200 : 3000);
+  }
+
+  function uiOpenLayer(o) {
+    o = o || {};
+    var drawer = o.kind === "drawer";
+    var wrap = el("div", "adr-layer" + (drawer ? " adr-drawer-wrap" : ""));
+    var scrim = el("div", "adr-scrim");
+    var box = el("div", drawer
+      ? "adr-drawer" + (o.side === "left" ? " left" : "")
+      : "adr-dialog" + (o.danger ? " danger" : "") + (o.wide ? " wide" : ""));
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    if (o.title) box.setAttribute("aria-label", o.title);
+
+    var fallback = o.kind === "confirm" ? false : null;
+    var settled = false, resolve;
+    var done = new Promise(function (r) { resolve = r; });
+    var api = { close: function (v) { close(v); }, done: done };
+
+    function close(val) {
+      if (settled) return;
+      settled = true;
+      var i = uiStack.indexOf(api);
+      if (i >= 0) uiStack.splice(i, 1);
+      wrap.classList.remove("on");
+      setTimeout(function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 200);
+      resolve(val === undefined ? fallback : val);
+    }
+
+    if (o.title) {
+      var hd = el("div", "adr-dialog-head");
+      var b = el("b");
+      b.textContent = o.title;
+      var x = el("button", "adr-x");
+      x.type = "button";
+      x.setAttribute("aria-label", tr("关闭", "Close"));
+      x.textContent = "×";
+      x.addEventListener("click", function () { close(); });
+      hd.appendChild(b);
+      hd.appendChild(x);
+      box.appendChild(hd);
+    }
+
+    var bd = el("div", "adr-dialog-body");
+    if (o.body && o.body.nodeType) bd.appendChild(o.body);
+    else if (o.body != null) bd.innerHTML = String(o.body);
+    box.appendChild(bd);
+
+    var acts = o.actions;
+    if (!acts && (o.kind === "confirm" || o.kind === "alert")) {
+      acts = o.kind === "alert"
+        ? [{ text: o.okText || tr("知道了", "OK"), primary: true, value: true }]
+        : [
+          { text: o.cancelText || tr("取消", "Cancel"), value: false },
+          { text: o.okText || tr("确定", "Confirm"), primary: true, danger: o.danger, value: true }
+        ];
+    }
+    if (acts && acts.length) {
+      var ft = el("div", "adr-dialog-foot");
+      acts.forEach(function (a) {
+        var btn = el("button", "adr-btn" + (a.primary ? " primary" : "") + (a.danger ? " danger" : ""));
+        btn.type = "button";
+        btn.textContent = a.text;
+        btn.addEventListener("click", function () { close(a.value); });
+        ft.appendChild(btn);
+      });
+      box.appendChild(ft);
+    }
+
+    scrim.addEventListener("click", function () {
+      if (o.maskClose !== false) close();
+    });
+    wrap.appendChild(scrim);
+    wrap.appendChild(box);
+    uiLayer().appendChild(wrap);
+    uiStack.push(api);
+    requestAnimationFrame(function () { wrap.classList.add("on"); });
+
+    // 焦点入层 (优先主按钮), 关闭后回到原处
+    var prev = document.activeElement;
+    var first = box.querySelector(".adr-btn.primary") ||
+      box.querySelector("button, [href], input, select, textarea") || box;
+    try { first.focus({ preventScroll: true }); } catch (e) { /* 老 webview 无 focus 参数 */ }
+    done.then(function () {
+      if (prev && prev.focus) { try { prev.focus({ preventScroll: true }); } catch (e) {} }
+    });
+    return api;
+  }
+
+  function uiAlert(o) {
+    o = o || {};
+    o.kind = "alert";
+    return uiOpenLayer(o).done;
+  }
+  function uiConfirm(o) {
+    o = o || {};
+    o.kind = "confirm";
+    return uiOpenLayer(o).done;
+  }
+  function uiModal(o) {
+    o = o || {};
+    o.kind = "modal";
+    return uiOpenLayer(o).done;
+  }
+  function uiDrawer(o) {
+    o = o || {};
+    o.kind = "drawer";
+    return uiOpenLayer(o);
+  }
+
+  /* tooltip 已在 app-shell.css 用纯 CSS 实现 ([data-tip]::after), 这里不再重复。 */
+
+  function initUi() {
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && uiStack.length) {
+        var top = uiStack[uiStack.length - 1];
+        top.close();
+        e.stopPropagation();
+      }
+    });
+  }
+
+  var ADRUI = {
+    toast: toast,
+    alert: uiAlert,
+    confirm: uiConfirm,
+    modal: uiModal,
+    drawer: uiDrawer
+  };
+  window.ADRUI = ADRUI;
+
+  /* 页面音效: 与桌面壳 sfx.js 同一套文件名 (enter/ok/err/warn/notify)。
+     文件由 /assets/sfx/<name>.wav 提供; 浏览器自动播放策略下首击前会静默失败。 */
+  var SFX_FILES = {
+    enter: "/assets/sfx/enter.wav",
+    ok: "/assets/sfx/ok.wav",
+    err: "/assets/sfx/err.wav",
+    warn: "/assets/sfx/warn.wav",
+    notify: "/assets/sfx/notify.wav"
+  };
+  var sfxPool = {};
+  function sfxEnabled() {
+    try { return localStorage.getItem("adr_sound") !== "0"; } catch (e) { return true; }
+  }
+  function sfxPlay(name) {
+    if (!sfxEnabled()) return;
+    var src = SFX_FILES[name];
+    if (!src) return;
+    try {
+      var a = sfxPool[name] || (sfxPool[name] = new Audio(src));
+      a.volume = 0.35;
+      a.currentTime = 0;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) { /* 无音频设备 / 未交互 */ }
+  }
+  window.ADR_SFX = { play: sfxPlay, enabled: sfxEnabled };
+
+  /* 全站按钮反馈: 光环脉冲 + 轻点击音 + 450ms 防连续点击。
+   * 捕获阶段委托, 先于元素自身处理器执行; 表单/勾选控件不节流, 保证连续操作正常。 */
+  function initTapFeedback() {
+    if (initTapFeedback.done) return;
+    initTapFeedback.done = true;
+    var RUSH = 450;
+    var SKIP = { INPUT: 1, SELECT: 1, TEXTAREA: 1, LABEL: 1, OPTION: 1 };
+    var last = new WeakMap();
+    var ac = null;
+    function tick() {
+      try {
+        if (!sfxEnabled()) return;
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        ac = ac || new AC();
+        if (ac.state === "suspended") ac.resume();
+        var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(1250, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.04, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+        o.connect(g).connect(ac.destination);
+        o.start(t);
+        o.stop(t + 0.06);
+      } catch (e) { /* 无音频设备时静默 */ }
+    }
+    document.addEventListener("click", function (e) {
+      var t = e.target;
+      if (!t || t.nodeType !== 1) return;
+      if (SKIP[t.tagName]) return;
+      var el = t.closest && t.closest("button, a, [role='button']");
+      if (!el || el.disabled) return;
+      var now = Date.now();
+      if (now - (last.get(el) || 0) < RUSH) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      last.set(el, now);
+      if (el.classList && !el.classList.contains("tap")) {
+        el.classList.add("tap");
+        setTimeout(function () { el.classList.remove("tap"); }, 340);
+      }
+      tick();
+    }, true);
+  }
+
+  /* 页面切换: 先预取目标页 HTML, 至少显示 420ms 遮罩再跳转, 避免「点了没反应」 */
+  function initPageLoader() {
+    if (document.getElementById("adrNavLoad")) return;
+    var mask = document.createElement("div");
+    mask.className = "adr-navload";
+    mask.id = "adrNavLoad";
+    mask.innerHTML = '<div class="adr-navload-box"><i></i><b>' +
+      esc(tr("正在打开…", "Opening…")) + "</b></div>";
+    document.body.appendChild(mask);
+    var busy = false;
+    function go(url, prefetch) {
+      if (busy) return;
+      busy = true;
+      try { window.ADR_SFX && ADR_SFX.play("enter"); } catch (_) {}
+      mask.classList.add("on");
+      var started = Date.now(), jumped = false;
+      function jump() {
+        if (jumped) return;
+        jumped = true;
+        location.assign(url);
+      }
+      function soon() { setTimeout(jump, Math.max(0, 420 - (Date.now() - started))); }
+      if (prefetch) {
+        try {
+          fetch(url, { cache: "no-store", credentials: "same-origin" })
+            .then(function (r) { return r.text(); }).then(soon, soon);
+        } catch (_) { soon(); }
+      } else {
+        soon();
+      }
+      setTimeout(jump, 3500); // 兜底: 网络卡住也要跳
+    }
+    document.addEventListener("click", function (e) {
+      var back = e.target.closest && e.target.closest("#back");
+      if (back) {
+        /* shell_origin 归一: 与 i18n.js 的 adrSafeShellOrigin 同口径 (origin
+           会去掉尾部斜杠/路径, 也放行 tauri://localhost 与 [::1])。此前用原始
+           字符串做正则, 带尾斜杠或 tauri: 协议时判定失败 → 交回页面 onclick
+           直接跳转, 遮罩来不及绘制, 表现为「切回启动器没有过渡动画」。 */
+        var raw = new URLSearchParams(location.search).get("shell_origin") || "";
+        var origin = "";
+        try {
+          if (typeof adrSafeShellOrigin === "function") origin = adrSafeShellOrigin(raw);
+        } catch (_) { origin = ""; }
+        if (!origin) {
+          if (/^tauri:\/\/localhost\/?$/i.test(raw.trim())) origin = "tauri://localhost";
+          if (!origin) {
+            try { origin = new URL(raw).origin; } catch (_) { origin = ""; }
+            if (!/^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|tauri\.localhost)(:\d+)?|tauri:\/\/localhost)$/i.test(origin)) {
+              origin = "";
+            }
+          }
+        }
+        if (!origin) return; // 非桌面壳: 交给页面自己的返回逻辑
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        go(origin.replace(/\/+$/, "") + "/launcher.html", false);
+        return;
+      }
+      var a = e.target.closest && e.target.closest("a[href]");
+      if (!a) return;
+      if (a.target && a.target !== "_self") return;
+      var href = a.getAttribute("href") || "";
+      if (!href || /^(#|mailto:|javascript:)/i.test(href)) return;
+      var url;
+      try { url = new URL(a.href, location.href); } catch (_) { return; }
+      if (url.origin !== location.origin || url.href === location.href) return;
+      if (!/\.html?$/i.test(url.pathname) &&
+        !/^\/(easy|pro|call|settings)\/?$/.test(url.pathname)) return;
+      e.preventDefault();
+      go(url.href, true);
+    }, true);
+  }
+
   function boot() {
     applyServerUiDefaults();
+    initUi();
     persistKey();
     ensureFavicon();
+    initPageLoader();
+    initTapFeedback();
     if (page === "index") {
       var host = document.querySelector(".hub-top");
       // 页面模板里已有一个空的 .adr-topnav (index.html), 复用它而不是再插一个

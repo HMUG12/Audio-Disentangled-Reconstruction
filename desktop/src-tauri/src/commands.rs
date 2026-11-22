@@ -45,6 +45,7 @@ pub(crate) async fn launch_console(
     app: AppHandle,
     mode: String,
     expose: Option<bool>,
+    tab: Option<String>,
 ) -> Result<String, String> {
     if !matches!(mode.as_str(), "pro" | "easy" | "call") {
         return Err(format!("未知控制台模式: {mode}"));
@@ -72,7 +73,7 @@ pub(crate) async fn launch_console(
     }
     // 探活最长 180s, 放到阻塞线程池, 避免卡住 async runtime
     let result = tauri::async_runtime::spawn_blocking(move || {
-        launch_blocking(app, mode, expose.unwrap_or(false))
+        launch_blocking(app, mode, expose.unwrap_or(false), tab)
     })
     .await
     .map_err(|e| format!("内部任务失败: {e}"))?;
@@ -89,8 +90,11 @@ pub(crate) async fn enter_console(
     app: AppHandle,
     mode: String,
     expose: Option<bool>,
+    tab: Option<String>,
 ) -> Result<String, String> {
     let expose = expose.unwrap_or(false);
+    // 快捷跳转白名单: 与 pro.html 页签一致, 非 pro 模式一律忽略
+    let tab = tab.filter(|t| matches!(t.as_str(), "ov" | "train" | "tts" | "models"));
     // 批次101: 本地账号门禁 (热通道同样拦)
     if !account::logged_in() {
         return Err("请先在启动器登录本地账号".into());
@@ -117,8 +121,12 @@ pub(crate) async fn enter_console(
             .unwrap_or(false);
         if alive && state.expose.load(Ordering::Relaxed) == expose {
             let sop = shell_origin_param(&app.get_webview_window("main"));
+            let tab_q = match (&mode[..], tab.as_deref()) {
+                ("pro", Some(t)) => format!("&tab={t}"),
+                _ => String::new(),
+            };
             let target = match mode.as_str() {
-                "pro" => format!("{base}/pro?desktop=1{sop}"),
+                "pro" => format!("{base}/pro?desktop=1{sop}{tab_q}"),
                 "easy" => format!("{base}/easy?desktop=1{sop}"),
                 _ => format!("{base}/call?desktop=1{sop}"),
             };
@@ -128,7 +136,7 @@ pub(crate) async fn enter_console(
             return Ok(target);
         }
     }
-    launch_console(app, mode, Some(expose)).await
+    launch_console(app, mode, Some(expose), tab).await
 }
 
 /// launcher.html 每次加载时调用 (含从控制台返回): 更新托盘态。
@@ -417,6 +425,27 @@ pub(crate) fn open_path(path: String) -> Result<(), String> {
         return Err(format!("路径不存在或不是目录: {target}"));
     }
     open::that(&p).map_err(|e| format!("打开失败: {e}"))
+}
+
+/// 左栏「使用文档」/ 快捷条: 读取本地 Markdown, 由启动器内置文档抽屉渲染
+/// (不再调用系统程序打开文件)。路径由壳侧解析 (前端不可传任意路径);
+/// kind 白名单 guide/faq/api。
+#[tauri::command]
+pub(crate) fn read_docs(kind: Option<String>) -> Result<String, String> {
+    let rel = match kind.as_deref().unwrap_or("guide") {
+        "guide" => "docs/guide.md",
+        "faq" => "docs/troubleshooting.md",
+        "api" => "docs/tts-api-spec.md",
+        other => return Err(format!("未知文档: {other}")),
+    };
+    let root = find_repo_root()
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let base = exe.parent()?.to_path_buf();
+            if base.join("docs").is_dir() { Some(base) } else { None }
+        })
+        .ok_or("未找到本地文档目录 (仅开发版/随附 docs 的安装版提供)")?;
+    std::fs::read_to_string(root.join(rel)).map_err(|e| format!("读取文档失败: {e}"))
 }
 
 /// CPU 自动兼容检测结果 (批次57): launcher 在勾选框旁提示"已自动启用"。

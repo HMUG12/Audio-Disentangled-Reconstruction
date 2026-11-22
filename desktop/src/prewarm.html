@@ -782,12 +782,20 @@ $su("oNext").addEventListener("click", () => {
 $su("oBack").addEventListener("click", () => showPage(oIdx - 1));
 $su("suSkip").addEventListener("click", async () => {
   const inv = window.__TAURI__?.core.invoke;
+  const btn = $su("suSkip");
+  if (!inv || btn.disabled) return;
+  // 立刻给出可见反馈, 避免首启点「全部用默认」像卡死
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "正在准备…";
   try {
     // 账号密码不可跳过: 否则会回落到内置默认口令 (ADR / Adr12345@)
     const acc = await inv("account_info");
     if (acc && !acc.customized) {
       showPage(0);
-      suMsg("请先设置本机账号密码，再跳过其余配置");
+      suMsg("还差一步：先设置本机账号密码，再使用其余默认配置");
+      const pass = $su("su-pass");
+      if (pass) { try { pass.focus(); } catch (_) {} }
       return;
     }
     await inv("complete_setup");
@@ -796,6 +804,9 @@ $su("suSkip").addEventListener("click", async () => {
     await initLogin();
   } catch (e) {
     suMsg(String(e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
   }
 });
 $su("su-env").addEventListener("click", async () => {

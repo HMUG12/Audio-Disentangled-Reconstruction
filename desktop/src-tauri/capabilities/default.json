@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "主窗口默认能力 (仅本地 origin: 启动器/加载页 invoke; 远程控制台页不经 IPC, 返回走纯导航)",
-  "windows": ["main"],
+  "windows": ["main", "notify"],
   "permissions": ["core:default"]
 }

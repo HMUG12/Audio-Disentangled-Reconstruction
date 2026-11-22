@@ -155,6 +155,57 @@ def _ram_stats() -> dict | None:
         return None
 
 
+_cpu_lock = threading.Lock()
+_cpu_prev: dict = {"idle": 0.0, "total": 0.0}
+
+
+def _cpu_times() -> tuple[float, float] | None:
+    """返回 (空闲累计, 总累计) 时间刻度; 取不到返回 None (零新依赖)。"""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class _FT(ctypes.Structure):
+                _fields_ = [("dwLowDateTime", wintypes.DWORD),
+                            ("dwHighDateTime", wintypes.DWORD)]
+
+            idle, kernel, user = _FT(), _FT(), _FT()
+            if not ctypes.windll.kernel32.GetSystemTimes(
+                    ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+                return None
+
+            def _v(ft) -> float:
+                return float((ft.dwHighDateTime << 32) | ft.dwLowDateTime)
+
+            # kernel 已含 idle, 故 total = kernel + user
+            return _v(idle), _v(kernel) + _v(user)
+        line = next(ln for ln in Path("/proc/stat").read_text(
+            encoding="utf-8", errors="replace").splitlines() if ln.startswith("cpu "))
+        parts = [float(x) for x in line.split()[1:]]
+        # user nice system idle iowait irq softirq steal
+        idle = parts[3] + (parts[4] if len(parts) > 4 else 0.0)
+        return idle, sum(parts)
+    except Exception:
+        return None
+
+
+def _cpu_percent() -> float | None:
+    """两次采样差值算 CPU 占用 (首次调用无基线返回 None)。"""
+    cur = _cpu_times()
+    if cur is None:
+        return None
+    idle, total = cur
+    with _cpu_lock:
+        pi, pt = _cpu_prev["idle"], _cpu_prev["total"]
+        _cpu_prev.update(idle=idle, total=total)
+    if pt <= 0 or total <= pt:
+        return None
+    dt = total - pt
+    used = 1.0 - max(0.0, idle - pi) / dt
+    return round(max(0.0, min(1.0, used)) * 100, 1)
+
+
 def _disk_stats() -> dict | None:
     try:
         u = shutil.disk_usage(REPO)
@@ -187,13 +238,38 @@ def _model_stats() -> dict:
         return {"cached": 0, "total": 0}
 
 
-@router.get("/system/stats", summary="控制台总览: 硬件 + 引擎 + 业务状态")
-def system_stats():
-    # 普通 def (非 async): FastAPI 自动丢线程池执行 — GPU 查询/文件 IO
-    # 慢时只占工作线程, 不再卡死事件循环 (曾导致全接口僵死, 实测踩坑)
+_STATS_TTL = 1.0
+_stats_cache_lock = threading.Lock()
+_stats_cache: dict = {"at": 0.0, "data": None}
+
+
+def _runtime_usage() -> dict:
+    """工作实际模式: 设备 / 显卡 / 最近一次合成方式 / 今日合成时长。"""
+    try:
+        from adr.core import runtime
+        from adr.models import gsv_engine
+        info = gsv_engine.runtime_info()
+        use = runtime.usage()
+        return {
+            "device": info.get("device") or "cpu",
+            "gpu_index": info.get("gpu_index", 0),
+            "gpu_name": info.get("gpu_name", ""),
+            "stream": use.get("last_stream"),
+            "today_synth_sec": use.get("today_synth_sec", 0.0),
+            "today_synth_count": use.get("today_synth_count", 0),
+            "uptime_sec": round(time.time() - _BOOT_T0, 1),
+        }
+    except Exception:
+        return {"device": "cpu", "gpu_index": 0, "gpu_name": "", "stream": None,
+                "today_synth_sec": 0.0, "today_synth_count": 0,
+                "uptime_sec": round(time.time() - _BOOT_T0, 1)}
+
+
+def _collect_stats() -> dict:
     from adr.models import gsv_engine
     return {
         "gpu": _gpu_stats(),
+        "cpu": _cpu_percent(),
         "ram": _ram_stats(),
         "disk": _disk_stats(),
         # 引擎三态: loading=后台预热中 / ready=_tts 就绪可合成
@@ -215,9 +291,26 @@ def system_stats():
         # 注意: train_status 是 async, 直接调用返回 coroutine 会被
         # jsonable_encoder 拒绝 → 整个 stats 500 (实测踩坑), 必须用同步快照
         "train": _train_snapshot(),
+        "runtime": _runtime_usage(),
         "uptime_sec": round(time.time() - _BOOT_T0, 1),
         "python": sys.version.split()[0],
     }
+
+
+@router.get("/system/stats", summary="控制台总览: 硬件 + 引擎 + 业务状态")
+def system_stats():
+    # 普通 def (非 async): FastAPI 自动丢线程池执行 — GPU 查询/文件 IO
+    # 慢时只占工作线程, 不再卡死事件循环 (曾导致全接口僵死, 实测踩坑)
+    # 1s 缓存: 多页同时轮询/切页时不再反复做 GPU + 磁盘 + 门禁曲线 IO
+    now = time.time()
+    with _stats_cache_lock:
+        cached = _stats_cache["data"]
+        if cached is not None and now - _stats_cache["at"] < _STATS_TTL:
+            return cached
+    data = _collect_stats()
+    with _stats_cache_lock:
+        _stats_cache.update(at=time.time(), data=data)
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +335,10 @@ _train: dict = {
     "reader": None,      # 批次66: 本轮 reader 线程; 存活=仍有后代进程占着管道
     "logs": deque(maxlen=400),
 }
+
+# 训练等待队列 (内存, 重启清空) — 单卡单训练串行, 忙碌时入队而非 409
+_train_queue: list[dict] = []
+_train_queue_seq = 0
 
 
 def _pid_alive(pid: int) -> bool:
@@ -361,7 +458,7 @@ def _train_snapshot() -> dict:
             "recipe": _train["recipe"],
             "epochs": _train["epochs"],
             "elapsed_sec": (round(time.time() - _train["started_at"], 1)
-                            if _train["state"] == "running" and _train["started_at"]
+                            if _train["state"] in ("running", "starting") and _train["started_at"]
                             else None),
             "exit_code": _train["exit_code"],
             "stage": _train.get("stage", ""),
@@ -369,6 +466,11 @@ def _train_snapshot() -> dict:
             "bind_voice": _train.get("bind_voice", ""),
             "degraded": _train.get("degraded"),
             "log_tail": list(_train["logs"])[-80:],
+            # 内存队列 (重启清空): 排队等待中的训练任务
+            "queue": [{"id": it["id"], "exp": it["exp"], "epochs": it["epochs"],
+                       "recipe": it["recipe"], "bind_voice": it["bind_voice"],
+                       "created_at": it["created_at"]} for it in _train_queue],
+            "queue_depth": len(_train_queue),
         }
     entries = _gate_entries(snap["exp"]) if snap["exp"] else []
     base = next((e for e in entries if e.get("kind") == "zero_shot"), None)
@@ -439,6 +541,7 @@ def _release_engine_for_train() -> None:
     训练结束后下一次合成会自动懒加载。
     """
     try:
+        from adr.models import gsv_engine
         if gsv_engine.is_ready() and gsv_engine.synth_busy() == 0:
             gsv_engine.reset_engine("train")
             logger.info("训练前已释放推理引擎显存")
@@ -565,6 +668,11 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
                 _train["degraded"] = degraded
                 if err is not None:
                     _train["logs"].append(f"[finalize] 相似度结算失败: {err}")
+    # 收尾后自动接力排队中的下一项训练 (内存队列, 重启清空)
+    try:
+        _drain_train_queue()
+    except Exception:
+        logger.warning("启动排队训练失败", exc_info=True)
 
 
 class TrainStartReq(BaseModel):
@@ -577,116 +685,217 @@ class TrainStartReq(BaseModel):
     resume_from: str = ""    # 批次50: 从已有档案续训 (voice:名字 的名字)
 
 
-@router.post("/train/start", summary="启动声音克隆微调 (gsv_finetune 子进程)")
-async def train_start(body: TrainStartReq):
+class TrainQueueCancelReq(BaseModel):
+    id: str = ""
+
+
+def _train_busy_locked() -> bool:
+    """调用方须持 _train_lock: 是否已有训练/启动中/收尾中的进程。"""
+    old, rd = _train["proc"], _train.get("reader")
+    return (_train["state"] in ("running", "starting")
+            or (old is not None and old.poll() is None)
+            or (rd is not None and rd.is_alive()))
+
+
+def _train_queueable_locked() -> bool:
+    """调用方须持 _train_lock: 忙碌是否属于「可排队」的活跃训练现场。
+
+    正常训练/收尾 (reader 仍存活) 可排队; 只有 proc 存活但无 reader 的
+    异常残留 (进程未收尾) 仍按 409 拒绝, 避免排进永远不启动的队列。
+    """
+    rd = _train.get("reader")
+    return (_train["state"] in ("running", "starting")
+            or bool(_train_queue)
+            or (rd is not None and rd.is_alive()))
+
+
+def _prepare_train(body: TrainStartReq) -> dict:
+    """无锁校验并构造训练参数 (音频/脚本/档案), 供直接启动或入队复用。"""
     audio = _resolve_upload_audio(body.audio_path)
     script = REPO / "scripts" / "gsv_finetune.py"
     if not script.exists():
         raise HTTPException(500, f"缺少训练脚本: {script}")
+    exp = sanitize_exp_name(body.exp_name)
+    epochs = max(1, min(int(body.epochs), 50))
+    recipe = body.recipe if body.recipe in ("8gb", "4gb") else "8gb"
+
+    cmd = [sys.executable, "-u", str(script), str(audio),
+           "--exp", exp, "--s2-epochs", str(epochs),
+           "--batch-size", "1" if recipe == "4gb" else "4",
+           "--skip-s1"]  # s1 全量微调降相似度 (实测结论)
+    if recipe == "4gb":
+        cmd += ["--max-clip-sec", "10"]
+    # 批次50: 续训默认绑回同一档案 (训完自动版本化绑定, 闭环)
+    bind_voice = body.bind_voice or body.resume_from
+    if bind_voice:
+        cmd += ["--bind-voice", bind_voice]
+    if body.resume_from:
+        # 批次50: 续训 — 档案须存在且有微调权重 (CLI --resume-from voice:名)
+        from adr.models.voice_library import load_voice
+        # 批次66: 按异常类型区分「不存在 / 损坏 / 名称非法 / 读取失败」, 保留异常链
+        try:
+            rv = load_voice(body.resume_from)
+        except FileNotFoundError as e:
+            raise HTTPException(400, f"续训档案不存在: {body.resume_from}") from e
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            raise HTTPException(
+                400, f"续训档案 meta.json 损坏: {body.resume_from} ({e})") from e
+        except ValueError as e:
+            raise HTTPException(400, f"续训档案名非法: {body.resume_from}") from e
+        except Exception as e:
+            logger.exception("续训档案读取失败: %s", body.resume_from)
+            raise HTTPException(
+                400, f"续训档案读取失败: {body.resume_from} ({e})") from e
+        if not rv.get("vits_weights"):
+            raise HTTPException(
+                400, f"档案「{body.resume_from}」无微调权重, 无法续训 (先完成一次普通微调)")
+        cmd += ["--resume-from", f"voice:{body.resume_from}"]
+
+    return {"audio": audio, "exp": exp, "epochs": epochs, "recipe": recipe,
+            "bind_voice": bind_voice, "gate_on": bool(body.gate_on), "cmd": cmd}
+
+
+def _spawn_train(prep: dict) -> str | None:
+    """起一轮训练 (阻塞: 释引擎 → 起门禁 → Popen → 起 reader)。
+
+    调用方须先把 ``_train["state"]`` 置 "starting" 且不得持 _train_lock。
+    成功返回 None, 失败返回错误文案 (已回滚门禁)。
+    """
+    exp = prep["exp"]
+    # F6: 训练与合成都吃显存, 训练前主动释放常驻引擎 (空闲才释放;
+    # 有合成在跑就保持现状, 由调度器排队, 不粗暴打断用户请求)
+    _release_engine_for_train()
+
+    # 质量门禁: CPU 打分, 与训练并行, sim≥0.80 写 STOP 早停
+    gate_proc = None
+    gate_err = ""
+    if prep["gate_on"]:
+        gate_log = OUTPUT_DIR / f"train_gate_{exp}.log"
+        gate_cmd = [sys.executable, "-u",
+                    str(REPO / "scripts" / "train_gate.py"),
+                    "--exp", exp, "--ref", str(prep["audio"]),
+                    "--target", "0.80", "--cpu"]
+        try:
+            gate_log.parent.mkdir(exist_ok=True)
+            # 批次66: 子进程已继承句柄, 父进程 with 退出即关, 不再泄漏/锁日志
+            with open(gate_log, "a", encoding="utf-8", errors="replace") as fh:
+                gate_proc = subprocess.Popen(
+                    gate_cmd, stdout=fh, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace", cwd=str(REPO),
+                    start_new_session=True,  # 批次66: POSIX 整组可杀
+                    env=_child_env())
+        except Exception as e:
+            gate_proc = None  # 门禁失败不影响训练, 但批次66 起记日志可见
+            gate_err = f"[gate] 质量门禁启动失败, 本轮无门禁: {e}"
+            logger.warning("训练质量门禁启动失败", exc_info=True)
+
+    try:
+        proc = subprocess.Popen(
+            prep["cmd"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
+            cwd=str(REPO), bufsize=1, start_new_session=True,  # 批次66: POSIX 整组可杀
+            env=_child_env())
+        # 训练链全 utf-8, 否则 Windows GBK 输出乱码; F5: -u/UNBUFFERED
+        # 保证上游 print 立即进管道, 不再长时间空白
+    except Exception as e:
+        _stop_proc(gate_proc)  # 回滚门禁, 不留孤儿
+        return f"训练进程启动失败: {e}"
 
     with _train_lock:
-        # 批次66: 已 stop 但旧进程尚未真正退出时也拒绝, 防两轮训练抢同一张卡
-        # 批次66: 上一轮 reader 未结束 (孙进程仍握管道/占卡) 也拒绝
-        old, rd = _train["proc"], _train.get("reader")
-        if (_train["state"] == "running" or (old is not None and old.poll() is None)
-                or (rd is not None and rd.is_alive())):
-            raise HTTPException(409, "已有训练在进行, 请先停止或等待完成")
-        exp = sanitize_exp_name(body.exp_name)
-        epochs = max(1, min(int(body.epochs), 50))
-        recipe = body.recipe if body.recipe in ("8gb", "4gb") else "8gb"
-
-        cmd = [sys.executable, "-u", str(script), str(audio),
-               "--exp", exp, "--s2-epochs", str(epochs),
-               "--batch-size", "1" if recipe == "4gb" else "4",
-               "--skip-s1"]  # s1 全量微调降相似度 (实测结论)
-        if recipe == "4gb":
-            cmd += ["--max-clip-sec", "10"]
-        # 批次50: 续训默认绑回同一档案 (训完自动版本化绑定, 闭环)
-        bind_voice = body.bind_voice or body.resume_from
-        if bind_voice:
-            cmd += ["--bind-voice", bind_voice]
-        if body.resume_from:
-            # 批次50: 续训 — 档案须存在且有微调权重 (CLI --resume-from voice:名)
-            from adr.models.voice_library import load_voice
-            # 批次66: 按异常类型区分「不存在 / 损坏 / 名称非法 / 读取失败」, 保留异常链
-            try:
-                rv = load_voice(body.resume_from)
-            except FileNotFoundError as e:
-                raise HTTPException(400, f"续训档案不存在: {body.resume_from}") from e
-            except (json.JSONDecodeError, UnicodeDecodeError) as e:
-                raise HTTPException(
-                    400, f"续训档案 meta.json 损坏: {body.resume_from} ({e})") from e
-            except ValueError as e:
-                raise HTTPException(400, f"续训档案名非法: {body.resume_from}") from e
-            except Exception as e:
-                logger.exception("续训档案读取失败: %s", body.resume_from)
-                raise HTTPException(
-                    400, f"续训档案读取失败: {body.resume_from} ({e})") from e
-            if not rv.get("vits_weights"):
-                raise HTTPException(
-                    400, f"档案「{body.resume_from}」无微调权重, 无法续训 (先完成一次普通微调)")
-            cmd += ["--resume-from", f"voice:{body.resume_from}"]
-
-        # F6: 训练与合成都吃显存, 训练前主动释放常驻引擎 (空闲才释放;
-        # 有合成在跑就保持现状, 由调度器排队, 不粗暴打断用户请求)
-        await asyncio.to_thread(_release_engine_for_train)
-
-        # 质量门禁: CPU 打分, 与训练并行, sim≥0.80 写 STOP 早停
-        gate_proc = None
-        gate_err = ""
-        if body.gate_on:
-            gate_log = OUTPUT_DIR / f"train_gate_{exp}.log"
-            gate_cmd = [sys.executable, "-u",
-                        str(REPO / "scripts" / "train_gate.py"),
-                        "--exp", exp, "--ref", str(audio),
-                        "--target", "0.80", "--cpu"]
-            try:
-                gate_log.parent.mkdir(exist_ok=True)
-                # 批次66: 子进程已继承句柄, 父进程 with 退出即关, 不再泄漏/锁日志
-                with open(gate_log, "a", encoding="utf-8", errors="replace") as fh:
-                    gate_proc = subprocess.Popen(
-                        gate_cmd, stdout=fh, stderr=subprocess.STDOUT,
-                        text=True, encoding="utf-8", errors="replace", cwd=str(REPO),
-                        start_new_session=True,  # 批次66: POSIX 整组可杀
-                        env=_child_env())
-            except Exception as e:
-                gate_proc = None  # 门禁失败不影响训练, 但批次66 起记日志可见
-                gate_err = f"[gate] 质量门禁启动失败, 本轮无门禁: {e}"
-                logger.warning("训练质量门禁启动失败", exc_info=True)
-
-        spawn_err = None
-        try:
-            proc = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace",
-                cwd=str(REPO), bufsize=1, start_new_session=True,  # 批次66: POSIX 整组可杀
-                env=_child_env())
-            # 训练链全 utf-8, 否则 Windows GBK 输出乱码; F5: -u/UNBUFFERED
-            # 保证上游 print 立即进管道, 不再长时间空白
-        except Exception as e:
-            spawn_err = e
-        else:
-            run_id = _train["run_id"] + 1
-            reader = threading.Thread(target=_train_reader,
-                                      args=(proc, gate_proc, run_id), daemon=True)
-            _train.update(state="running", proc=proc, gate=gate_proc, exp=exp,
-                          recipe=recipe, epochs=epochs, started_at=time.time(),
-                          exit_code=None, early_stop=False, stage="准备中",
-                          bind_voice=bind_voice, degraded=None, run_id=run_id,
-                          reader=reader)
-            _train["logs"].clear()
-            # S4/S6: 不把上传音频绝对路径/音色名写进日志环, 只留可判定的启动标记
-            _train["logs"].append("[CMD] gsv_finetune.py 已启动 (音频/音色参数已脱敏)")
-            if gate_err:
-                _train["logs"].append(gate_err)
-            _record_train_pid(proc, exp)  # F11: 供下次启动回收孤儿
-
-    if spawn_err is not None:
-        # 批次66: 回滚门禁要收割不留孤儿; 放锁外线程池, 不卡事件循环/status
-        await asyncio.to_thread(_stop_proc, gate_proc)
-        raise HTTPException(500, f"训练进程启动失败: {spawn_err}") from spawn_err
+        run_id = _train["run_id"] + 1
+        reader = threading.Thread(target=_train_reader,
+                                  args=(proc, gate_proc, run_id), daemon=True)
+        _train.update(state="running", proc=proc, gate=gate_proc, exp=exp,
+                      recipe=prep["recipe"], epochs=prep["epochs"],
+                      started_at=time.time(), exit_code=None, early_stop=False,
+                      stage="准备中", bind_voice=prep["bind_voice"],
+                      degraded=None, run_id=run_id, reader=reader)
+        _train["logs"].clear()
+        # S4/S6: 不把上传音频绝对路径/音色名写进日志环, 只留可判定的启动标记
+        _train["logs"].append("[CMD] gsv_finetune.py 已启动 (音频/音色参数已脱敏)")
+        if gate_err:
+            _train["logs"].append(gate_err)
+    _record_train_pid(proc, exp)  # F11: 供下次启动回收孤儿
     reader.start()
-    return {"state": "running", "exp": exp, "epochs": epochs, "recipe": recipe}
+    return None
+
+
+def _drain_train_queue() -> None:
+    """reader 收尾后自动启动下一项排队训练 (在 reader 线程内调用)。"""
+    attempts = len(_train_queue) + 1
+    for _ in range(attempts):
+        with _train_lock:
+            if not _train_queue or _train["state"] in ("running", "starting"):
+                return
+            proc, rd = _train["proc"], _train.get("reader")
+            if proc is not None and proc.poll() is None:
+                return
+            # 当前 reader 仍在跑 (本线程除外) 时不能起下一轮
+            if rd is not None and rd.is_alive() and rd is not threading.current_thread():
+                return
+            item = _train_queue.pop(0)
+            _train["state"] = "starting"
+            _train["exp"] = item["exp"]
+            _train["stage"] = "排队启动中"
+            _train["started_at"] = time.time()
+            _train["logs"].clear()
+            _train["logs"].append(f"[queue] 开始排队任务: {item['exp']}")
+        err = _spawn_train(item["_prep"])
+        if err is None:
+            return
+        with _train_lock:
+            _train["state"] = "failed"
+            _train["exit_code"] = None
+            _train["logs"].append(f"[queue] {err}")
+        logger.warning("排队训练启动失败: %s", err)
+
+
+@router.post("/train/start", summary="启动声音克隆微调 (忙碌时入队)")
+async def train_start(body: TrainStartReq):
+    prep = _prepare_train(body)   # 无锁: 音频/脚本/档案校验
+    global _train_queue_seq
+    with _train_lock:
+        if _train_busy_locked():
+            if not _train_queueable_locked():
+                raise HTTPException(409, "已有训练在进行, 请先停止或等待完成")
+            _train_queue_seq += 1
+            item = {"id": f"q{_train_queue_seq}", "exp": prep["exp"],
+                    "epochs": prep["epochs"], "recipe": prep["recipe"],
+                    "bind_voice": prep["bind_voice"],
+                    "created_at": time.time(),
+                    "_prep": prep}   # 私有: 启动参数 (不进 status 输出)
+            _train_queue.append(item)
+            return {"state": "queued", "queue_id": item["id"],
+                    "position": len(_train_queue), "exp": prep["exp"]}
+        # 占位: 只在锁内切换状态, 释放引擎/起进程都在锁外 (阻塞主因在此)
+        _train["state"] = "starting"
+        _train["stage"] = "准备中"
+        _train["started_at"] = time.time()
+
+    try:
+        err = await asyncio.to_thread(_spawn_train, prep)
+    except Exception as e:  # 兜底: 任何未预期异常都不能把状态卡在 starting
+        logger.exception("训练启动异常")
+        err = f"训练进程启动失败: {e}"
+    if err:
+        with _train_lock:
+            _train["state"] = "idle"
+            _train["stage"] = ""
+            _train["started_at"] = 0.0
+        raise HTTPException(500, err)
+    return {"state": "running", "exp": prep["exp"], "epochs": prep["epochs"],
+            "recipe": prep["recipe"]}
+
+
+@router.post("/train/queue/cancel", summary="取消排队中的训练任务")
+def train_queue_cancel(body: TrainQueueCancelReq):
+    with _train_lock:
+        for i, it in enumerate(_train_queue):
+            if it["id"] == body.id:
+                _train_queue.pop(i)
+                return {"state": "canceled", "id": body.id}
+    raise HTTPException(404, "排队任务不存在 (可能已开始或已取消)")
+
 
 
 @router.get("/train/status", summary="训练状态 + 门禁曲线 + 日志尾部")
@@ -1250,3 +1459,15 @@ def register_pages(app) -> None:
     @app.get("/app-shell.js", include_in_schema=False)
     async def _app_shell_js():
         return FileResponse(STATIC_DIR / "app-shell.js", media_type="application/javascript")
+
+    # 界面音效 (与桌面壳 desktop/src/assets/sfx 同一套, 白名单防目录穿越)
+    _sfx_names = ("enter", "ok", "err", "warn", "notify")
+
+    @app.get("/assets/sfx/{name}.wav", include_in_schema=False)
+    async def _sfx(name: str):
+        if name not in _sfx_names:
+            raise HTTPException(status_code=404)
+        f = STATIC_DIR / "assets" / "sfx" / f"{name}.wav"
+        if not f.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(f, media_type="audio/wav")

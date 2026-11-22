@@ -4,14 +4,23 @@
 //! 以便挂 `on_download` — WebView2 对网页 a[download] 默认静默取消下载
 //! (控制台"下载音频"失败根因); 托盘菜单提供 显示/返回启动器/浏览器打开/退出。
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use tauri::{
-    App, Manager, State, WebviewWindow,
+    App, AppHandle, Manager, State, WebviewWindow,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
 
 use crate::lifecycle::{kill_current, shutdown_server, ServerState, PREWARM_ACTIVE};
 use crate::system::{setup_done_flag, terms_agreed_flag};
+
+/// 桌面置顶通知的当前内容 (标题, 正文, 等级)。notify.html 初始化时读取,
+/// 复用窗口时由 Rust `eval` 触发重新读取。
+static NOTICE_PAYLOAD: Mutex<Option<(String, String, String)>> = Mutex::new(None);
+/// 通知代次: 新通知刷新代次, 旧的兜底计时器据此失效。
+static NOTICE_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// WebView2 前端资源 origin (Windows)。
 /// 导航一律用绝对地址: 当前页面可能停在远端控制台 (http://127.0.0.1:P),
@@ -69,6 +78,98 @@ pub(crate) fn create_main_window(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 创建桌面置顶通知窗 (无边框 / 透明 / 不抢焦点 / 不进任务栏)。
+fn build_notice_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    tauri::webview::WebviewWindowBuilder::new(
+        app,
+        "notify",
+        tauri::WebviewUrl::App("notify.html".into()),
+    )
+    .title("ADR 通知")
+    .inner_size(372.0, 148.0)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()
+}
+
+/// 贴主屏右下角 (避开任务栏)。
+fn place_notice(win: &WebviewWindow) {
+    let (w, h) = (372.0, 148.0);
+    let Some(mon) = win.primary_monitor().ok().flatten() else {
+        let _ = win.set_position(tauri::LogicalPosition::new(16.0, 16.0));
+        return;
+    };
+    let scale = mon.scale_factor();
+    let size = mon.size();
+    let lw = size.width as f64 / scale;
+    let lh = size.height as f64 / scale;
+    let x = (lw - w - 18.0).max(0.0);
+    let y = (lh - h - 52.0).max(0.0);
+    let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+}
+
+/// 弹一条桌面置顶通知 (壳隐藏到托盘时同样可见)。
+/// `level`: err / warn / ok / info
+pub(crate) fn desktop_notice(app: &AppHandle, title: &str, body: &str, level: &str) {
+    let level = match level {
+        "err" | "warn" | "ok" | "info" => level,
+        _ => "info",
+    };
+    if let Ok(mut p) = NOTICE_PAYLOAD.lock() {
+        *p = Some((title.to_string(), body.to_string(), level.to_string()));
+    }
+    let gen = NOTICE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let win = match app.get_webview_window("notify") {
+        Some(w) => w,
+        None => match build_notice_window(app) {
+            Ok(w) => w,
+            Err(_) => return,
+        },
+    };
+    place_notice(&win);
+    let _ = win.show();
+    let _ = win.eval("window.__adrNotify && window.__adrNotify();");
+    // 页面 8s 自动关; Rust 侧 12s 兜底销毁 (期间来新通知会刷新代次, 旧计时器失效)
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(12));
+        if NOTICE_GEN.load(Ordering::SeqCst) == gen {
+            if let Some(w) = handle.get_webview_window("notify") {
+                let _ = w.destroy();
+            }
+        }
+    });
+}
+
+/// notify.html 初始化时读取当前通知内容。
+#[tauri::command]
+pub(crate) fn notify_payload() -> Option<(String, String, String)> {
+    NOTICE_PAYLOAD.lock().ok().and_then(|p| p.clone())
+}
+
+/// notify.html 关闭按钮 / 自动消失时调用 (destroy 不走关窗拦截)。
+#[tauri::command]
+pub(crate) fn notify_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("notify") {
+        let _ = w.destroy();
+    }
+}
+
+/// 模拟一条报错通知 (托盘菜单「测试桌面通知」用)。
+pub(crate) fn demo_notice(app: &AppHandle) {
+    desktop_notice(
+        app,
+        "合成失败（模拟）",
+        "这条通知在窗口最小化到托盘后仍会置顶显示。真实任务失败、引擎掉线时也会这样提醒。",
+        "err",
+    );
+}
+
 /// P0 门禁: 条款 / 首启 / 登录 / 预热全部完成后, 才允许从托盘跳启动器或控制台。
 fn tray_nav_ready() -> bool {
     terms_agreed_flag()
@@ -94,8 +195,9 @@ pub(crate) fn create_tray(app: &App) -> tauri::Result<()> {
     let show_i = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
     let home_i = MenuItem::with_id(app, "home", "返回启动器", true, None::<&str>)?;
     let web_i = MenuItem::with_id(app, "web", "在浏览器打开控制台", true, None::<&str>)?;
+    let notice_i = MenuItem::with_id(app, "notice", "测试桌面通知（模拟报错）", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_i, &home_i, &web_i, &quit_i])?;
+    let menu = Menu::with_items(app, &[&show_i, &home_i, &web_i, &notice_i, &quit_i])?;
     let mut tray = TrayIconBuilder::with_id("adr-tray")
         .menu(&menu)
         .tooltip("ADR Studio — 就绪")
@@ -131,6 +233,10 @@ pub(crate) fn create_tray(app: &App) -> tauri::Result<()> {
                 } else {
                     show_prewarm(app, "ADR Studio — 引擎尚未就绪");
                 }
+            }
+            "notice" => {
+                // 任意状态都能测: 窗口隐藏到托盘时也应置顶显示
+                demo_notice(app);
             }
             "quit" => {
                 shutdown_server(app);

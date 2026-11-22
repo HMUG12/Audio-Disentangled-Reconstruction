@@ -54,6 +54,8 @@ def _iso_train(tmp_path, monkeypatch):
     monkeypatch.setattr(console, "UPLOAD_DIR", tmp_path / "output" / "uploads")
     console._train.update(state="idle", proc=None, gate=None, exp="",
                           exit_code=None, bind_voice="", reader=None)
+    saved_q = list(console._train_queue)
+    console._train_queue.clear()
     real_kill_tree = console._kill_tree
 
     def safe_kill_tree(p, graceful=False):  # FakeProc 的 pid 是假的, 绝不能 taskkill
@@ -63,9 +65,13 @@ def _iso_train(tmp_path, monkeypatch):
 
     monkeypatch.setattr(console, "_kill_tree", safe_kill_tree)
     yield
+    rd = console._train.get("reader")
     rid = max(console._train["run_id"], saved["run_id"]) + 1
     console._train.clear()
     console._train.update(saved, run_id=rid)
+    console._train_queue[:] = saved_q
+    if rd is not None and rd.is_alive():
+        rd.join(timeout=5)  # 等队列接力线程收尾, 防串场
 
 
 @pytest.fixture
@@ -353,16 +359,55 @@ def test_train_stop_kills_tree_not_only_parent(monkeypatch, tmp_path, client):
     assert console._train["state"] == "stopped"
 
 
-def test_start_rejected_while_reader_alive(client, tmp_path, monkeypatch):
-    """批次66: reader 活着 → 仍有孙进程可能握管道/占卡 → 拒绝新训练。"""
+def test_start_queued_while_reader_alive(client, tmp_path, monkeypatch):
+    """批次66/新: reader 活着 (上一轮收尾中) → 不再 409, 而是进入内存队列。"""
     monkeypatch.setattr(console, "OUTPUT_DIR", tmp_path / "output")
     alive_thread = threading.Thread(target=lambda: time.sleep(10), daemon=True)
     alive_thread.start()
     console._train.update(state="idle", proc=None, reader=alive_thread)
+    console._train_queue.clear()
     r = client.post("/api/adr/v1/train/start",
                     json={"audio_path": _audio(tmp_path), "gate_on": False})
-    assert r.status_code == 409
+    assert r.status_code == 200
+    assert r.json().get("state") == "queued"
+    assert len(console._train_queue) == 1
+    console._train_queue.clear()
+    console._train.update(reader=None)
     alive_thread.join(timeout=0.01)  # 快速清场
+
+
+def test_queue_cancel_and_snapshot(client):
+    console._train_queue.append({
+        "id": "q7", "exp": "exp_a", "epochs": 4, "recipe": "8gb",
+        "bind_voice": "", "created_at": 0.0, "_prep": {"audio": "secret.wav"}})
+    snap = console._train_snapshot()
+    assert snap["queue_depth"] == 1
+    assert snap["queue"][0]["id"] == "q7"
+    assert "_prep" not in snap["queue"][0]   # 启动参数不外泄
+    r = client.post("/api/adr/v1/train/queue/cancel", json={"id": "q7"})
+    assert r.status_code == 200 and r.json()["state"] == "canceled"
+    assert console._train_queue == []
+    assert client.post("/api/adr/v1/train/queue/cancel",
+                       json={"id": "q7"}).status_code == 404
+
+
+def test_queue_drain_starts_next(monkeypatch, tmp_path):
+    console._train.update(state="done", proc=None, reader=None)
+    prep = {"cmd": ["fake-train"], "audio": tmp_path / "a.wav", "exp": "exp_b",
+            "epochs": 2, "recipe": "8gb", "bind_voice": "", "gate_on": False}
+    console._train_queue.append({
+        "id": "q8", "exp": "exp_b", "epochs": 2, "recipe": "8gb",
+        "bind_voice": "", "created_at": 0.0, "_prep": prep})
+    spawned = []
+    monkeypatch.setattr(console.subprocess, "Popen",
+                        lambda cmd, **kw: spawned.append(cmd) or FakeProc())
+    console._drain_train_queue()
+    assert console._train_queue == []
+    assert spawned == [["fake-train"]]
+    assert console._train["exp"] == "exp_b"
+    rd = console._train.get("reader")
+    if rd is not None:
+        rd.join(timeout=5)
 
 
 # ─── 批次66: minor — TRAIN_TIMEOUT 环境变量解析健壮 ───

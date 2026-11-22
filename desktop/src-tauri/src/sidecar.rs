@@ -94,7 +94,12 @@ fn rotate_server_log() {
 }
 
 /// launch_console 的阻塞实现: 杀旧 → 置模式 → 启动+探活+导航 → 交给守护线程。
-pub(crate) fn launch_blocking(app: AppHandle, mode: String, expose: bool) -> Result<String, String> {
+pub(crate) fn launch_blocking(
+    app: AppHandle,
+    mode: String,
+    expose: bool,
+    tab: Option<String>,
+) -> Result<String, String> {
     let window = app.get_webview_window("main");
     let state: State<ServerState> = app.state();
 
@@ -110,7 +115,9 @@ pub(crate) fn launch_blocking(app: AppHandle, mode: String, expose: bool) -> Res
         let _ = t.set_tooltip(Some("ADR Studio 启动中…"));
     }
 
-    let Some((child, target, started)) = start_and_wait(&app, &mode, &window, &state) else {
+    let Some((child, target, started)) =
+        start_and_wait(&app, &mode, &window, &state, tab.as_deref())
+    else {
         if let Some(t) = app.tray_by_id("adr-tray") {
             let _ = t.set_tooltip(Some("ADR Studio 引擎启动失败"));
         }
@@ -130,6 +137,7 @@ pub(crate) fn start_and_wait(
     mode: &str,
     window: &Option<WebviewWindow>,
     state: &State<ServerState>,
+    tab: Option<&str>,
 ) -> Option<(Child, String, Instant)> {
     let (child, started) = start_server(window, state)?;
     // 探活成功 (start_server 内 wait_healthy 已 200) 才转 Prewarming (批次40):
@@ -142,11 +150,17 @@ pub(crate) fn start_and_wait(
     // IPC, 硬编码 tauri.localhost 在 dev 下命中空资源表 ("asset not found:
     // launcher.html"), 批次101 起由壳显式告知。
     let sop = shell_origin_param(window);
-    let target = match mode {
+    let mut target = match mode {
         "pro" => format!("{base}/pro?desktop=1{sop}"),
         "easy" => format!("{base}/easy?desktop=1{sop}"),
         _ => format!("{base}/call?desktop=1{sop}"),
     };
+    // 快捷跳转: 仅专业台有效 (白名单与 pro.html 页签一致), 直达子页
+    if mode == "pro" {
+        if let Some(t) = tab.filter(|t| matches!(*t, "ov" | "train" | "tts" | "models")) {
+            target.push_str(&format!("&tab={t}"));
+        }
+    }
     let expose_tip = if state.expose.load(Ordering::Relaxed) { " (对外服务)" } else { "" };
     if let Some(t) = app.tray_by_id("adr-tray") {
         let _ = t.set_tooltip(Some(format!("ADR Studio — {target}{expose_tip}")));

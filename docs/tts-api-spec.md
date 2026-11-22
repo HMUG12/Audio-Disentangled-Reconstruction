@@ -15,8 +15,9 @@ ADR 训练产物 (微调权重 + 音色档案) 通过 HTTP 服务对外提供。
 
 ```powershell
 # 仓库根目录
-python -m adr.server             # 默认 0.0.0.0:9881 (与 GSV api_v2 端口一致)
+python -m adr.server             # 默认 127.0.0.1:9881 (仅本机, 与 GSV api_v2 端口一致)
 python -m adr.server -p 9880     # 自定义端口
+python -m adr.server --addr 0.0.0.0   # 局域网访问 (必须同时设置 ADR_TTS_API_KEY)
 ```
 
 | 环境变量 | 说明 |

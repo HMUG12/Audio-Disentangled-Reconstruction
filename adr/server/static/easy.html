@@ -213,9 +213,9 @@
   .brow .btn { flex: 1; min-width: 140px; }
 
   .toast {
-    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%) translateY(16px);
+    position: fixed; left: 50%; top: 76px; transform: translateX(-50%) translateY(-14px);
     background: var(--toast-bg); color: var(--toast-txt); padding: 12px 22px; border-radius: 14px;
-    font-size: 14.5px; opacity: 0; pointer-events: none; transition: .25s; z-index: 99;
+    font-size: 14.5px; opacity: 0; pointer-events: none; transition: .22s; z-index: 99;
     max-width: 80vw;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -405,6 +405,7 @@ const api = p => p;  // 凭据改走 X-API-Key 头, URL 不再拼接 api_key
 const $ = id => document.getElementById(id);
 let toastT = null;
 function toast(msg) {
+  if (window.ADRUI) { ADRUI.toast(msg); return; }   // 统一组件 (app-shell.js)
   const t = $("toast");
   t.textContent = msg;
   t.className = "toast show";
@@ -778,7 +779,9 @@ $("tGo").onclick = async () => {
     };
     showStep(3);
     $("player").play().catch(() => {});
+    if (window.ADR_SFX) ADR_SFX.play("ok");
   } catch (e) {
+    if (window.ADR_SFX) ADR_SFX.play("err");
     toast(I.t("easy.gen_failed", {msg: human(e)}));
     $("tHint").textContent = I.t("easy.t_hint");
   } finally {
