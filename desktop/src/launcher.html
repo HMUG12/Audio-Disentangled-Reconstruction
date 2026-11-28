@@ -1218,7 +1218,7 @@ const cards = document.querySelectorAll(".card");
 const toast = document.getElementById("toast");
 let timer = null;
 
-function showToast(msg, kind, detail) {
+function showToast(msg, kind, detail, opts) {
   const ok = kind === true, warn = kind === "warn";
   toast.textContent = msg;
   toast.classList.add("on");
@@ -1227,10 +1227,12 @@ function showToast(msg, kind, detail) {
   toast.style.color = ok ? "var(--ok-txt)" : warn ? "var(--warn)" : "var(--err-txt)";
   // 同步弹桌面通知: 顶部下滑 + 持续 2s 警示音 + 点击唤起主窗口
   // (窗口隐藏到托盘时同样可见; 通知失败才退回页内提示音)
-  // 只对 warn/err 弹桌面横幅 — 成功类提示留在页内, 避免全宽横幅频繁打扰。
+  // 只对 warn/err 弹桌面横幅 — 成功类默认留在页内, 避免全宽横幅频繁打扰;
+  // opts.desktop 为真时 (训练完成 / 导出导入完成) 成功类也弹桌面横幅。
   const inv = window.__TAURI__?.core?.invoke;
   const lvl = ok ? "ok" : warn ? "warn" : "err";
-  if (inv && lvl !== "ok") {
+  const wantDesktop = lvl !== "ok" || (opts && opts.desktop);
+  if (inv && wantDesktop) {
     inv("notify_show", {
       title: ok ? "ADR Studio" : warn ? "需要留意" : "操作失败",
       body: String(msg),
@@ -1248,14 +1250,14 @@ function showToast(msg, kind, detail) {
 // 跨页面刷新去重: 从控制台返回启动器会重载页面, 训练失败等终态会被
 // 重新读到 → 同一条横幅反复弹。localStorage 按 origin 持久, 同一个 key
 // 只提示一次 (key 含实验名 / 退出码 / 日志文件, 新的一次训练仍会正常提示)。
-function noticeOnce(key, msg, kind, detail) {
+function noticeOnce(key, msg, kind, detail, opts) {
   if (key) {
     try {
       if (localStorage.getItem("adr_notice:" + key)) return;
       localStorage.setItem("adr_notice:" + key, "1");
     } catch (_) {}
   }
-  showToast(msg, kind, detail);
+  showToast(msg, kind, detail, opts);
 }
 
 // 时段问候: 状态区上方的页头 (早上好 / 中午好 / 下午好 / 晚上好)
@@ -1831,10 +1833,18 @@ function renderDash(phase, st) {
       t.exit_code != null ? `退出码 ${t.exit_code}` : "",
       t.log_file || "",
     ].filter(Boolean).join(" · ");
-    if (state === "done") noticeOnce("train:" + sig, "训练已完成", true, info);
-    else if (state === "rejected")
-      noticeOnce("train:" + sig, "素材未通过检查, 请更换 ≥1 分钟清晰人声后重试", "warn", info);
-    else noticeOnce("train:" + sig, "训练失败, 可到专业台查看日志", "err", info);
+    if (state === "done" && t.degraded && t.bind_voice) {
+      // 部分成功: 训练跑完但新权重相似度不如上一版, 旧权重已保留
+      const nw = Number(t.degraded.new_sim), od = Number(t.degraded.old_sim);
+      noticeOnce("train:" + sig,
+        `训练完成（部分成功）: 新权重相似度 ${nw.toFixed(2)} 低于上一版 ${od.toFixed(2)}, 已保留旧权重`,
+        "warn", info, { desktop: true });
+    } else if (state === "done") {
+      const sim = t.best_sim != null ? ` · 相似度 ${(+t.best_sim).toFixed(3)}` : "";
+      noticeOnce("train:" + sig, "训练已完成" + sim, true, info, { desktop: true });
+    } else if (state === "rejected")
+      noticeOnce("train:" + sig, "素材未通过检查, 请更换 ≥1 分钟清晰人声后重试", "warn", info, { desktop: true });
+    else noticeOnce("train:" + sig, "训练失败, 可到专业台查看日志", "err", info, { desktop: true });
   }
 
   // 素材音量过低: 训练继续, 但用桌面横幅提醒 (warn 级别, 全宽置顶)
@@ -1976,6 +1986,11 @@ dashEls.queueList.addEventListener("click", async (ev) => {
 
 let lastPhase = "";
 let curPhase = "stopped";
+// 「恢复初始状态」过程中引擎会瞬时停止, 不能当成掉线报警
+let resetting = false;
+let offlineTimer = null;
+let offlineNotified = false;
+const pageBornAt = Date.now();
 async function pollEngine() {
   if (!window.__TAURI__) { eng.textContent = "● 请在 ADR Studio 桌面应用内使用"; return; }
   if (document.hidden) return;   // 窗口在后台时不轮询, 回到前台立即补一次
@@ -1990,10 +2005,19 @@ async function pollEngine() {
   if (phase === "ready" && lastPhase && lastPhase !== "ready") {
     try { window.ADR_SFX && ADR_SFX.play("notify"); } catch (_) {}
   }
-  // 引擎预热好后掉线: 警告音 + 提示 (首轮启动不响)
-  if (phase === "stopped" && lastPhase === "ready") {
-    try { window.ADR_SFX && ADR_SFX.play("warn"); } catch (_) {}
-    showToast("引擎已离线, 可在此页重新进入以恢复");
+  // 引擎预热好后掉线才提示; 重启 / 恢复初始状态会有瞬时 stopped, 给 5 秒宽限,
+  // 且页面刚加载的前 5 秒不当作掉线 (避免启动时误报)。
+  if (phase !== "stopped" && offlineTimer) { clearTimeout(offlineTimer); offlineTimer = null; }
+  if (phase === "ready") offlineNotified = false;
+  if (phase === "stopped" && lastPhase === "ready" && !resetting
+      && !offlineTimer && !offlineNotified && Date.now() - pageBornAt > 5000) {
+    offlineTimer = setTimeout(() => {
+      offlineTimer = null;
+      if (resetting || curPhase !== "stopped" || offlineNotified) return;
+      offlineNotified = true;
+      try { window.ADR_SFX && ADR_SFX.play("warn"); } catch (_) {}
+      showToast("引擎已离线, 可在此页重新进入以恢复");
+    }, 5000);
   }
   lastPhase = phase;
   pollDash(phase);
@@ -2370,7 +2394,7 @@ function syncSoundVolume() {
     });
     input.addEventListener("change", () => {
       if (!window.ADR_SFX) return;
-      if (kind === "notify") ADR_SFX.playAlert("warn", { ms: 1200 });
+      if (kind === "notify") ADR_SFX.playAlert("warn", { ms: 700 });
       else ADR_SFX.play("ok");
     });
   });
@@ -2386,12 +2410,19 @@ $st("st-reset").addEventListener("click", async () => {
   const inv = window.__TAURI__?.core.invoke;
   if (!confirm("恢复初始状态？将清空全部设置、主题语言与首启引导，并重新进入首次启动。\n模型、声音档案、训练产物与日志都会保留。")) return;
   if (!confirm("再次确认：此操作不可撤销。")) return;
+  resetting = true;
+  if (offlineTimer) { clearTimeout(offlineTimer); offlineTimer = null; }
+  offlineNotified = true;
   try {
     ["adr.theme", "adr_lang", "adr_api_key"].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
     // 下一次进入预热页直接显示首启向导 (factory_reset 已清 setup 标记)
     try { sessionStorage.setItem("adr.bootView", "setup"); } catch (_) {}
     await inv("factory_reset");
-  } catch (e) { showToast("重置失败: " + e); }
+  } catch (e) {
+    resetting = false;
+    offlineNotified = false;
+    showToast("重置失败: " + e);
+  }
 });
 $st("st-open-data").addEventListener("click", () => {
   const p = stPaths?.data_dir;

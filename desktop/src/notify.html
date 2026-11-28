@@ -147,8 +147,8 @@
     else window.close();
   }
 
-  // 警示音: 分级音色循环 (错误=低沉下行、报警=高频急促四连、完成=上扬双音),
-  // 到时强制停止 (点击关闭也立即停)。2026-11-28: 改用 sfx.js 合成音,
+  // 警示音: 分级音色单次播放 (错误=低沉下行、报警=高频急促四连、完成=上扬双音),
+  // 最长 0.8 秒即停 (点击关闭也立即停)。2026-11-28: 用户反馈报警音太长 → 不循环。
   // 音量取设置页「顶部通知音量」(adr_notify_vol, 默认 100%)。
   let ring = null;
   function stopRing() {
@@ -160,7 +160,7 @@
     stopRing();
     if (!window.ADR_SFX) return;
     const name = level === "err" ? "err" : (level === "warn" ? "warn" : "ok");
-    ring = ADR_SFX.playAlert(name, { ms: 2600 });
+    ring = ADR_SFX.playAlert(name, { ms: 700 });
   }
 
   function render(p) {

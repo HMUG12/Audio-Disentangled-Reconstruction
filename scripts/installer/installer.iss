@@ -96,6 +96,10 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 ; 随包文档: 用户文档 + 已完成/进行中的技术文档 (不打包内部计划/审计材料)
 ; 文档中心白名单当前为空 (待重写), 这些文件仅作为随包阅读材料
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\docs\quickstart.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\neko.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\device-requirements.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\assets\neko\*"; DestDir: "{app}\docs\assets\neko"; Flags: ignoreversion
 Source: "..\..\docs\guide.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\demos.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\troubleshooting.md"; DestDir: "{app}\docs"; Flags: ignoreversion

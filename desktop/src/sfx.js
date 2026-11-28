@@ -11,7 +11,7 @@
  *   adr_sfx_vol     界面音效，默认 60（0–100）
  *   adr_notify_vol  顶部通知，默认 100（0–100）
  * 开关：localStorage["adr_sound"] !== "0"（默认开）。
- * 用法：ADR_SFX.play("ok") / ADR_SFX.playAlert("err", { ms: 2600 })
+ * 用法：ADR_SFX.play("ok") / ADR_SFX.playAlert("err", { ms: 700 })
  * 说明：浏览器自动播放策略下首次点击前的提示音可能被静默拒绝，这里统一
  *       catch，不影响交互。
  */
@@ -121,7 +121,8 @@
     } catch (_) { /* 非桌面环境或无音频设备 */ }
   }
 
-  // 顶部通知音 (音量取 adr_notify_vol): 错误/报警循环到 ms, 完成为单次
+  // 顶部通知音 (音量取 adr_notify_vol): 单次播放, 最长 0.8 秒
+  // 2026-11-28: 用户反馈警报音太长 → 取消循环, 单次播完即止 (err 460ms / warn 545ms)
   function playAlert(name, opt) {
     if (!enabled()) return null;
     var key = name === "err" ? "err" : (name === "warn" ? "warn" : "ok");
@@ -130,14 +131,15 @@
     var a;
     try {
       a = el("alert", key);
-      a.volume = v; a.loop = key !== "ok"; a.currentTime = 0;
+      a.volume = v; a.loop = false; a.currentTime = 0;
       var p = a.play();
       if (p && p.catch) p.catch(function () {});
     } catch (_) { return null; }
-    var ms = (opt && opt.ms) || 2600;
-    var t = setTimeout(stop, ms);
+    var ms = Math.min(800, (opt && opt.ms) || 700);
+    clearTimeout(a._adrStop);
+    a._adrStop = setTimeout(stop, ms);
     function stop() {
-      clearTimeout(t);
+      clearTimeout(a._adrStop);
       try { a.pause(); a.currentTime = 0; } catch (_) {}
     }
     return { stop: stop };

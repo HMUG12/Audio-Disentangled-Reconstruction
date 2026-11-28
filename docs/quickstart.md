@@ -1,92 +1,56 @@
 # 快速开始
 
-目标是 10 分钟内第一次出声。本文只走最短路径；参数细节、训练与调参见 [guide.md](guide.md)。
+这篇只做一件事：让你在 Windows 上装好、打开，说一句话听到声音。不涉及原理，照着点就行。
 
-## 1 选哪种安装方式
+## 1 下载哪个安装包
 
-| 方式 | 一句话 | 什么时候选它 |
-| --- | --- | --- |
-| Windows 安装包 | 双击安装，自带运行环境与桌面启动器，开箱即用 | 只在本机使用、想省去配环境 |
-| 源码运行 | 用 Python 直接跑服务，便于改代码与调试 | 开发、定制，或需要在其他平台跑推理 |
-| Docker | 纯 HTTP 服务镜像，适合部署与隔离环境 | 服务器部署、不想污染本机环境 |
+看你的电脑有没有 NVIDIA 独立显卡：
 
-## 2 Windows 安装包
+- 有（一般玩游戏或做设计的电脑都有）：选 **GPU 版**，速度快。
+- 没有，或者不确定：选 **CPU 版**，一样能用，只是慢一些。
 
-系统要求：Windows 10 1809 及以上，或 Windows 11；NVIDIA GPU 可选。
+两个版本可以互相覆盖安装，以前的音色不会丢。
 
-1. 下载安装包：无独立显卡选 CPU 版，NVIDIA 显卡选 GPU 版。两版共用同一 AppId，可原地覆盖升级，底模与声音档案保留。
-2. 双击安装，接受许可协议。per-user 安装，无需管理员权限。
-3. 首次启动依次经过：条款页 → 三步首启向导 → 预热页 → 启动器。
-4. 在预热页设置本机账号密码并登录（不能沿用内置默认口令）。
-5. 等待下载底模：压缩包约 2 GB，解压后约 4.35 GB；完成后加载引擎并进入启动器。
-6. 从启动器打开新手控制台，即可开始合成；此后可完全离线运行。
+当前正式版：`1.3.1（构建 4）`；测试包：`1.3.1-beta.150`。
 
-当前正式版为「1.3.1（构建 4）」，测试包版本号为 `1.3.1-beta.150`。
+## 2 安装
 
-### 静默安装
+1. 双击下载好的安装包。
+2. 同意许可协议，一路点「下一步」。
+3. 装在自己账户下，不需要管理员权限。
 
-批量部署时用命令行安装：
+## 3 第一次打开
+
+首次启动会带你走一遍准备流程，按顺序来：
+
+1. 阅读并同意条款。
+2. 设置本机账号和密码。**不能使用默认口令**，自己设一个记得住的。
+3. 等它下载「底模」。压缩包约 2 GB，解压后约 4.35 GB，网速慢的话要等一会儿，中途别关窗口。
+4. 下载完成后会自动加载引擎，然后进入启动器。
+
+装好之后就可以断网使用，不再需要联网。
+
+## 4 说第一句话
+
+1. 在启动器里点「新手控制台」。
+2. 上传一段 3–10 秒的干净人声（一个人说话，不要有背景音乐），起个名字保存。这个存档就是你以后要用的音色。
+3. 在输入框里打一句话，点播放。
+
+第一句会慢一点，那是引擎在热身；之后基本都是秒出。
+
+## 5 遇到问题
+
+| 情况 | 去哪看 |
+| --- | --- |
+| 装不上、打不开、没声音 | [故障排查](troubleshooting.md) |
+| 想改参数、训练自己的音色 | [使用指南](guide.md) |
+| 想让它接入 N.E.K.O | [与 N.E.K.O 对接](neko.md) |
+| 想看电脑要什么配置 | [设备要求](device-requirements.md) |
+
+## 附：批量静默安装（给 IT 管理员）
 
 ```powershell
 ADR-Studio-1.3.1-beta.150-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"
 ```
 
-`/DIR` 指向自定义安装目录；省略则使用默认的 per-user 路径。
-
-## 3 源码运行
-
-环境要求：Python 3.10+；Windows 推荐，其他平台可跑推理；NVIDIA GPU 可选。
-
-```powershell
-pip install -e ".[m1]"          # 基础依赖 + TTS 服务
-pip install -e ".[m2]"          # 训练加速（LoRA / QLoRA，按需）
-python -m adr.server --agree-terms   # 默认 127.0.0.1:9881
-```
-
-启动后打开 `http://127.0.0.1:9881/easy`。源码 / 服务形态没有登录页，也没有首启向导与预热页，底模按需下载。
-
-## 4 Docker
-
-容器版是纯 HTTP 服务镜像，无 WebUI，入口为 `python -m adr.server --addr 0.0.0.0 --port 9881`：
-
-```bash
-cd docker
-docker compose up -d --build                                    # CPU
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   # CUDA
-curl http://127.0.0.1:9881/api/adr/v1/health
-```
-
-镜像标签为 `adr-server:1.3.1-beta.150-cpu` 与 `adr-server:1.3.1-beta.150-cuda`，compose 已按标签引用。CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎回退 CPU。
-
-## 5 第一次合成
-
-### 用新手控制台
-
-1. 打开 `http://127.0.0.1:9881/easy`。
-2. 创建或选择一个声音：零样本克隆只需上传 3–10 秒干净人声并命名档案。
-3. 输入一句话，点播放试听。首句会等待引擎冷启动，之后是秒级响应。
-
-### 用一条命令
-
-```bash
-# 查看已有音色档案名
-curl http://127.0.0.1:9881/api/adr/v1/profiles
-
-# 用档案 demo 合成一段 wav
-curl -X POST http://127.0.0.1:9881/api/adr/v1/tts \
-  -H "Content-Type: application/json" \
-  -d "{\"text\": \"你好，这是 ADR 合成测试\", \"profile\": \"demo\", \"media_type\": \"wav\"}" \
-  --output out.wav
-```
-
-把 `profile` 换成你自己的档案名即可。需要流式、OpenAI 兼容或 GSV 协议时，见 [tts-api-spec.md](tts-api-spec.md)。
-
-## 6 接下来看什么
-
-| 文档 | 内容 |
-| --- | --- |
-| [guide.md](guide.md) | 使用指南：控制台、设置、克隆与训练流程 |
-| [troubleshooting.md](troubleshooting.md) | 启动失败、显存不足、合成异常、报错码排查 |
-| [tts-api-spec.md](tts-api-spec.md) | 四套协议面、参数、错误码与差异清单 |
-| [neko.md](neko.md) | 接入 N.E.K.O 的分步图解 |
-| [device-requirements.md](device-requirements.md) | 设备与显存要求、各档位能力对照 |
+`/DIR` 指定安装位置，不写就用默认位置。普通用户不需要这一步。

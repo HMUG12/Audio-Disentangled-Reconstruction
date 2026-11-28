@@ -534,6 +534,17 @@ function toast(msg, isErr) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.className = "toast" + (isErr ? " err" : ""), 3200);
 }
+// 完成类桌面通知: 窗口在托盘时也能看到 (页内 toast 之外再弹一条系统横幅)
+function deskNotify(tag, body) {
+  const inv = window.__TAURI__?.core?.invoke;
+  if (!inv) return;
+  inv("notify_show", {
+    title: I.t("pro.notify_title"),
+    body,
+    detail: tag + " · " + new Date().toLocaleTimeString("zh-CN"),
+    level: "ok",
+  }).catch(() => {});
+}
 async function jfetch(url, opts) {
   const o = Object.assign({}, opts || {});
   o.headers = hdr(o.headers);
@@ -1099,6 +1110,7 @@ $("pExport").onclick = async () => {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     toast(I.t("pro.toast_export_done"));
+    deskNotify(I.t("pro.notify_tag_export"), I.t("pro.toast_export_done"));
   } catch (e) { toast(I.t("pro.toast_export_fail", { msg: e.message }), true); }
 };
 
@@ -1132,6 +1144,7 @@ $("pImportFile").onchange = async () => {
     }
     if (!ok) { toast(j.message || I.t("pro.import_fail"), true); return; }
     toast(I.t("pro.import_ok") + (j.imported && j.imported.name || ""));
+    deskNotify(I.t("pro.notify_tag_import"), I.t("pro.import_ok") + (j.imported && j.imported.name || ""));
     await loadProfiles();
   } catch (e) { toast(I.t("pro.import_fail_msg", { msg: e.message }), true); }
 };
@@ -1287,7 +1300,10 @@ async function importModel(name, file) {
     const d = await jfetch(`/api/adr/v1/models/${encodeURIComponent(name)}/import`,
                            { method: "POST", body: fd });
     $("mStat").textContent = "";
-    if (d.verified) toast(I.t("pro.import_done", { name, mb: Math.round((d.size_bytes || 0) / 1048576) }));
+    if (d.verified) {
+      toast(I.t("pro.import_done", { name, mb: Math.round((d.size_bytes || 0) / 1048576) }));
+      deskNotify(I.t("pro.notify_tag_import"), I.t("pro.import_done", { name, mb: Math.round((d.size_bytes || 0) / 1048576) }));
+    }
     else toast(I.t("pro.import_unverified", { name }), true);
     loadModels();
   } catch (e) {

@@ -18,6 +18,7 @@ import argparse
 import html
 import posixpath
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -337,6 +338,17 @@ def _image_markup(index: int, ctx: Ctx, inline: bool) -> str:
     label = alt or "图片"
     if inline:
         return f'<span class="img-ref" title="{esc(src)}">{label}</span>'
+    # 仓库内 docs/assets 下的图片: 站点构建时整体复制, 直接内嵌显示。
+    local = posixpath.normpath(
+        posixpath.join(posixpath.dirname(ctx.source_rel), src.partition("?")[0])
+    )
+    if (
+        local.startswith("docs/assets/")
+        and not local.startswith("..")
+        and (REPO / local).is_file()
+    ):
+        href = posixpath.relpath(local, posixpath.dirname(ctx.page) or ".")
+        return f'<img class="doc-img" src="{esc(href)}" alt="{esc(label)}" loading="lazy">'
     resolved = resolve_href(src, ctx)
     if resolved is None:
         return f'<span class="img-ref" title="{esc(src)}">{label}</span>'
@@ -860,6 +872,7 @@ a:hover{text-decoration:underline}
 .prose tr:last-child td{border-bottom:0}
 .t-left{text-align:left}.t-center{text-align:center}.t-right{text-align:right}
 .img-ref{color:var(--muted);font-size:13px}
+.doc-img{display:block;max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .pager{display:flex;gap:14px;margin:48px 0 0;padding-top:22px;border-top:1px solid var(--line)}
 .pager-link{flex:1;display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--fg)}
 .pager-link:hover{text-decoration:none;border-color:var(--accent)}
@@ -1308,6 +1321,23 @@ def write_page(rel: str, content: str) -> None:
         fail(f"写入失败 {rel}: {exc}")
 
 
+def copy_doc_assets() -> None:
+    """把 docs/assets 下的配图复制进 site/assets, 供文档页内嵌显示。"""
+    src = REPO / "docs" / "assets"
+    if not src.is_dir():
+        return
+    dst = ASSETS
+    try:
+        dst.mkdir(parents=True, exist_ok=True)
+        for item in src.iterdir():
+            if item.is_dir():
+                shutil.copytree(item, dst / item.name, dirs_exist_ok=True)
+            else:
+                shutil.copy2(item, dst / item.name)
+    except OSError as exc:
+        fail(f"复制文档配图失败: {exc}")
+
+
 def build() -> None:
     docs = available_docs()
     for doc in DOCS:
@@ -1322,6 +1352,7 @@ def build() -> None:
     }
 
     write_page("assets/site.css", SITE_CSS)
+    copy_doc_assets()
     write_page("index.html", landing_zh("index.html", docs))
     write_page("en/index.html", landing_en("en/index.html", docs))
 
