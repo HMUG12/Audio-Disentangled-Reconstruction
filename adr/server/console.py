@@ -65,6 +65,13 @@ def _parse_timeout(raw: str | None, default: float = 7200.0,
 
 
 TRAIN_TIMEOUT = _parse_timeout(os.environ.get("ADR_TRAIN_TIMEOUT"))
+# 训练进程结束后给门禁的收尾窗口 (CPU 每轮 5 句打分, 通常 10~40s/轮);
+# 不等待就会丢掉最后几轮的相似度 (实测 e11-e13 无 jsonl 条目)。
+GATE_DRAIN_TIMEOUT = _parse_timeout(
+    os.environ.get("ADR_GATE_DRAIN_TIMEOUT"), default=180.0,
+    label="ADR_GATE_DRAIN_TIMEOUT")
+
+GSV_DIR = REPO / "third_party" / "gpt_sovits"
 
 # 素材不合格 (而非训练失败) 的退出码, 与 scripts/gsv_finetune.REJECT_EXIT 一致。
 # 训练脚本在 ASR 片段检查不通过时以 42 退出, 前端显示"素材未通过检查"。
@@ -482,6 +489,8 @@ def _train_snapshot() -> dict:
             "early_stop": _train["early_stop"],
             "bind_voice": _train.get("bind_voice", ""),
             "degraded": _train.get("degraded"),
+            # 续训轮次 (0=普通训练, ≥2=第 N 次续训, 前端显示「续训 #N」)
+            "resume_round": _train.get("resume_round", 0),
             "log_tail": list(_train["logs"])[-80:],
             # 内存队列 (重启清空): 排队等待中的训练任务
             "queue": [{"id": it["id"], "exp": it["exp"], "epochs": it["epochs"],
@@ -708,6 +717,33 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
             if _mine():
                 _train["logs"].append(
                     f"[gate] 门禁进程已以 exit={gate_rc} 退出, 本轮无相似度早停")
+    # 训练进程先结束时门禁往往还在补打最后 1~3 轮 (CPU 打分慢于 GPU 训练);
+    # 直接杀会丢掉尾部 epoch 的分数。先放收尾信号让门禁扫完再退出, 超时兜底。
+    gate_exp = ""
+    with _train_lock:
+        if _mine():
+            gate_exp = _train["exp"]
+    if gate is not None and gate_rc is None and gate_exp:
+        done = _gate_done_path(gate_exp)
+        with _train_lock:
+            if _mine():
+                _train["logs"].append("[gate] 训练已结束, 等待门禁补完剩余轮次…")
+        try:
+            done.parent.mkdir(parents=True, exist_ok=True)
+            done.write_text(f"train_finished {time.time():.0f}", encoding="utf-8")
+            gate.wait(timeout=GATE_DRAIN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            with _train_lock:
+                if _mine():
+                    _train["logs"].append(
+                        f"[gate] 门禁收尾超过 {GATE_DRAIN_TIMEOUT:.0f}s, 已终止")
+        except Exception:  # noqa: BLE001 - 收尾失败不影响训练结果
+            logger.warning("门禁收尾等待失败", exc_info=True)
+        finally:
+            try:
+                done.unlink()
+            except OSError:
+                pass
     _stop_proc(gate)  # 只收本轮门禁, 不读 _train["gate"] (可能已是新一轮的)
     with _train_lock:
         if not _mine():
@@ -754,14 +790,16 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
 
     # 训练前释放了推理引擎; 本轮结束后若没有排队任务, 主动后台预热一次 —
     # 否则引擎一直处于未加载状态, 返回启动器/进控制台都像"后端掉了"。
+    # 预热带本次绑定/续训的档案: 用户接下来多半合成这个音色, 若预热成
+    # voices[0] 再换权就会多一次整模型重载 (实测显存 2.8GB → 3.8GB)。
     with _train_lock:
         busy = _train["state"] in ("running", "starting") or bool(_train_queue)
     if not busy:
         try:
             from adr.models import gsv_engine as _gsv
             if not _gsv.is_ready() and not _gsv.is_loading():
-                threading.Thread(target=_gsv.prewarm, args=(None,), daemon=True,
-                                 name="adr-engine-reload").start()
+                threading.Thread(target=_gsv.prewarm, args=(bind_voice or None,),
+                                 daemon=True, name="adr-engine-reload").start()
                 with _train_lock:
                     if _mine():
                         _train["logs"].append("[engine] 训练结束后重新预热引擎")
@@ -803,6 +841,30 @@ def _train_queueable_locked() -> bool:
             or (rd is not None and rd.is_alive()))
 
 
+def _exp_in_use(name: str) -> bool:
+    """该实验名是否已有产物 (权重/日志/切片)。"""
+    return (bool(list((GSV_DIR / "SoVITS_weights_v2").glob(f"{name}_e*.pth")))
+            or (GSV_DIR / "logs" / name).exists()
+            or (GSV_DIR / "output" / "slicer_opt" / name).exists())
+
+
+def _resume_exp_name(base: str) -> tuple[str, int]:
+    """续训派生独立实验名 (``base_r2``/``base_r3``…), 返回 (实验名, 轮次)。
+
+    续训若沿用同名实验, gsv_finetune 会清掉 logs/<exp> 并把 s2 epoch 从 1
+    重新编号, 新权重与上一轮同名覆盖; 门禁按文件名去重后不再给这些权重打分,
+    曲线就停在上一轮 (现场: nori 两轮各 e1-e5, 曲线到 e10 后不动, 而磁盘上
+    已有 e11-e13)。独立实验名让切片/日志/权重/门禁曲线各走一份, 曲线自然
+    从第 1 轮重画。
+    """
+    for n in range(2, 100):
+        cand = f"{base}_r{n}"
+        if not _exp_in_use(cand):
+            return cand, n
+    # 极端兜底: 同名实验已占满, 用时间戳保证不覆盖
+    return f"{base}_r{time.strftime('%m%d%H%M')}", 99
+
+
 def _prepare_train(body: TrainStartReq) -> dict:
     """无锁校验并构造训练参数 (音频/脚本/档案), 供直接启动或入队复用。"""
     audio = _resolve_upload_audio(body.audio_path)
@@ -812,17 +874,9 @@ def _prepare_train(body: TrainStartReq) -> dict:
     exp = sanitize_exp_name(body.exp_name)
     epochs = max(1, min(int(body.epochs), 50))
     recipe = body.recipe if body.recipe in ("8gb", "4gb") else "8gb"
-
-    cmd = [sys.executable, "-u", str(script), str(audio),
-           "--exp", exp, "--s2-epochs", str(epochs),
-           "--batch-size", "1" if recipe == "4gb" else "4",
-           "--skip-s1"]  # s1 全量微调降相似度 (实测结论)
-    if recipe == "4gb":
-        cmd += ["--max-clip-sec", "10"]
+    resume_round = 0
     # 批次50: 续训默认绑回同一档案 (训完自动版本化绑定, 闭环)
     bind_voice = body.bind_voice or body.resume_from
-    if bind_voice:
-        cmd += ["--bind-voice", bind_voice]
     if body.resume_from:
         # 批次50: 续训 — 档案须存在且有微调权重 (CLI --resume-from voice:名)
         from adr.models.voice_library import load_voice
@@ -843,10 +897,23 @@ def _prepare_train(body: TrainStartReq) -> dict:
         if not rv.get("vits_weights"):
             raise HTTPException(
                 400, f"档案「{body.resume_from}」无微调权重, 无法续训 (先完成一次普通微调)")
+        # 续训走独立实验名: 否则与上一轮权重同名, 门禁曲线会停在上一轮
+        exp, resume_round = _resume_exp_name(exp)
+
+    cmd = [sys.executable, "-u", str(script), str(audio),
+           "--exp", exp, "--s2-epochs", str(epochs),
+           "--batch-size", "1" if recipe == "4gb" else "4",
+           "--skip-s1"]  # s1 全量微调降相似度 (实测结论)
+    if recipe == "4gb":
+        cmd += ["--max-clip-sec", "10"]
+    if bind_voice:
+        cmd += ["--bind-voice", bind_voice]
+    if body.resume_from:
         cmd += ["--resume-from", f"voice:{body.resume_from}"]
 
     return {"audio": audio, "exp": exp, "epochs": epochs, "recipe": recipe,
-            "bind_voice": bind_voice, "gate_on": bool(body.gate_on), "cmd": cmd}
+            "bind_voice": bind_voice, "gate_on": bool(body.gate_on), "cmd": cmd,
+            "resume_round": resume_round}
 
 
 def _train_log_dir() -> Path:
@@ -878,6 +945,14 @@ def _new_train_log(exp: str) -> Path | None:
         return None
 
 
+def _gate_done_path(exp: str) -> Path:
+    """门禁收尾信号: 训练结束后由 console 写入, 门禁扫完最后一轮权重后自退。
+
+    放在 output/ 而非 logs/<exp>/: 与门禁曲线同目录, 门禁可只凭 --exp 推导。
+    """
+    return OUTPUT_DIR / f"train_gate_{exp}.done"
+
+
 def _spawn_train(prep: dict) -> str | None:
     """起一轮训练 (阻塞: 释引擎 → 起门禁 → Popen → 起 reader)。
 
@@ -897,8 +972,16 @@ def _spawn_train(prep: dict) -> str | None:
         gate_cmd = [sys.executable, "-u",
                     str(REPO / "scripts" / "train_gate.py"),
                     "--exp", exp, "--ref", str(prep["audio"]),
-                    "--target", "0.80", "--cpu"]
+                    "--target", "0.80", "--cpu",
+                    # 只给本轮新写盘的权重打分: 同名实验重跑时磁盘上仍有上一轮
+                    # 的 e1..eN, 不设时间下限会先给旧权重打分并可能立即早停
+                    "--since", f"{time.time():.0f}"]
         try:
+            # 上一轮异常退出可能残留收尾信号, 否则门禁立刻误判"训练已结束"
+            try:
+                _gate_done_path(exp).unlink()
+            except OSError:
+                pass
             gate_log.parent.mkdir(exist_ok=True)
             # 批次66: 子进程已继承句柄, 父进程 with 退出即关, 不再泄漏/锁日志
             with open(gate_log, "a", encoding="utf-8", errors="replace") as fh:
@@ -934,11 +1017,15 @@ def _spawn_train(prep: dict) -> str | None:
                       started_at=time.time(), exit_code=None, early_stop=False,
                       stage="准备中", bind_voice=prep["bind_voice"],
                       degraded=None, run_id=run_id, reader=reader,
-                      audio_warning="",
+                      audio_warning="", resume_round=prep.get("resume_round", 0),
                       log_file=str(run_log) if run_log else "")
         _train["logs"].clear()
         # S4/S6: 不把上传音频绝对路径/音色名写进日志环, 只留可判定的启动标记
         _train["logs"].append("[CMD] gsv_finetune.py 已启动 (音频/音色参数已脱敏)")
+        if prep.get("resume_round"):
+            _train["logs"].append(
+                f"[resume] 本轮续训使用独立实验 {exp} (第 {prep['resume_round']} 次), "
+                "不覆盖上一轮权重")
         if gate_err:
             _train["logs"].append(gate_err)
     _record_train_pid(proc, exp)  # F11: 供下次启动回收孤儿

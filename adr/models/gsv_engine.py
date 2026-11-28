@@ -1173,6 +1173,23 @@ class GSVEngine:
             # 批次88 (CACHE-01): 换权后段缓存里的 PCM 已属于上一套权重;
             # 旧实现只清 tts_cache, 段缓存默认 128 条/256MB 会继续回放旧人声。
             _seg_cache_clear()
+            self._reclaim_after_swap()
+
+    def _reclaim_after_swap(self) -> None:
+        """换权后归还旧权重的显存 (实测训练后再合成比冷启动多占 ~1GB)。
+
+        上游 init_* 只做替换: 旧张量引用立即归零, 但 CUDA 缓存分配器会把
+        这些块留在保留池里, ``mem_get_info`` 仍算已用。换权是低频操作, 这里
+        付一次 gc + empty_cache 的代价, 稳态推理不受影响。
+        """
+        try:
+            import gc
+            gc.collect()
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001 - 回收失败不影响合成
+            logging.getLogger("adr").debug("[gsv] 换权后回收显存失败", exc_info=True)
 
     @staticmethod
     def _sanitize_text(text: str) -> str:

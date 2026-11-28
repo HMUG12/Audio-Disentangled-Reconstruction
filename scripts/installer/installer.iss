@@ -15,8 +15,8 @@
 ; 双包共用同一 AppId: GPU 包装在 CPU 包上 = 原地升级 runtime, 不产生双份安装。
 
 #define MyAppName "ADR Studio"
-#define MyAppVersion "1.3.1-beta.100"
-#define MyAppVersionNumeric "1.3.1.100"
+#define MyAppVersion "1.3.1-beta.150"
+#define MyAppVersionNumeric "1.3.1.150"
 #define MyAppPublisher "未知之致"
 #define MyAppExe "adr-desktop.exe"
 #define ReleaseDir "..\..\desktop\src-tauri\target\release"

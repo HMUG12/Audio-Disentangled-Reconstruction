@@ -100,6 +100,7 @@ const I18N_DICT = {
   "pro.not_started": ["尚未开始训练", "Training not started yet"],
   "pro.mins_secs": ["{m} 分 {s} 秒", "{m} min {s} s"],
   "pro.t_meta": ["实验: {exp} · 配方: {recipe} · 目标轮数: {epochs}", "Experiment: {exp} · Recipe: {recipe} · Target epochs: {epochs}"],
+  "pro.t_resume": [" · 续训 #{n} (独立实验, 曲线从第 1 轮重画)", " · Resume #{n} (separate run, curve restarts at epoch 1)"],
   "pro.t_elapsed": [" · 已用时: {t}", " · Elapsed: {t}"],
   "pro.t_exit": [" · 退出码: {code}", " · Exit code: {code}"],
   "pro.legend_gate": ["每轮门禁打分", "Gate score per epoch"],

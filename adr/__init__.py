@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.3.1-beta.100"
+__version__ = "1.3.1-beta.150"
 __author__ = "ADR Team"
 __license__ = "AGPL-3.0-only"
 

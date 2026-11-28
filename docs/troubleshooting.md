@@ -1,6 +1,8 @@
 # 故障排查
 
-每条按 **现象 → 原因 → 处理** 写。先做三件通用的事，往往能直接定位：
+每条按 **现象 → 原因 → 处理** 写。当前正式版为 **1.3.1（构建 4）**，测试包文件名形如 `ADR-Studio-1.3.1-beta.150-x64-setup.exe`；支持 Windows 10 1809 及以上、Windows 11、Windows Server 2019 及以上。
+
+先做三件通用的事，往往能直接定位：
 
 1. 打开 **专业控制台 → 总览**，点「一键诊断」；有可修项时会出现「自动修复问题项」。
 2. 看数据目录下的 `logs/server.log` 尾部，以及专业控制台的训练 / 合成日志。
@@ -22,18 +24,19 @@
 
 - 安装包没有商业代码签名，SmartScreen 会按「未知发布者」拦截；杀软对打包的 Python 运行时和 Tauri 壳容易误报。
 - 安装是 per-user 的，不需要管理员权限；但装到 `Program Files` 等受保护目录、或安全软件锁定目录时会失败。
+- 系统版本过旧：Windows 10 1809 以下、Windows Server 2019 以下不再提供支持。
 - 极长路径或磁盘空间不足。
 
 **处理**
 
-1. 在 Release 页面核对安装包的 SHA256 是否一致；不一致说明下载损坏，重新下载。
+1. 在 Release 页面核对安装包的 SHA256 是否一致；不一致说明下载损坏，重新下载。正式版为 `1.3.1（构建 4）`，测试包为 `ADR-Studio-1.3.1-beta.150-x64-setup.exe`，不要混用不同版本的文件。
 2. SmartScreen：点「更多信息 → 仍要运行」。
 3. 杀软：把安装包和安装目录（默认 `%LOCALAPPDATA%\Programs\ADR Studio`）加入信任 / 排除项，再重装。不要直接关闭系统防护长期裸奔。
 4. 换一个普通目录安装，或使用静默安装指定目录：
 
-   ```powershell
-   .\ADR-Studio-*-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="D:\ADR Studio"
-   ```
+    ```powershell
+    .\ADR-Studio-1.3.1-beta.150-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="D:\ADR Studio"
+    ```
 
 5. 确认磁盘剩余空间足够（CPU 版约 2GB、GPU 版约 4GB，不含底模和声音档案）。
 6. 仍失败时，在安装日志和 `%TEMP%` 里找 Inno Setup 的错误行；提 Issue 时一并附上。
@@ -96,6 +99,7 @@
 6. 显存上限：如果首启向导或环境变量设了 `ADR_GPU_MEM_FRACTION`，先取消或调高；它达到上限会主动抛 OOM，而不是拖垮整机。
 7. 长文本：拆成短句，或调整切句方式（`cut3` / `cut5`）。
 8. 没有 NVIDIA 卡：本机只能 CPU 推理；训练请用 NVIDIA 机器或云 GPU，训完导出 `.adrvoice` 拷回。
+9. 训练结束后如果显存仍偏高，先看总览 `gpu.used_gb`；新版训练结束会预热到本次绑定音色，并在换权后回收显存，正常应回落；若仍偏高可手动「重启引擎」。
 
 ---
 
@@ -154,7 +158,7 @@
 4. 检查磁盘剩余空间和输出目录权限。
 5. 确认安装目录里存在 `scripts/gsv_finetune.py`；缺失就重装完整包。
 6. 保持「质量门禁」开启（相似度 ≥ 0.80 自动早停），不要盲目堆轮数。
-7. 训练失败不会破坏已有档案；修好后可以重新训练或从上一版权重回滚。
+7. 训练失败不会破坏已有档案；修好后可以重新训练或从上一版权重回滚。续训会自动使用独立实验名（`原名_r2` 等），旧权重不会被覆盖；曲线在本次续训里从第 1 轮重画。
 8. 把训练日志尾部贴进 Issue，里面通常直接写了失败阶段。
 
 ---
@@ -242,19 +246,19 @@
 
 1. 查占用：
 
-   ```powershell
-   netstat -ano | findstr :9881
-   tasklist /FI "PID eq <上一步的PID>"
-   ```
+    ```powershell
+    netstat -ano | findstr :9881
+    tasklist /FI "PID eq <上一步的PID>"
+    ```
 
 2. 是旧 ADR：从托盘退出，或结束残留的 python 进程。
 3. 是别的 GSV 服务：要么停掉它，要么给 ADR 换端口：
 
-   ```powershell
-   python -m adr.server -p 9882
-   ```
+    ```powershell
+    python -m adr.server -p 9882
+    ```
 
-   桌面版在设置 → 高级 → 服务端口里改（`0` 表示默认 9881，被占自动回退），保存后重启引擎。
+    桌面版在设置 → 高级 → 服务端口里改（`0` 表示默认 9881，被占自动回退），保存后重启引擎。
 4. 换端口后，N.E.K.O 和调用方地址要同步改。
 5. 局域网访问不了：确认监听 `0.0.0.0`、Windows 防火墙放行该端口、并设置了 API Key。
 
@@ -322,6 +326,6 @@
 2. `logs/server.log` 尾部 50 行（**先确认没有 API Key、路径里的用户名等隐私**）。
 3. `/api/adr/v1/health` 的完整 JSON。
 4. 出问题的具体操作、时间点、能否稳定复现。
-5. 安装包类型（CPU / GPU）、版本号、`runtime\BUILD_VARIANT.txt` 内容。
+5. 安装包类型（CPU / GPU）、版本号（正式版 `1.3.1（构建 4）`，测试包 `1.3.1-beta.150`）、`runtime\BUILD_VARIANT.txt` 内容。
 
 然后到 [GitHub Issues](https://github.com/HMUG12/Audio-Disentangled-Reconstruction/issues) 搜索是否已有同类问题；没有就新建，附上以上信息。

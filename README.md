@@ -8,6 +8,19 @@ ships a portable Python runtime, an offline documentation center, and three brow
 
 许可证 AGPL-3.0-only · Python 3.10+ · Windows 安装包 / 源码 / Docker 三种形态
 
+## 系列文档
+
+按使用顺序排列，全部在 [docs/](docs/) 下，桌面端文档中心离线可读：
+
+| 文档 | 说明 |
+| --- | --- |
+| [快速开始](docs/quickstart.md) | 选安装方式，10 分钟内第一次出声 |
+| [使用指南](docs/guide.md) | 三个控制台、音色档案、训练与续训、合成、设置、数据目录与备份 |
+| [TTS API 规范](docs/tts-api-spec.md) | 四套协议面、请求字段、流式格式、错误码、鉴权 |
+| [与 N.E.K.O 对接](docs/neko.md) | 在 N.E.K.O 里接入 ADR 的分步说明 |
+| [设备适配与最低要求](docs/device-requirements.md) | 支持的系统、显卡档位、最低 / 推荐配置 |
+| [故障排查](docs/troubleshooting.md) | 安装、引擎、显存、无声、训练中断、401 等 |
+
 ## 项目定位与关键能力
 
 ADR（Audio Disentangled Reconstruction）是运行在**你自己电脑上**的语音克隆 / TTS 工作台；推理、训练、声音档案与参考音频均在本地，不上传任何服务器。
@@ -52,11 +65,11 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 
 - 入口：各控制台右上角「文档」、索引页的「文档中心」卡片，或桌面启动器左栏「使用文档」
 - 离线可读：随安装包携带离线用户文档，中英双语，断网可读；联网时可「检查更新」与官方仓库逐篇比对
-- 中英双语：每篇都有独立英文原文，切换 English 不会回落中文
+- 中英双语：快速开始、使用指南、TTS API 规范、故障排查提供中英两版，切换 English 不会回落中文；
+  与 N.E.K.O 对接、设备适配与最低要求目前提供中文版
 - 模糊搜索：拼写近似、中文短句按字符覆盖率兜底；无结果时推荐排障与使用指南。范围只收录
   用户文档 / API 规范，内部计划、审计材料与过期说明不在白名单
-- 当前状态：旧版文档已于 2026-11-28 临时下架重写（白名单为空，文档中心显示空态），
-  重写完成后按 `docs_api.py` 的 `DOC_CATALOG` 白名单放回；届时的篇目以文档中心索引为准，本文件不再写死篇数
+- 篇目见上方[系列文档](#系列文档)，具体以文档中心索引为准
 
 文档 API 前缀为 `/api/adr/v1/docs`：`GET /` 索引、`GET /search?q=` 搜索、`GET /check` 比对
 官方仓库、`GET /{slug}?lang=zh|en&source=local|online` 读取单篇。
@@ -87,7 +100,7 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 3. 首次启动同意使用条款，完成首启向导；预热页设置本机账号密码并登录（不能沿用内置默认口令），
    等待下载底模压缩包、解压（约 4.35 GB）并加载引擎，随后进入启动器；预热完成后即可完全离线运行。
 
-批量部署可用静默安装：`ADR-Studio-1.3.1-beta.100-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
+批量部署可用静默安装：`ADR-Studio-1.3.1-beta.150-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
 ### 方式二：源码运行
 
@@ -126,7 +139,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   #
 curl http://127.0.0.1:9881/api/adr/v1/health
 ```
 
-两个镜像标签：`adr-server:1.3.1-beta.100-cpu` 与 `adr-server:1.3.1-beta.100-cuda`
+两个镜像标签：`adr-server:1.3.1-beta.150-cpu` 与 `adr-server:1.3.1-beta.150-cuda`
 （compose 已按标签引用，本地构建会就地覆盖同名镜像）。
 
 CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎会回退 CPU。详细说明见

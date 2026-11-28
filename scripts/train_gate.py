@@ -33,6 +33,9 @@ def main():
                     help="对当前已有权重各打一轮分后退出 (重打分/验证用, 不轮询)")
     ap.add_argument("--cpu", action="store_true",
                     help="打分引擎走 CPU (训练占 GPU 时避免争抢显存; 离线门禁慢点无妨)")
+    ap.add_argument("--since", type=float, default=0.0,
+                    help="只给 mtime ≥ 该时间戳的权重打分 (同一实验重跑时, 磁盘上"
+                         "仍有上一轮的 e1..eN, 不设下限会先给旧权重打分甚至误早停)")
     ap.add_argument("--texts", default=None,
                     help="自定义门禁句集文件 (每行一句) — 人设定制: 用目标场景的句子测, "
                          "如 MOSS 人设用系统播报腔句子; 基线与训练后自动同句集")
@@ -65,11 +68,23 @@ def main():
                             "kind": "zero_shot"}, ensure_ascii=False) + "\n")
 
     seen = set()
+    # 训练结束信号: console 在训练进程退出后写入 (output/train_gate_<exp>.done),
+    # 门禁扫完最后一轮权重再退出, 避免尾部 epoch 的分数丢失
+    done_file = curve_path.with_suffix(".done")
     while True:
         for w in sorted(weights_dir.glob(f"{args.exp}_e*.pth")):
-            if w.name in seen:
+            try:
+                st = w.stat()
+            except OSError:
+                continue  # 正被删除/替换, 下一轮再看
+            if args.since and st.st_mtime < args.since - 2:
+                continue  # 上一轮遗留权重; 同名新权重写盘后 mtime 会更新
+            # 去重键含 mtime+size: 同名文件被新一轮覆盖 (续训/重跑) 时能重新打分,
+            # 只按文件名去重会让曲线停在上一次的轮次上 (实测 8 轮后不再更新)
+            key = (w.name, st.st_mtime_ns, st.st_size)
+            if key in seen:
                 continue
-            seen.add(w.name)
+            seen.add(key)
             time.sleep(5)  # 等写盘完
             try:
                 mean, sims = score_probes(eng, args.ref, vits=str(w), sents=sents)
@@ -88,6 +103,9 @@ def main():
                 print(f"[gate] {w.name} 打分失败: {e}", flush=True)
         if args.once:
             print("[gate] --once 模式, 一轮打分完成, 退出", flush=True)
+            return
+        if done_file.exists():
+            print("[gate] 训练已结束, 已扫完全部权重, 门禁退出", flush=True)
             return
         time.sleep(args.poll)
 

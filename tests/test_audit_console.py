@@ -246,6 +246,17 @@ def test_resume_invalid_name(client, tmp_path, monkeypatch):
     assert r.status_code == 400 and "非法" in r.json()["detail"]
 
 
+# ─── 续训独立实验名: 不覆盖上一轮权重, 门禁曲线另起一份 ───
+
+def test_resume_derives_separate_exp(tmp_path, monkeypatch):
+    monkeypatch.setattr(console, "GSV_DIR", tmp_path / "gsv")
+    assert console._resume_exp_name("v") == ("v_r2", 2)
+    wd = tmp_path / "gsv" / "SoVITS_weights_v2"
+    wd.mkdir(parents=True)
+    (wd / "v_r2_e1.pth").write_bytes(b"x")
+    assert console._resume_exp_name("v") == ("v_r3", 3)
+
+
 # ─── #18: _probe_audio 异常归一为 ValueError → 上传 400 且删文件 ───
 
 def test_probe_timeout_becomes_value_error(tmp_path, monkeypatch):

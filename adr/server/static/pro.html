@@ -909,7 +909,9 @@ function updateTrain(d) {
   $("tProg").style.width = progPct + "%";
   const mins = d.elapsed_sec != null ? I.t("pro.mins_secs", { m: Math.floor(d.elapsed_sec / 60), s: Math.round(d.elapsed_sec % 60) }) : "";
   $("tMeta").textContent = d.exp
-    ? I.t("pro.t_meta", { exp: d.exp, recipe: d.recipe, epochs: d.epochs }) + (mins ? I.t("pro.t_elapsed", { t: mins }) : "") +
+    ? I.t("pro.t_meta", { exp: d.exp, recipe: d.recipe, epochs: d.epochs }) +
+      (d.resume_round > 1 ? I.t("pro.t_resume", { n: d.resume_round }) : "") +
+      (mins ? I.t("pro.t_elapsed", { t: mins }) : "") +
       (d.exit_code != null ? I.t("pro.t_exit", { code: d.exit_code }) : "")
     : I.t("pro.not_started");
   if (d.log_tail.length) {

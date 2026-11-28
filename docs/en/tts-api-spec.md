@@ -257,7 +257,7 @@ meta.json  {"prompt_text", "t2s_weights", "vits_weights",
 When a request carries `profile`: reference audio comes from `ref.wav`; `prompt_text`
 and fine-tuned weights (`t2s_weights` / `vits_weights`, may point at ADR artifacts) are
 filled in automatically — explicit request fields win over profile values. A missing
-profile returns `400 unknown profile`.
+profile returns `404` with `{"message": "profile not found: xxx", "code": "profile_not_found"}`.
 
 Create profiles by recording in the WebUI, or with
 `adr.models.voice_library.save_voice()`.
