@@ -966,7 +966,7 @@
           <!-- 2. 引擎与并发 -->
           <section class="st-page" data-page="engine">
             <div class="st-pane">
-              <div class="st-sec">引擎与并发<span class="st-sec-note">保存后下次启动引擎生效</span></div>
+              <div class="st-sec">引擎与并发<span class="st-sec-note">保存后点顶部「重启引擎」生效</span></div>
               <div class="st-row">
                 <span>并发强度<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">自动 = 按显卡与显存推荐；越高同时合成的请求越多，显存占用也越高。</small></span>
                 <span class="st-inline">
@@ -1176,7 +1176,7 @@
       </div>
 
       <div class="st-foot">
-        <span class="st-eff" id="st-eff">环境变量类改动下次启动引擎生效</span>
+        <span class="st-eff" id="st-eff">环境变量类改动需点顶部「重启引擎」生效</span>
         <button id="st-save">保存</button>
       </div>
     </div>
@@ -2302,7 +2302,7 @@ async function saveSettings() {
     $st("st-datadir").dataset.now = cfg.data_dir;
     showToast(moved
       ? "已保存。档案目录已变更: 旧目录档案不会自动迁移, 请手动复制 (维护区可打开目录)"
-      : "已保存, 下次启动引擎时生效", true);
+      : "已保存, 点顶部「重启引擎」后生效", true);
   } catch (e) { showToast("保存失败: " + e); }
   btn.classList.remove("busy");
 }
@@ -2405,7 +2405,7 @@ $st("st-env").addEventListener("click", async () => {
   }
 });
 $st("st-engine-restart").addEventListener("click", async () => {
-  if (!confirm("重启合成引擎？会卸载模型并重新加载（约 30–60 秒），期间合成请求会失败。\n训练、档案与设置不受影响。")) return;
+  if (!confirm("重启合成引擎？会重启后台服务并重新加载模型（约 30–60 秒），期间合成请求会失败。\n显存上限/推理设备/线程数等设置将在重启后生效。")) return;
   const a = $st("st-engine-restart");
   const inv = window.__TAURI__?.core.invoke;
   a.textContent = "重启中…";
@@ -2420,6 +2420,23 @@ $st("st-engine-restart").addEventListener("click", async () => {
     if (!base) {
       // 后端不可达: 走壳侧预热流程把引擎重新拉起来
       if (!inv) { showToast("引擎未运行, 请重新打开 ADR Studio"); return; }
+      await inv("retry_prewarm");
+      showToast("引擎已重启, 后台预热中", true);
+      return;
+    }
+    // 2026-11-28: 显存上限/推理设备/线程数/数据目录都是 sidecar 启动时注入的
+    // 环境变量, 进程内 /engine/restart 读不到新值 (改完点重启必复现同一报错)。
+    // 桌面端一律走壳侧完整重启 (杀 sidecar → 重新注入 env → 重新预热)。
+    // 训练进行中不动后端, 否则 taskkill 进程树会把训练一起杀掉。
+    let training = false;
+    try {
+      const t = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/train/status", {
+        headers: stApiKey ? { "X-API-Key": stApiKey } : {},
+      });
+      if (t.ok) training = (await t.json()).state === "running";
+    } catch (_) { /* 查不到就按空闲处理, 与旧行为一致 */ }
+    if (training) { showToast("训练进行中, 重启会中断训练, 请先停止训练"); return; }
+    if (inv) {
       await inv("retry_prewarm");
       showToast("引擎已重启, 后台预热中", true);
       return;
