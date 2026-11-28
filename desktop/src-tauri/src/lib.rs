@@ -126,6 +126,7 @@ pub fn run() {
             commands::check_models,
             commands::skip_prewarm,
             commands::retry_prewarm,
+            commands::restart_app,
             commands::back_to_launcher,
             windows::notify_payload,
             windows::notify_close,

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>ADR 通知</title>
 <script src="theme.js"></script>
+<script src="sfx.js"></script>
 <style>
   /* classic: 暗色 (与启动器同源变量值) */
   :root {
@@ -146,27 +147,20 @@
     else window.close();
   }
 
-  // 持续 2.6s 的警示音: 分级音色循环播放, 到时强制停止 (点击关闭也立即停)。
-  // 2026-11-28: 音量 0.5 → 1.0 — 用户反馈"提示声音不够大", 提示框在桌面顶端时
-  // 用户常在看别处, 太轻的提示音容易被完全忽略。
+  // 警示音: 分级音色循环 (错误=低沉下行、报警=高频急促四连、完成=上扬双音),
+  // 到时强制停止 (点击关闭也立即停)。2026-11-28: 改用 sfx.js 合成音,
+  // 音量取设置页「顶部通知音量」(adr_notify_vol, 默认 100%)。
   let ring = null;
   function stopRing() {
     if (!ring) return;
-    try { ring.pause(); } catch (_) {}
+    try { ring.stop(); } catch (_) {}
     ring = null;
   }
   function alertSound(level) {
     stopRing();
-    const name = level === "err" ? "err" : (level === "warn" ? "warn" : "notify");
-    try {
-      const a = new Audio("assets/sfx/" + name + ".wav");
-      a.volume = 1.0;
-      a.loop = true;
-      const p = a.play();
-      if (p && p.catch) p.catch(function () {});
-      ring = a;
-      setTimeout(stopRing, 2600);
-    } catch (_) {}
+    if (!window.ADR_SFX) return;
+    const name = level === "err" ? "err" : (level === "warn" ? "warn" : "ok");
+    ring = ADR_SFX.playAlert(name, { ms: 2600 });
   }
 
   function render(p) {

@@ -655,6 +655,11 @@
   .st-row > span:first-child { color: var(--strong); }
   .st-row input[type=checkbox], .st-row input[type=radio] {
     accent-color: var(--brand); width: 16px; height: 16px; cursor: pointer; margin: 0; }
+  /* 音量滑块: 界面音效 / 顶部通知各一条, 右侧实时百分比 */
+  .st-vol { display: flex; align-items: center; gap: 10px; flex: none; }
+  .st-vol input[type=range] { width: 150px; cursor: pointer; accent-color: var(--brand); }
+  .st-vol b { min-width: 40px; text-align: right; font-size: 12px; font-weight: 600;
+    color: var(--muted); font-variant-numeric: tabular-nums; }
   .st-input-row { display: block; }
   .st-input-row > span { display: block; margin-bottom: 6px; }
   #set input[type=text], #set input[type=number], #set input[type=password], #set select {
@@ -954,6 +959,15 @@
                 <span>界面音效<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">进入控制台、保存反馈与引擎就绪时播放轻提示音。</small></span>
                 <input type="checkbox" id="st-sound">
               </div>
+              <div class="st-row">
+                <span>界面音效音量<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">点击反馈、进入控制台、引擎就绪等提示音的音量。</small></span>
+                <span class="st-vol"><input type="range" id="st-sfx-vol" min="0" max="100" step="5" aria-label="界面音效音量"><b id="st-sfx-vol-v">60%</b></span>
+              </div>
+              <div class="st-row">
+                <span>顶部通知音量<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">桌面顶部「错误 / 报警 / 完成」横幅的提示音，与界面音效分开调节。</small></span>
+                <span class="st-vol"><input type="range" id="st-notify-vol" min="0" max="100" step="5" aria-label="顶部通知音量"><b id="st-notify-vol-v">100%</b></span>
+              </div>
+              <div class="st-hint">音效开关与两档音量即时生效（只存在本机，不需要点保存）。</div>
               <div class="st-hint">主题与语言只在这个设置页切换；已打开的控制台页面保存后刷新一次即可同步。</div>
 
               <button class="st-jump" id="st-open-synth" type="button">
@@ -2147,6 +2161,7 @@ async function openSettings(section) {
     $st("st-datadir").dataset.now = cfg.data_dir || "";
     $st("st-datadir-now").textContent = paths?.data_dir || "(默认位置)";
     $st("st-sound").checked = window.ADR_SFX ? ADR_SFX.enabled() : true;
+    syncSoundVolume();
     document.querySelector('input[name="st-hf"][value="' + (cfg.hf_mirror ? "mirror" : "off") + '"]').checked = true;
     $st("st-profile").value = cfg.default_profile || "";
     $st("st-dlrate").value = cfg.download_rate || "";
@@ -2333,6 +2348,32 @@ $st("st-sound").addEventListener("change", e => {
   ADR_SFX.set(e.target.checked);
   if (e.target.checked) ADR_SFX.play("ok");
 });
+// 两档音量: 拖动即时写入 (存 localStorage), 松手播一声试听。
+// 界面音效与顶部通知互不影响 — 通知可以单独调小, 不影响按钮反馈音。
+function syncSoundVolume() {
+  if (!window.ADR_SFX) return;
+  [["st-sfx-vol", "st-sfx-vol-v", "sfx"], ["st-notify-vol", "st-notify-vol-v", "notify"]]
+    .forEach(([id, out, kind]) => {
+      const input = $st(id), label = $st(out);
+      if (!input) return;
+      input.value = ADR_SFX.volume(kind);
+      label.textContent = input.value + "%";
+    });
+}
+[["st-sfx-vol", "st-sfx-vol-v", "sfx"], ["st-notify-vol", "st-notify-vol-v", "notify"]]
+  .forEach(([id, out, kind]) => {
+    const input = $st(id), label = $st(out);
+    if (!input) return;
+    input.addEventListener("input", () => {
+      label.textContent = input.value + "%";
+      if (window.ADR_SFX) ADR_SFX.setVolume(kind, Number(input.value));
+    });
+    input.addEventListener("change", () => {
+      if (!window.ADR_SFX) return;
+      if (kind === "notify") ADR_SFX.playAlert("warn", { ms: 1200 });
+      else ADR_SFX.play("ok");
+    });
+  });
 document.querySelectorAll(".st-nav a").forEach(a => {
   a.addEventListener("click", () => switchSetPage(a.dataset.page));
 });
@@ -2405,7 +2446,7 @@ $st("st-env").addEventListener("click", async () => {
   }
 });
 $st("st-engine-restart").addEventListener("click", async () => {
-  if (!confirm("重启合成引擎？会重启后台服务并重新加载模型（约 30–60 秒），期间合成请求会失败。\n显存上限/推理设备/线程数等设置将在重启后生效。")) return;
+  if (!confirm("重启合成引擎？会退出并重新启动整个应用，重新加载模型（约 30–60 秒），期间合成请求会失败。\n显存上限/推理设备/线程数等设置将在重启后生效。")) return;
   const a = $st("st-engine-restart");
   const inv = window.__TAURI__?.core.invoke;
   a.textContent = "重启中…";
@@ -2437,8 +2478,14 @@ $st("st-engine-restart").addEventListener("click", async () => {
     } catch (_) { /* 查不到就按空闲处理, 与旧行为一致 */ }
     if (training) { showToast("训练进行中, 重启会中断训练, 请先停止训练"); return; }
     if (inv) {
-      await inv("retry_prewarm");
-      showToast("引擎已重启, 后台预热中", true);
+      // 发布版: 整软件退出并重新拉起 (环境变量、页面资源全部重新加载)。
+      // 开发模式下后端返回 "dev" — 页面来自 vite dev server, 整机重启会脱离
+      // cli 管理导致页面加载失败, 此时退回只重启后台服务 (retry_prewarm)。
+      const mode = await inv("restart_app");
+      if (mode === "dev") {
+        await inv("retry_prewarm");
+        showToast("引擎已重启, 后台预热中", true);
+      }
       return;
     }
     const r = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/engine/restart", {
@@ -2683,10 +2730,13 @@ runUpdateCheck(false);
       ac = ac || new AC();
       if (ac.state === "suspended") ac.resume();
       const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      // 点击反馈音跟随「界面音效音量」滑块 (60% 时仍是原来的 0.04)
+      const peak = Math.min(0.07, 0.04 * (window.ADR_SFX ? ADR_SFX.volume("sfx") / 60 : 1));
+      if (peak <= 0) return;
       o.type = "sine";
       o.frequency.setValueAtTime(1250, t);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.04, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
       o.connect(g).connect(ac.destination);
       o.start(t);

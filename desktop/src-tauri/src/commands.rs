@@ -349,6 +349,25 @@ pub(crate) fn retry_prewarm(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 整软件重启 (发布版): 退出当前进程并重新拉起自身 — 环境变量、页面资源
+/// 全部重新加载, 比"只重启后台服务"更彻底, 也省掉两套重启路径的差异。
+///
+/// 开发模式返回 "dev" 而不是重启: `npm run dev` 的页面来自 vite dev server,
+/// 重启后的新进程会脱离 tauri-cli 管理, vite 随之退出, 页面加载失败。前端
+/// 收到 "dev" 后退回 retry_prewarm (只重启 sidecar), 保证开发实例可用。
+#[tauri::command]
+pub(crate) fn restart_app(app: AppHandle) -> Result<String, String> {
+    if cfg!(debug_assertions) {
+        return Ok("dev".into());
+    }
+    // 先杀掉 sidecar: 新进程会自己拉起, 残留旧进程会抢同一端口。
+    {
+        let state: State<ServerState> = app.state();
+        kill_current(&state);
+    }
+    app.restart(); // 拉起新进程后 exit, 不返回
+}
+
 /// loading 页「返回启动器」按钮: 导航回 launcher (批次28 复审 P1,
 /// 逻辑对齐托盘 home 菜单项)。未注册时 invoke 会 rejected, 前端需自行 catch 兜底。
 ///
