@@ -149,6 +149,10 @@ const I18N_DICT = {
     "Saved. The new defaults apply the next time you open a console page."
   ],
   "settings.reset_ok": ["已恢复默认设置。", "Defaults restored."],
+  "settings.need_password": [
+    "关闭「导出密码保护」需要本机账号密码：",
+    "Enter your local account password to turn off export protection:"
+  ],
 
   "settings.err_401": [
     "需要 API Key，请在启动器中重新进入。",

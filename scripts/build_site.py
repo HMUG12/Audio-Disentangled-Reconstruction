@@ -93,7 +93,7 @@ DOCS: tuple[Doc, ...] = (
         "安装验收", "Install & Acceptance",
         "Windows 安装包验收清单",
         "Windows installer acceptance checklist",
-        "docs/architecture/windows-install-acceptance.md",
+        "open/architecture/windows-install-acceptance.md",
     ),
     Doc(
         "update", "指南", "Guides",
@@ -121,7 +121,7 @@ DOCS: tuple[Doc, ...] = (
         "1.2.0 发布说明", "Release Notes 1.2.0",
         "上一版变更与已知问题",
         "Previous release changes and known issues",
-        "docs/release-notes-v1.2.0.md",
+        "over/release-notes-v1.2.0.md",
     ),
 )
 

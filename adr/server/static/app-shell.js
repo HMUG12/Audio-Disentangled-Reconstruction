@@ -907,7 +907,7 @@
     if (!src) return;
     try {
       var a = sfxPool[name] || (sfxPool[name] = new Audio(src));
-      a.volume = 0.35;
+      a.volume = 0.6;
       a.currentTime = 0;
       var p = a.play();
       if (p && p.catch) p.catch(function () {});

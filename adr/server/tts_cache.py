@@ -41,7 +41,7 @@ from adr.core import settings
 # 缓存格式版本 (批次69): 音频编码参数 (pack_audio 码率/重采样) 或 _KEY_FIELDS
 # 集合变化时递增 — make_key 参与哈希, 且磁盘文件名带 v<版本>- 前缀,
 # 启动扫描丢弃旧版本条目, 避免升级后仍命中旧格式音频。
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 _PREFIX = f"v{CACHE_VERSION}-"
 
 # 参与 key 的请求字段 (批次88: seed 入 key, 见模块 docstring)
@@ -102,6 +102,9 @@ def make_key(req: dict) -> str:
     # 批次99 (P3-01): 权重内容指纹入 key — 换权后不再命中旧结果
     payload["_weights_stamp"] = [_file_stamp(req.get("t2s_weights")),
                                  _file_stamp(req.get("vits_weights"))]
+    # 批次100 (P3-02): 参考音频内容指纹入 key — 同一路径换了录音 (重录/覆盖上传)
+    # 不能命中旧音频; 参考音频直接决定音色, 只拿路径做 key 会串音色。
+    payload["_ref_stamp"] = _file_stamp(req.get("ref_audio_path"))
     blob = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 

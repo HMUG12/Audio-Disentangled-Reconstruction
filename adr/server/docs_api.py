@@ -49,35 +49,13 @@ class DocEntry:
 # slug -> 条目。只列用户可读、且与《使用指南》口径一致的文档;
 # m*/audit/implementation-plan/旧发布说明等内部材料不在白名单。
 # 约束: 每篇必须同时有 zh / en 两个文件, 否则文档中心的中英切换会静默回落。
-DOC_CATALOG: dict[str, DocEntry] = {
-    "quickstart": DocEntry(
-        title={"zh": "快速上手", "en": "Quick start"},
-        group={"zh": "入门", "en": "Getting started"},
-        desc={"zh": "安装、启动与第一次语音合成", "en": "Install, launch and synthesize your first clip"},
-        paths={"zh": "README.md", "en": "docs/en/quickstart.md"},
-    ),
-    "guide": DocEntry(
-        title={"zh": "使用指南", "en": "User guide"},
-        group={"zh": "入门", "en": "Getting started"},
-        desc={"zh": "控制台逐屏说明、合成与训练流程、导出与调用", "en": "Screen-by-screen tour, synthesis and training flows"},
-        paths={"zh": "docs/guide.md", "en": "docs/en/guide.md"},
-    ),
-    "troubleshooting": DocEntry(
-        title={"zh": "故障排查", "en": "Troubleshooting"},
-        group={"zh": "指南", "en": "Guides"},
-        desc={"zh": "启动失败、显存不足、合成异常、训练中断的排查路径", "en": "Startup, VRAM, synthesis and training failure playbooks"},
-        paths={"zh": "docs/troubleshooting.md", "en": "docs/en/troubleshooting.md"},
-    ),
-    "api": DocEntry(
-        title={"zh": "TTS API 规范", "en": "TTS API reference"},
-        group={"zh": "开发", "en": "Developers"},
-        desc={"zh": "HTTP / WebSocket 接口与参数", "en": "HTTP and WebSocket endpoints and parameters"},
-        paths={"zh": "docs/tts-api-spec.md", "en": "docs/en/tts-api-spec.md"},
-    ),
-}
+#
+# 2026-11-28 临时下架: 用户判定上一版 4 篇内容不合格, 将自行重写后放回。
+# 在重写完成前白名单保持为空 — 目录页显示空态, 不展示旧内容。
+DOC_CATALOG: dict[str, DocEntry] = {}
 
-# 搜索无结果时前端推荐的兜底篇目 (问题处理 + 使用指南)
-SUGGEST_SLUGS = ("troubleshooting", "guide")
+# 搜索无结果时前端推荐的兜底篇目 (为空表示暂无推荐)
+SUGGEST_SLUGS: tuple[str, ...] = ()
 
 router = APIRouter(prefix="/api/adr/v1/docs", tags=["adr-docs"])
 

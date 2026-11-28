@@ -30,13 +30,23 @@ use crate::system::{
 };
 #[cfg(windows)]
 use crate::system::{CREATE_NO_WINDOW, RUN_KEY, RUN_VALUE};
-use crate::windows::{app_page, navigate, shell_origin_param};
+use crate::windows::{app_page, navigate, shell_origin_param, update_status};
 
 /// 防重入互斥: UIA 单击也可能双投递 (相隔数秒的两个独立事件, JS 层 launching
 /// 挡不住)。两次并发 launch_blocking 会双 spawn 引擎: kill_current 的
 /// swap→store 窗口让第二个 kill_current 静默通过, 双 spawn 抢探活, 输家流程
 /// 被别人引擎的 200 响应误判成功。Rust 侧 CAS 对一切事件来源免疫。
 static LAUNCH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+/// 复位 `LAUNCH_IN_PROGRESS` 的 RAII 守卫: 落盘即释放。
+/// 旧实现只在函数末尾手动 store(false), `spawn_blocking().await.map_err(..)?`
+/// 提前返回时会被跳过 — 启动线程 panic 后所有控制台入口永久报"进行中"。
+struct LaunchGuard;
+impl Drop for LaunchGuard {
+    fn drop(&mut self) {
+        LAUNCH_IN_PROGRESS.store(false, Ordering::Release);
+    }
+}
 
 /// 启动指定控制台 (阻塞到探活通过并完成导航, 前端转 loading 态)。
 /// expose = 调用模式: 服务监听 0.0.0.0 供局域网调用 (默认仅 127.0.0.1)。
@@ -69,18 +79,42 @@ pub(crate) async fn launch_console(
         .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
         .is_err()
     {
-        return Err("已有控制台启动流程进行中".into());
+        // 已有启动流程在跑 (用户从加载页返回后又点了一次): 弹"进行中"错误会让
+        // 人以为坏了, 且不知道要等多久。统一送回加载页 — 首个流程探活成功后
+        // 会导航进控制台, 两边的目标一致。
+        let window = app.get_webview_window("main");
+        navigate(&window, &app_page(&window, "loading.html"));
+        update_status(&window, "引擎正在启动, 请稍候…");
+        return Ok("starting".into());
     }
+    // 防重入窗口只需覆盖启动过程本身 (双投递的第二发落在 600ms + 探活窗口内)。
+    // 守卫在函数退出 (含 `?` 提前返回 / panic 展开) 时自动复位。
+    let _guard = LaunchGuard;
     // 探活最长 180s, 放到阻塞线程池, 避免卡住 async runtime
     let result = tauri::async_runtime::spawn_blocking(move || {
         launch_blocking(app, mode, expose.unwrap_or(false), tab)
     })
     .await
     .map_err(|e| format!("内部任务失败: {e}"))?;
-    // 完成即复位: 成功后壳已导航离开, 失败时前端要能重试。防重入窗口只需
-    // 覆盖启动过程本身 (双投递的第二发落在 600ms + wait_healthy 窗口内)。
-    LAUNCH_IN_PROGRESS.store(false, Ordering::Release);
     result
+}
+
+/// 控制台热通道健康探测: 最多 3 次 (1.2s 超时 + 0.5s 间隔, 约 5s 上限)。
+///
+/// 旧实现只探一次 2s: Python 服务在长任务 (模型预热/合成/训练收尾) 里短暂
+/// 饥饿一次就判死, 于是走 `launch_blocking` — 杀掉**仍在工作**的引擎再重启,
+/// 界面停在加载页数十秒甚至几分钟, 表现为"进控制台动不动卡死"。
+/// 多次重试把偶发抖动与真正挂死区分开。
+fn probe_console_health(base: &str) -> Option<(bool, bool)> {
+    for i in 0..3 {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if let Some(state) = crate::lifecycle::engine_ready_state(base) {
+            return Some(state);
+        }
+    }
+    None
 }
 
 /// 进入控制台: pro/easy/call 优先走热通道 (服务常驻且 expose 一致 → 直接导航,
@@ -111,29 +145,54 @@ pub(crate) async fn enter_console(
         return Err("引擎正在预热，请等待完成后进入控制台".into());
     }
     let state: State<ServerState> = app.state();
+    let pid = state.pid.load(Ordering::Relaxed);
     let base = state.base_url.lock().unwrap().clone();
     if let Some(base) = base {
-        // 热通道前提: 服务进程还活着且监听模式与请求一致
-        let alive = ureq::get(&format!("{base}/api/adr/v1/health"))
-            .timeout(Duration::from_secs(2))
-            .call()
-            .map(|r| r.status() == 200)
-            .unwrap_or(false);
-        if alive && state.expose.load(Ordering::Relaxed) == expose {
-            let sop = shell_origin_param(&app.get_webview_window("main"));
-            let tab_q = match (&mode[..], tab.as_deref()) {
-                ("pro", Some(t)) => format!("&tab={t}"),
-                _ => String::new(),
-            };
-            let target = match mode.as_str() {
-                "pro" => format!("{base}/pro?desktop=1{sop}{tab_q}"),
-                "easy" => format!("{base}/easy?desktop=1{sop}"),
-                _ => format!("{base}/call?desktop=1{sop}"),
-            };
-            let window = app.get_webview_window("main");
-            // 批次66: 导航带 api_key (返回值/托盘提示仍用不含 key 的 target)
-            navigate(&window, &format!("{target}{}", console_key_query()));
-            return Ok(target);
+        // 热通道前提: 守护进程登记的 pid 仍存活 + 监听模式与请求一致。
+        // pid==0 表示 supervise 已判定退出: 控制台页由服务自身提供, 探活没有
+        // 意义, 直接冷启动 (而不是先卡 5s 再失败)。
+        let expose_same = state.expose.load(Ordering::Relaxed) == expose;
+        if pid != 0 && expose_same {
+            // 探测放阻塞线程池, 不在 async runtime 上同步阻塞
+            let b = base.clone();
+            let probe = tauri::async_runtime::spawn_blocking(move || probe_console_health(&b))
+                .await
+                .unwrap_or(None);
+            if let Some((engine_ready, _)) = probe {
+                let sop = shell_origin_param(&app.get_webview_window("main"));
+                let tab_q = match (&mode[..], tab.as_deref()) {
+                    ("pro", Some(t)) => format!("&tab={t}"),
+                    _ => String::new(),
+                };
+                let target = match mode.as_str() {
+                    "pro" => format!("{base}/pro?desktop=1{sop}{tab_q}"),
+                    "easy" => format!("{base}/easy?desktop=1{sop}"),
+                    _ => format!("{base}/call?desktop=1{sop}"),
+                };
+                // 批次66: 导航带 api_key (返回值/托盘提示仍用不含 key 的 target)
+                let nav_url = format!("{target}{}", console_key_query());
+                // 2026-11-28: 只要引擎尚未就绪就不能直接导航 — 服务启动到
+                // 预热线程把阶段置为 loading 之间有短暂空窗 (engine_loading
+                // 仍为 false), 直接进控制台就是"引擎未加载"。failed 阶段也走
+                // 同一入口: 轮询立即看到 failed → 退回预热页并弹报警横幅。
+                if !engine_ready {
+                    crate::lifecycle::navigate_when_engine_ready(
+                        app.clone(), base.clone(), nav_url);
+                    return Ok(target);
+                }
+                let window = app.get_webview_window("main");
+                navigate(&window, &nav_url);
+                return Ok(target);
+            }
+            proc_log(
+                "console",
+                &format!("{base} 连续 3 次 /health 无响应 (pid={pid}), 判定不可用 → 冷启动"),
+            );
+        } else {
+            proc_log(
+                "console",
+                &format!("热通道跳过 (pid={pid}, expose 一致={expose_same}) → 冷启动"),
+            );
         }
     }
     launch_console(app, mode, Some(expose), tab).await
@@ -158,13 +217,46 @@ pub(crate) fn on_launcher_ready(app: AppHandle) {
 
 /// 引擎当前状态 (launcher 顶栏显示): 未启动 / 加载中 / 已预热。
 /// 批次37: 按 Phase 状态机映射, 输出形状不变 (前端零改动)。
+///
+/// 2026-11-28: 仅看壳状态机不够 — 训练会重置 Python 侧引擎 (`engine_reset`),
+/// 但壳仍停在 Ready, 界面报"正常"而引擎实际未加载。这里在 Ready 时补一次
+/// `/health` 探测: 服务不可达 → stopped; 可达但 engine_ready=false → loading。
 #[tauri::command]
-pub(crate) fn engine_status(app: AppHandle) -> serde_json::Value {
-    let state: State<ServerState> = app.state();
-    let phase = match state.phase() {
-        Phase::Stopped => "stopped",
-        Phase::Starting | Phase::Prewarming => "loading",
-        Phase::Ready => "ready",
+pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
+    let (phase, base) = {
+        let state: State<ServerState> = app.state();
+        let phase = match state.phase() {
+            Phase::Stopped => "stopped",
+            Phase::Starting | Phase::Prewarming => "loading",
+            Phase::Ready => "ready",
+        };
+        let base = state.base_url.lock().unwrap().clone();
+        (phase, base)
+    };
+    if phase != "ready" {
+        return serde_json::json!({ "phase": phase });
+    }
+    let Some(base) = base else {
+        return serde_json::json!({ "phase": "stopped" });
+    };
+    let url = format!("{}/api/adr/v1/health", base.trim_end_matches('/'));
+    let probe: Option<bool> = tauri::async_runtime::spawn_blocking(move || {
+        let resp = ureq::get(&url).timeout(Duration::from_millis(1500)).call().ok()?;
+        let body = resp.into_string().unwrap_or_default();
+        // 老版本 /health 没有 engine_ready 字段 → 视为就绪 (保持原行为)
+        Some(
+            serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("engine_ready").and_then(|x| x.as_bool()))
+                .unwrap_or(true),
+        )
+    })
+    .await
+    .unwrap_or(None);
+    let phase = match probe {
+        Some(true) => "ready",
+        Some(false) => "loading", // 服务在, 引擎被重置/预热中
+        None => "stopped",        // 服务不可达: 比"正常"更接近事实
     };
     serde_json::json!({ "phase": phase })
 }
@@ -237,34 +329,37 @@ pub(crate) fn skip_prewarm(app: AppHandle) {
 
 /// 预热页「重试」: 杀现服务重新走完整预热流程。
 #[tauri::command]
-pub(crate) async fn retry_prewarm(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub(crate) fn retry_prewarm(app: AppHandle) -> Result<(), String> {
+    // 重入保护: 预热流程可能持续数分钟, 连点两次会并发起两个 sidecar
+    // 抢同一端口 (端口冲突的典型来源之一)。
+    if PREWARM_ACTIVE.swap(true, Ordering::Relaxed) {
+        return Err("引擎正在预热，请等待完成".into());
+    }
+    // 立即返回: 预热可能持续数分钟, 命令一直 await 会让调用方长时间"转圈"、
+    // 拿不到即时反馈。流程在后台线程跑, 进度由 prewarm 页轮询显示。
+    // PREWARM_ACTIVE 已置位, 流程结束 (含 panic) 由 PrewarmFlag 复位。
+    std::thread::spawn(move || {
         let state: State<ServerState> = app.state();
         kill_current(&state); // 置 Stopped (批次37 状态机), 预热流程内再转 Starting
         let window = app.get_webview_window("main");
         navigate(&window, &app_page(&window, "prewarm.html"));
         std::thread::sleep(Duration::from_millis(600));
         prewarm_flow(app);
-    })
-    .await
-    .map_err(|e| format!("内部任务失败: {e}"))
+    });
+    Ok(())
 }
 
-/// loading 页「返回启动器」按钮: 停服务 + 导航回 launcher (批次28 复审 P1,
+/// loading 页「返回启动器」按钮: 导航回 launcher (批次28 复审 P1,
 /// 逻辑对齐托盘 home 菜单项)。未注册时 invoke 会 rejected, 前端需自行 catch 兜底。
+///
+/// 2026-11-28: 不再杀服务 — 训练/引擎重载期间点「返回启动器」会把 python
+/// 一起杀掉 (表现: 后端直接崩坏、训练中断、通知无反应)。服务本就常驻预热,
+/// 回启动器只换页面, 引擎继续在后台加载完成。
 #[tauri::command]
 pub(crate) fn back_to_launcher(app: AppHandle) -> Result<(), String> {
     // P0 门禁: 首启 / 登录 / 预热未完成时不允许回启动器 (避免跳过引导与半成品导航)
     if !terms_agreed_flag() || !setup_done_flag() || !account::logged_in() {
         return Err("首次配置尚未完成，请先完成引导".into());
-    }
-    if PREWARM_ACTIVE.load(Ordering::Relaxed) {
-        return Err("引擎正在预热，请等待完成".into());
-    }
-    let state: State<ServerState> = app.state();
-    kill_current(&state);
-    if let Some(t) = app.tray_by_id("adr-tray") {
-        let _ = t.set_tooltip(Some("ADR Studio — 引擎已停止"));
     }
     let window = app.get_webview_window("main");
     navigate(&window, &app_page(&window, "launcher.html"));
@@ -584,8 +679,24 @@ fn portable_runtime() -> Option<PathBuf> {
 /// 解析顺序与 `sidecar::resolve_runtime` / `adr/server/audio_codec.py` 保持一致:
 /// 便携运行时优先, 开发态 (有仓库根) 才回退 `ADR_DESKTOP_PYTHON` / `.venv` /
 /// PATH 里的系统 Python 与 ffmpeg — 避免开发环境实际可用却误报为 X。
+///
+/// 环境自检 (同步做 PATH 扫描 + 可能拉起 nvidia-smi, 耗时可达数秒)。
+/// 2026-11-28: 改 async + 阻塞线程池 — 命令行同步版会占住 UI 线程,
+/// 点「环境自检」时整窗短暂无响应。
 #[tauri::command]
-pub(crate) fn env_check() -> serde_json::Value {
+pub(crate) async fn env_check() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(env_check_blocking)
+        .await
+        .unwrap_or_else(|e| {
+            serde_json::json!({
+                "checks": [{"id": "internal", "name": "自检", "ok": false,
+                            "detail": format!("自检任务失败: {e}"), "required": true}],
+                "ready": false,
+            })
+        })
+}
+
+fn env_check_blocking() -> serde_json::Value {
     let repo = find_repo_root();
     let rt = portable_runtime();
 
@@ -668,10 +779,17 @@ pub(crate) fn env_check() -> serde_json::Value {
 /// P0: 恢复初始状态 — 清空设置与引导标记, 保留模型 / 声音档案 / 训练产物 / 日志。
 #[tauri::command]
 pub(crate) fn factory_reset(app: AppHandle) -> Result<(), String> {
-    let state: State<ServerState> = app.state();
-    kill_current(&state);
-    *state.base_url.lock().unwrap() = None;
-    state.set_phase(Phase::Stopped);
+    {
+        let state: State<ServerState> = app.state();
+        *state.base_url.lock().unwrap() = None;
+        state.set_phase(Phase::Stopped);
+    }
+    // 杀进程放后台 (taskkill 可能卡在驱动层), 先让 UI 状态即时归零
+    let h = app.clone();
+    std::thread::spawn(move || {
+        let state: State<ServerState> = h.state();
+        kill_current(&state);
+    });
 
     // 首启标记 + 设置文件; 条款标记与本地账号保留 (避免重复同意/丢失账号)
     if let Some(p) = setup_flag_path() {

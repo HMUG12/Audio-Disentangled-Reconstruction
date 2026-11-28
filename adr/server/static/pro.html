@@ -482,6 +482,9 @@
     <div class="prog" style="margin-top:14px; display:none" id="mProgBox">
       <i id="mProg"></i>
     </div>
+    <div class="row" style="margin-top:8px; display:none" id="mDlRow">
+      <button class="btn" id="mDlCancel" data-i18n="pro.dl_cancel">取消下载</button>
+    </div>
     <div class="hint" id="mStat" style="margin-top:10px"></div>
   </div>
 </section>
@@ -715,7 +718,7 @@ function drawSpark() {
   ctx.fillText(I.t("pro.spark_peak", { v: maxT.toFixed(1) }), pad, 14);
 }
 
-const TRAIN_STATE_TXT = () => ({ idle: I.t("pro.st_idle"), starting: I.t("pro.st_starting"), queued: I.t("pro.st_queued"), running: I.t("pro.st_running"), done: I.t("pro.st_done"), failed: I.t("pro.st_failed"), stopped: I.t("pro.st_stopped") });
+const TRAIN_STATE_TXT = () => ({ idle: I.t("pro.st_idle"), starting: I.t("pro.st_starting"), queued: I.t("pro.st_queued"), running: I.t("pro.st_running"), done: I.t("pro.st_done"), failed: I.t("pro.st_failed"), rejected: I.t("pro.st_rejected"), stopped: I.t("pro.st_stopped") });
 
 async function loadStats() {
   try {
@@ -745,6 +748,7 @@ async function loadStats() {
       ready: I.t("pro.stage_ready"),
       queued: I.t("pro.stage_queued"),
       importing: I.t("pro.stage_importing"),
+      downloading: I.t("pro.stage_downloading"),
       loading: I.t("pro.stage_loading"),
       kernel: I.t("pro.stage_kernel"),
       failed: I.t("pro.stage_failed"),
@@ -756,7 +760,11 @@ async function loadStats() {
         ? (q > 0 ? I.t("pro.eng_synth_queue", { q }) : I.t("pro.eng_synth"))
         : q > 0 ? I.t("pro.eng_queue", { q }) : I.t("pro.eng_fast"); }
     else if (stage === "failed") { eng.textContent = STAGE_TXT().failed; eng.className = "v err"; }
-    else if (STAGE_TXT()[stage]) { eng.textContent = STAGE_TXT()[stage]; eng.className = "v acc"; }
+    else if (STAGE_TXT()[stage]) {
+      eng.textContent = STAGE_TXT()[stage]; eng.className = "v acc";
+      // 下载阶段的实时进度文案 (文件名/百分比) 放副标题, 否则用户只看到"未加载"
+      if (d.engine_stage_text) $("cEngSub").textContent = d.engine_stage_text;
+    }
     else { eng.textContent = I.t("pro.eng_not_loaded"); eng.className = "v"; }
     $("cProf").textContent = I.t("pro.profiles_n", { n: d.profiles });
     $("cModel").innerHTML = `${d.models.cached} <small>/ ${d.models.total}</small>`;
@@ -892,7 +900,7 @@ function updateTrain(d) {
   $("tStop").disabled = !running;
   const st = $("tState");
   st.textContent = (TRAIN_STATE_TXT()[d.state] || d.state) + (d.early_stop ? " · " + I.t("pro.early_stop") : "");
-  st.className = "v " + (running ? "acc" : d.state === "failed" ? "err" : d.state === "done" ? "ok" : "");
+  st.className = "v " + (running ? "acc" : d.state === "rejected" ? "warn" : d.state === "failed" ? "err" : d.state === "done" ? "ok" : "");
   st.style.fontSize = "16px";
   $("tBest").textContent = d.best_sim != null ? d.best_sim.toFixed(3) : "—";
   $("tBase").textContent = d.zero_shot != null ? d.zero_shot.toFixed(3) : "—";
@@ -1294,23 +1302,36 @@ async function downloadModel(name) {
     if (d.state === "already") { toast(I.t("pro.toast_already_cached")); return; }
     toast(I.t("pro.toast_dl_start", { name }));
     $("mProgBox").style.display = "block";
+    $("mDlRow").style.display = "flex";
     pollDl();
   } catch (e) { toast(e.message, true); }
 }
+async function cancelDownload() {
+  clearTimeout(dlTimer);
+  try {
+    const d = await jfetch("/api/adr/v1/models/download/cancel", { method: "POST" });
+    if (d.state === "cancelled") toast(I.t("pro.dl_cancelled"));
+  } catch (e) { toast(e.message, true); }
+  pollDl();
+}
+$("mDlCancel").onclick = cancelDownload;
 let dlTimer = null;
 function pollDl() {
   clearTimeout(dlTimer);
   jfetch("/api/adr/v1/models/download/status").then(d => {
     if (d.state === "downloading") {
       $("mProgBox").style.display = "block";
+      $("mDlRow").style.display = "flex";
       $("mProg").style.width = (d.percent ?? 0) + "%";
       $("mStat").textContent = I.t("pro.dl_progress", { name: d.name, pct: d.percent ?? "?", sec: Math.round((d.elapsed_sec || 0)) });
       renderModels(d.name, d.percent);
       dlTimer = setTimeout(pollDl, 1500);
     } else {
       $("mProgBox").style.display = "none";
+      $("mDlRow").style.display = "none";
       if (d.state === "done") { $("mStat").textContent = I.t("pro.dl_done", { name: d.name }); loadModels(); }
       else if (d.state === "failed") { $("mStat").textContent = I.t("pro.dl_failed", { name: d.name, code: d.exit_code }); }
+      else if (d.state === "cancelled") { $("mStat").textContent = I.t("pro.dl_cancelled"); }
       else $("mStat").textContent = "";
     }
   }).catch(() => { dlTimer = setTimeout(pollDl, 4000); });

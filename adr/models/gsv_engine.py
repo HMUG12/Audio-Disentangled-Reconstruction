@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import io
 import logging
+import math
 import os
 import pickle
 import re
@@ -884,6 +885,7 @@ class GSVEngine:
         if self._tts is None and not self._stalled:
             self._degraded_since = None
             return False
+        global _STAGE, _STAGE_ERROR
         if not self._lock.acquire(timeout=wait_sec):
             log_event("engine_reset_timeout", reason=reason, wait_s=wait_sec)
             raise EngineStalledError(
@@ -893,6 +895,11 @@ class GSVEngine:
             self._loaded = {"t2s": None, "vits": None}
             self._stalled = False
             self._degraded_since = None
+            # 2026-11-28: 重置后必须清掉上一轮预热留下的 stage —
+            # 否则 /health 会一直报 engine_stage="ready" 而 engine_ready=false,
+            # 启动器/控制台据此显示"状态正常", 实际引擎已卸载 (训练后必现)。
+            _STAGE = ""
+            _STAGE_ERROR = ""
             try:
                 import torch
                 if torch.cuda.is_available():
@@ -1374,6 +1381,7 @@ class GSVEngine:
         worker.start()
         done_seen = False
         idle_stalled = False
+        out_gain = None   # 输出响度增益 (首块估算后固定)
         try:
             while True:
                 try:
@@ -1391,7 +1399,12 @@ class GSVEngine:
                     break
                 if isinstance(item[0], str) and item[0] == "__error__":
                     raise item[1]
-                yield item[0], item[1]
+                chunk, sr = item
+                # 2026-11-28: 输出响度 — 按首块估算统一增益 (只提升不衰减),
+                # 流式逐块同增益, 避免逐块变化带来"抽气"感。
+                if out_gain is None:
+                    out_gain = _loudness_gain(chunk)
+                yield _apply_gain(chunk, out_gain), sr
         finally:
             # 批次82 (#1): 清理带 deadline。旧实现 q.get() 无超时 + join(30)
             # 超时后直接返回: worker 若卡在上游 run() 里就永久持锁, 而且调用
@@ -1577,7 +1590,59 @@ class GSVEngine:
         # 官方返回 int16 量程 (rms ~1600), 归一化到 [-1,1]
         if np.abs(audio).max() > 1.5:
             audio = audio / 32768.0
+        # 2026-11-28: 输出响度 — 完整音频一次估算增益, 只提升不衰减
+        audio = _apply_gain(audio, _loudness_gain(audio))
         return audio, int(sr)
+
+
+# ---------------------------------------------------------------------------
+# 输出响度 (2026-11-28): 合成结果偏小时按目标 RMS 提升音量。
+# - 只增益不衰减 (保留原始动态), 上限 4x, 峰值软限幅 0.98 防爆音
+# - 流式用首块估算统一增益, 避免逐块变化造成"抽气"感
+# - 记录原始 dBFS / 增益, 供 /system/stats 透传给启动器做"声音偏小"提示
+# ---------------------------------------------------------------------------
+_SYNTH_TARGET_RMS = 0.10      # ≈ -20 dBFS
+_SYNTH_MAX_GAIN = 4.0
+_SYNTH_LOW_DBFS = -28.0       # 低于此值视为"声音偏小"
+_LAST_SYNTH_DBFS = 0.0
+_LAST_SYNTH_GAIN = 1.0
+
+
+def _loudness_gain(audio) -> float:
+    """按目标 RMS 计算增益 (>=1.0, <=4.0), 并记录最近一次的原始响度。"""
+    global _LAST_SYNTH_DBFS, _LAST_SYNTH_GAIN
+    try:
+        import numpy as np
+
+        a = np.asarray(audio, dtype=np.float32)
+        rms = float(np.sqrt(np.mean(a ** 2))) if a.size else 0.0
+        _LAST_SYNTH_DBFS = 20 * math.log10(max(rms, 1e-8))
+        if rms <= 1e-6:
+            _LAST_SYNTH_GAIN = 1.0
+            return 1.0
+        g = min(max(_SYNTH_TARGET_RMS / rms, 1.0), _SYNTH_MAX_GAIN)
+        _LAST_SYNTH_GAIN = g
+        return g
+    except Exception:  # noqa: BLE001 - 响度处理失败不影响出音
+        return 1.0
+
+
+def _apply_gain(audio, gain: float):
+    """应用增益 + 峰值限幅 (gain<=1 原样返回, 不额外拷贝)。"""
+    if gain <= 1.0001:
+        return audio
+    import numpy as np
+
+    return np.clip(np.asarray(audio, dtype=np.float32) * float(gain), -0.98, 0.98)
+
+
+def synth_level_state() -> dict:
+    """最近一次合成的原始响度/增益 (只读, 不触发加载)。"""
+    return {
+        "dbfs": round(_LAST_SYNTH_DBFS, 1),
+        "gain": round(_LAST_SYNTH_GAIN, 2),
+        "low": bool(_LAST_SYNTH_DBFS < _SYNTH_LOW_DBFS and _LAST_SYNTH_GAIN >= 2.0),
+    }
 
 
 _ENGINE: Optional[GSVEngine] = None
@@ -1795,6 +1860,8 @@ def stage_text() -> str:
         return f"正在下载 {st.get('file', '')} {mb:.1f} MB"
     if b == "extracting":
         return f"正在解压 {st.get('file', '')}…"
+    if b == "verifying":
+        return f"正在校验 {st.get('file', '')}…"
     return "正在下载预训练模型…"
 
 
@@ -1878,6 +1945,19 @@ def prewarm(default_profile: str | None = None) -> None:
         if gsv_bootstrap.pending():
             _STAGE = "downloading"  # 进度经 stage_text() → stats → 壳透传
             gsv_bootstrap.ensure()
+        # 批次127: ASR 模型 (whisper medium / Fun-ASR-Nano / fsmn-vad) 首启下齐
+        # 并做 sha256 校验 — 不在训练时才联网, 避免代理/网络抖动让训练在 2/7 失败。
+        # 失败只记日志: TTS 不依赖它们, 训练时仍会走一次现场下载。
+        if gsv_bootstrap.asr_needs_work():
+            _STAGE = "downloading"
+            log.info("[prewarm] ASR 模型缺失或指纹过期, 开始下载/校验…")
+            try:
+                failed_models = gsv_bootstrap.ensure_asr_models()
+                if failed_models:
+                    log.warning("[prewarm] ASR 模型未就绪 (训练时将重试): %s",
+                                ", ".join(failed_models))
+            except Exception as e:  # noqa: BLE001 - 预取异常不阻断 TTS
+                log.warning("[prewarm] ASR 模型预取异常: %s", e)
         _STAGE = "loading"    # 权重加载进显存
         eng = get_gsv_engine()
         weights = {k: v for k, v in kw.items() if v}
@@ -1891,7 +1971,10 @@ def prewarm(default_profile: str | None = None) -> None:
                         _error_summary(e))
             log_event("prewarm", degraded=True, reason=_error_summary(e))
             kw = {}
-            eng.reset_engine("prewarm-degraded", 0)
+            # 注意: reset_engine 是模块级函数, 不是 GSVEngine 的方法
+            # (此前写成 eng.reset_engine 会在"档案权重降级"分支直接 AttributeError,
+            #  整个预热以 failed 收场, 前端只能看到引擎未就绪)。
+            reset_engine("prewarm-degraded", 0)
             eng.warmup()
         log.info("[prewarm] GPT-SoVITS 引擎就绪")
         # kernel JIT 预热: 否则首次合成再付 ~14s CUDA 编译 (只取首块)
@@ -1914,6 +1997,14 @@ def prewarm(default_profile: str | None = None) -> None:
         # 批次73: 保留失败摘要并经 stage_error() → health → 预热页展示,
         # 不再只落一行 warning 让用户对着"预热失败"猜原因。
         _STAGE_ERROR = _error_summary(e)
+        # 显存上限过低的直接后果是加载期 OOM, 而 health 只会显示 torch 原文
+        # ("819.15 MiB allowed"), 用户看不出是自己在向导里填的百分比导致 —
+        # 补一句可操作的归因 (只在上限已配置时追加, 默认不限的机器不受影响)。
+        _frac = settings.gpu_mem_fraction()
+        if _frac is not None and is_cuda_oom(e):
+            _STAGE_ERROR += (f"\n显存上限被设置为总显存的 {_frac * 100:.0f}%"
+                             " (首启向导/设置里的「显存上限」): 模型加载约需 2GB,"
+                             " 超出上限即报此错。请调高上限或留空(不限制)后重启。")
         log.warning("[prewarm] GSV 预热失败 (首次合成时将现场加载): %s\n%s",
                     e, _STAGE_ERROR)
     finally:

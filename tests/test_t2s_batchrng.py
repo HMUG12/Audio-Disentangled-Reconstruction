@@ -28,6 +28,8 @@ for _p in (str(REPO), str(GSV_DIR)):
         sys.path.insert(0, _p)
 
 import adr.models.adr_t2s_batchrng as br  # noqa: E402
+# 批次100 (P1-04): 缺 third_party/gpt_sovits 时跳过, 不阻断集合
+pytest.importorskip("AR.models.t2s_model", reason="需要 third_party/gpt_sovits 子模块")
 from AR.models.t2s_model import Text2SemanticDecoder  # noqa: E402
 
 CONFIG = {"model": {

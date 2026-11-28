@@ -323,3 +323,15 @@ def test_encode_timeout_env(monkeypatch):
     monkeypatch.setenv("ADR_FFMPEG_TIMEOUT_SEC", "-3")
     assert audio_codec._encode_timeout() == 120.0
 
+
+def test_key_changes_when_ref_audio_content_changes(tmp_path):
+    """同一路径上换了参考音频 (重录/覆盖上传) 必须换 key, 否则会串音色 (P2-04)。"""
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"RIFF-aaaa")
+    req = {"text": "你好", "ref_audio_path": str(ref), "media_type": "wav"}
+    k1 = tts_cache.make_key(req)
+    st = os.stat(ref)
+    os.utime(ref, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    ref.write_bytes(b"RIFF-bbbbbbbb")   # 内容/mtime/size 全变
+    assert tts_cache.make_key(req) != k1
+

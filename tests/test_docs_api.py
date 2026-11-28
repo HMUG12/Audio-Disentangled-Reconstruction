@@ -11,7 +11,11 @@ from fastapi.testclient import TestClient
 
 from adr.server import docs_api
 from adr.server.app import create_app
-from adr.server.docs_api import DOC_CATALOG
+from adr.server.docs_api import DOC_CATALOG, SUGGEST_SLUGS
+
+# 2026-11-28 白名单临时清空 (旧内容待用户重写): 依赖具体篇目的用例跳过,
+# 目录/防穿越/空态相关断言继续生效, 重写放回后自动恢复。
+_skip_no_catalog = pytest.mark.skipif(not DOC_CATALOG, reason="文档白名单已临时清空 (待重写)")
 
 
 class _Engine:
@@ -38,15 +42,16 @@ def test_index_lists_whole_whitelist(client):
     assert body["online"] is True
 
 
-@pytest.mark.parametrize("slug", sorted(DOC_CATALOG))
-def test_every_slug_reads_locally(client, slug):
-    r = client.get(f"/api/adr/v1/docs/{slug}")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["slug"] == slug
-    assert body["source"] == "local"
-    assert body["markdown"].strip()
-    assert body["title"].strip()
+@_skip_no_catalog
+def test_every_slug_reads_locally(client):
+    for slug in sorted(DOC_CATALOG):
+        r = client.get(f"/api/adr/v1/docs/{slug}")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["slug"] == slug
+        assert body["source"] == "local"
+        assert body["markdown"].strip()
+        assert body["title"].strip()
 
 
 @pytest.mark.parametrize("slug", ["nope", "..%2FREADME.md", "README", "docs"])
@@ -54,6 +59,7 @@ def test_unknown_or_traversal_slug_is_404(client, slug):
     assert client.get(f"/api/adr/v1/docs/{slug}").status_code == 404
 
 
+@_skip_no_catalog
 def test_check_degrades_to_offline(monkeypatch, client):
     """官方仓库不可达 → online=False + error, 绝不抛 500。"""
     monkeypatch.setenv("ADR_DOCS_ONLINE_BASE", "http://127.0.0.1:9/")
@@ -78,6 +84,7 @@ def test_check_reports_missing_bundled_docs(monkeypatch, tmp_path, client):
     assert client.get("/api/adr/v1/docs").json()["docs"] == []
 
 
+@_skip_no_catalog
 def test_index_english_all_bilingual(client):
     """英文索引: 白名单每篇都必须有英文原文 (否则中英切换会静默回落)。"""
     body = client.get("/api/adr/v1/docs?lang=en").json()
@@ -90,6 +97,7 @@ def test_index_english_all_bilingual(client):
     assert by["troubleshooting"]["group"] == "Guides"
 
 
+@_skip_no_catalog
 def test_read_doc_lang_switches(client):
     en = client.get("/api/adr/v1/docs/guide", params={"lang": "en"}).json()
     assert en["lang"] == "en" and en["fallback"] is False and en["markdown"].strip()
@@ -100,6 +108,7 @@ def test_read_doc_lang_switches(client):
     assert other["lang"] == "zh" and other["fallback"] is False
 
 
+@_skip_no_catalog
 def test_search_fuzzy_english_and_chinese(client):
     en = client.get("/api/adr/v1/docs/search",
                     params={"q": "troubleshoot", "lang": "en"}).json()
@@ -112,7 +121,7 @@ def test_search_fuzzy_english_and_chinese(client):
 
     blank = client.get("/api/adr/v1/docs/search", params={"q": "  "}).json()
     assert blank["results"] == []
-    assert blank["suggestions"] == ["troubleshooting", "guide"]
+    assert blank["suggestions"] == list(SUGGEST_SLUGS)
 
 
 def test_search_no_match_returns_empty_not_error(client):

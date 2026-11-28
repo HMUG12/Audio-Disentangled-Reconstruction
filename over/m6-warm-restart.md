@@ -107,7 +107,7 @@ LambdaLR 构造时以 `optimizer.param_groups[i]["lr"]` 为 base_lr, 因此:
 
 ### 3.3 实现位置
 
-[callbacks.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py) 的
+[callbacks.py](../adr/training/callbacks.py) 的
 `WarmRestartCallback` 类 (M6 段)。
 
 ---
@@ -248,12 +248,12 @@ val/loss 持续改善 (1.4943→1.4257) 时热重启**正确不触发**。
 
 | 文件 | 作用 |
 |------|------|
-| [callbacks.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py) | WarmRestartCallback |
-| [optimizer.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/optimizer.py) | build_scheduler (warmup_cosine) |
-| [smoke_train_opencpop.py](file:///E:/新创意构思/新建文件夹/ADR/scripts/smoke_train_opencpop.py) | CLI `--warm-restart-*` |
-| [test_warm_restart.py](file:///E:/新创意构思/新建文件夹/ADR/tests/test_warm_restart.py) | 8 个单元测试 |
-| [m4-asr-wer.md](file:///E:/新创意构思/新建文件夹/ADR/docs/m4-asr-wer.md) | M4 ASR 早停 (指标来源) |
-| [m3-wav-quality.md](file:///E:/新创意构思/新建文件夹/ADR/docs/m3-wav-quality.md) | M3 wav 早停 (指标来源) |
+| [callbacks.py](../adr/training/callbacks.py) | WarmRestartCallback |
+| [optimizer.py](../adr/training/optimizer.py) | build_scheduler (warmup_cosine) |
+| [smoke_train_opencpop.py](../scripts/smoke_train_opencpop.py) | CLI `--warm-restart-*` |
+| [test_warm_restart.py](../tests/test_warm_restart.py) | 8 个单元测试 |
+| [m4-asr-wer.md](../over/m4-asr-wer.md) | M4 ASR 早停 (指标来源) |
+| [m3-wav-quality.md](../over/m3-wav-quality.md) | M3 wav 早停 (指标来源) |
 
 ---
 

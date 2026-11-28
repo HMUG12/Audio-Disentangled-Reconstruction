@@ -1204,7 +1204,7 @@ const cards = document.querySelectorAll(".card");
 const toast = document.getElementById("toast");
 let timer = null;
 
-function showToast(msg, kind) {
+function showToast(msg, kind, detail) {
   const ok = kind === true, warn = kind === "warn";
   toast.textContent = msg;
   toast.classList.add("on");
@@ -1213,12 +1213,15 @@ function showToast(msg, kind) {
   toast.style.color = ok ? "var(--ok-txt)" : warn ? "var(--warn)" : "var(--err-txt)";
   // 同步弹桌面通知: 顶部下滑 + 持续 2s 警示音 + 点击唤起主窗口
   // (窗口隐藏到托盘时同样可见; 通知失败才退回页内提示音)
+  // 只对 warn/err 弹桌面横幅 — 成功类提示留在页内, 避免全宽横幅频繁打扰。
   const inv = window.__TAURI__?.core?.invoke;
   const lvl = ok ? "ok" : warn ? "warn" : "err";
-  if (inv) {
+  if (inv && lvl !== "ok") {
     inv("notify_show", {
       title: ok ? "ADR Studio" : warn ? "需要留意" : "操作失败",
       body: String(msg),
+      // 具体信息行: 触发时间 + 调用方补充的上下文 (实验名 / 退出码 / 日志)
+      detail: String(detail || ("启动器 · " + new Date().toLocaleTimeString("zh-CN"))),
       level: lvl,
     }).catch(() => { try { window.ADR_SFX && ADR_SFX.play(lvl); } catch (_) {} });
   } else {
@@ -1226,6 +1229,19 @@ function showToast(msg, kind) {
   }
   clearTimeout(timer);
   timer = setTimeout(() => toast.classList.remove("on"), ok ? 5000 : warn ? 8000 : 7000);
+}
+
+// 跨页面刷新去重: 从控制台返回启动器会重载页面, 训练失败等终态会被
+// 重新读到 → 同一条横幅反复弹。localStorage 按 origin 持久, 同一个 key
+// 只提示一次 (key 含实验名 / 退出码 / 日志文件, 新的一次训练仍会正常提示)。
+function noticeOnce(key, msg, kind, detail) {
+  if (key) {
+    try {
+      if (localStorage.getItem("adr_notice:" + key)) return;
+      localStorage.setItem("adr_notice:" + key, "1");
+    } catch (_) {}
+  }
+  showToast(msg, kind, detail);
 }
 
 // 时段问候: 状态区上方的页头 (早上好 / 中午好 / 下午好 / 晚上好)
@@ -1332,17 +1348,9 @@ let docsLang = "zh";
 let docsActive = "guide";
 let docsOffline = true;
 
-// 离线目录与控制台文档中心 DOC_CATALOG 完全对齐 (slug/顺序/分组/短标题一致)
-const OFFLINE_DOCS = [
-  { slug: "quickstart", title: "快速上手", title_en: "Quick start", group: "入门", group_en: "Getting started",
-    summary: "安装、启动与第一次语音合成", summary_en: "Install, launch and synthesize your first clip" },
-  { slug: "guide", title: "使用指南", title_en: "User guide", group: "入门", group_en: "Getting started",
-    summary: "控制台逐屏说明、合成与训练流程", summary_en: "Screen-by-screen tour, synthesis and training" },
-  { slug: "troubleshooting", title: "故障排查", title_en: "Troubleshooting", group: "指南", group_en: "Guides",
-    summary: "启动、显存、合成与训练异常的排查路径", summary_en: "Startup, VRAM, synthesis and training playbooks" },
-  { slug: "api", title: "TTS API 规范", title_en: "TTS API reference", group: "开发", group_en: "Developers",
-    summary: "HTTP / WebSocket 接口与参数", summary_en: "HTTP and WebSocket endpoints and parameters" },
-];
+// 离线目录: 与 /api/adr/v1/docs 白名单保持一致。2026-11-28 白名单临时清空
+// (上一版内容待重写), 抽屉在空态下只显示"文档正在重写"提示, 不展示旧内容。
+const OFFLINE_DOCS = [];
 try { docsLang = localStorage.getItem("adr.docs.lang") === "en" ? "en" : "zh"; } catch (_) {}
 
 // 按当前语言取标题/分组/摘要 (离线目录同时带中英字段)
@@ -1373,6 +1381,11 @@ async function docsGet(path) {
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
+function docsEmptyHtml() {
+  return '<p class="adr-doc-loading">' + (docsLang === "en"
+    ? "Documentation is being rewritten and will be back soon."
+    : "文档正在重写，暂未提供。") + "</p>";
+}
 function renderDocsList() {
   if (!docsItems) return;
   const q = (docsSearch?.value || "").trim().toLowerCase();
@@ -1384,7 +1397,9 @@ function renderDocsList() {
       })
     : source;
   if (!list.length) {
-    docsItems.innerHTML = '<div class="docs-empty">' + (docsLang === "en" ? "No matching documents" : "没有匹配的文档") + "</div>";
+    docsItems.innerHTML = '<div class="docs-empty">' + (q
+      ? (docsLang === "en" ? "No matching documents" : "没有匹配的文档")
+      : (docsLang === "en" ? "No documents yet" : "暂无文档")) + "</div>";
     return;
   }
   let html = "", group = "";
@@ -1485,6 +1500,15 @@ async function openDocs(slug) {
     docsBadge.textContent = docsOffline
       ? (docsLang === "en" ? "Built-in" : "离线内置")
       : (docsLang === "en" ? "Doc center" : "文档中心");
+  }
+  // 白名单为空: 目录/正文进空态, 不再回落到旧的离线文档
+  if (!docsSource().length) {
+    const titleEl = document.getElementById("docs-title");
+    if (titleEl) titleEl.textContent = docsLang === "en" ? "Documentation" : "文档中心";
+    renderDocsList();
+    renderDocsMeta();
+    if (docsBody) docsBody.innerHTML = docsEmptyHtml();
+    return;
   }
   await showDoc(docsActive);
 }
@@ -1623,12 +1647,11 @@ const dashEls = {
   chainFill: document.getElementById("dash-chain-fill"),
   chainTxt: document.getElementById("dash-chain-txt"),
 };
-const TRAIN_TXT = { idle: "空闲", done: "已完成", failed: "失败", stopped: "已停止", starting: "准备中" };
+const TRAIN_TXT = { idle: "空闲", done: "已完成", failed: "失败", rejected: "素材未通过", stopped: "已停止", starting: "准备中" };
 let dashBase = "";      // 引擎基址 (仅 ready 时有效; 重启/端口漂移后清空重取)
 let dashKey = null;     // shell 设置的 API Key (null = 尚未读取)
 let dashPolling = false;
 let dashStopping = false;
-let dashLastTrain = ""; // 上一轮训练状态 (完成/失败提示音只在状态跃迁时响)
 let dashLastStats = null;  // 最近一帧 stats: 链路节拍动画在两次轮询之间复用
 let chainBusyAt = 0;       // 本轮合成开始时刻 (ms), 用于 700ms 一格的流水线节拍
 let dashQueueArm = { id: "", timer: 0 }; // 排队取消的二次确认状态 (轮询重建列表时保留)
@@ -1771,6 +1794,8 @@ function renderDash(phase, st) {
     d.train.textContent = "准备启动 · " + (dashDur(t.elapsed_sec) || "0s");
   } else if (state === "done") {
     d.train.textContent = t.best_sim != null ? `已完成 · 相似度 ${(+t.best_sim).toFixed(3)}` : "已完成";
+  } else if (state === "rejected") {
+    d.train.textContent = "素材未通过检查";
   } else if (state === "failed") {
     d.train.textContent = "失败 · 专业台可看日志";
   } else {
@@ -1783,12 +1808,37 @@ function renderDash(phase, st) {
   if (t && t.stage && state === "running") meta.push(t.stage);
   d.trainSub.textContent = meta.join(" · ");
 
-  // 训练完成/失败: 状态跃迁时提示一次 (showToast 自带 ok/err 音效, 不重复播)
-  if (state && state !== dashLastTrain && (state === "done" || state === "failed")) {
-    if (state === "done") showToast("训练已完成", true);
-    else showToast("训练失败, 可到专业台查看日志");
+  // 训练完成/失败/素材不合格: 状态跃迁时提示一次 (showToast 自带音效, 不重复播)。
+  // 去重 key 含实验名 + 退出码 + 日志文件 — 每次训练唯一, 反复刷新页面不会重弹。
+  if (state && (state === "done" || state === "failed" || state === "rejected")) {
+    const sig = [t.exp || "-", state, t.exit_code ?? "-", t.log_file || ""].join("|");
+    const info = [
+      t.exp ? `实验 ${t.exp}` : "",
+      t.exit_code != null ? `退出码 ${t.exit_code}` : "",
+      t.log_file || "",
+    ].filter(Boolean).join(" · ");
+    if (state === "done") noticeOnce("train:" + sig, "训练已完成", true, info);
+    else if (state === "rejected")
+      noticeOnce("train:" + sig, "素材未通过检查, 请更换 ≥1 分钟清晰人声后重试", "warn", info);
+    else noticeOnce("train:" + sig, "训练失败, 可到专业台查看日志", "err", info);
   }
-  if (state) dashLastTrain = state;
+
+  // 素材音量过低: 训练继续, 但用桌面横幅提醒 (warn 级别, 全宽置顶)
+  const aw = (t && t.audio_warning) || "";
+  if (aw) noticeOnce("audio:" + aw, aw, "warn", t.exp ? `实验 ${t.exp}` : "");
+  // 合成输出偏小: 引擎已自动增益, 这里提醒系统音量/素材 (10 分钟最多一次,
+  // 时间戳落 localStorage — 刷新页面/回启动器不会重置计时反复弹)
+  const sl = st && st.synth_level;
+  if (sl && sl.low) {
+    const now = Date.now();
+    let lastAt = 0;
+    try { lastAt = Number(localStorage.getItem("adr_synth_warn_at") || 0) || 0; } catch (_) {}
+    if (!lastAt || now - lastAt > 600000) {
+      try { localStorage.setItem("adr_synth_warn_at", String(now)); } catch (_) {}
+      showToast(`最近一次合成声音偏小 (${sl.dbfs} dBFS), 已自动增益 ${sl.gain} 倍; `
+        + "可调大系统音量或换更清晰的素材", "warn");
+    }
+  }
 
   const running = state === "running" || state === "starting";
   if (!running && dashArmTimer) dashDisarm();
@@ -2307,16 +2357,33 @@ $st("st-open-data").addEventListener("click", () => {
   if (!p) { showToast("目录信息暂不可用, 请重开设置面板"); return; }
   window.__TAURI__?.core.invoke("open_path", { path: p }).catch(e => showToast(String(e)));
 });
-$st("st-open-log").addEventListener("click", () => {
-  const p = stPaths?.log_dir;
-  if (!p) { showToast("目录信息暂不可用, 请重开设置面板"); return; }
-  window.__TAURI__?.core.invoke("open_path", { path: p }).catch(e => showToast(String(e)));
+$st("st-open-log").addEventListener("click", async () => {
+  const inv = window.__TAURI__?.core.invoke;
+  if (!inv) { showToast("请在 ADR Studio 桌面应用内使用"); return; }
+  let p = stPaths?.log_dir;
+  if (!p) {
+    // 面板打开时可能还没取到路径: 点的时候再刷新一次
+    try { stPaths = await inv("app_paths"); p = stPaths?.log_dir; } catch (_) { p = ""; }
+  }
+  if (!p) { showToast("日志目录信息不可用, 请重开设置面板"); return; }
+  try {
+    await inv("open_path", { path: p });
+  } catch (e) {
+    // 沙箱/无文件管理器时, 至少把路径给出来可手动打开
+    try { await navigator.clipboard.writeText(p); } catch (_) {}
+    showToast("无法打开目录 (" + e + "), 路径已复制: " + p);
+  }
 });
 $st("st-env").addEventListener("click", async () => {
   const inv = window.__TAURI__?.core.invoke;
   if (!inv) { showToast("请在 ADR Studio 桌面应用内使用"); return; }
   try {
-    const r = await inv("env_check");
+    // 自检要起 Python 探测, 机器忙时可能久等; 25s 没结果就明确报超时,
+    // 而不是让按钮"没反应"。
+    const r = await Promise.race([
+      inv("env_check"),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("超时 25s")), 25000)),
+    ]);
     const list = r.checks || [];
     if (!list.length) { showToast("自检未返回结果, 请稍后重试", "warn"); return; }
     // 只有 required 的失败才算「错误」; 模型/显卡等可选组件未就绪只做「提醒」
@@ -2338,12 +2405,26 @@ $st("st-env").addEventListener("click", async () => {
   }
 });
 $st("st-engine-restart").addEventListener("click", async () => {
-  if (!stLanUrl) { showToast("引擎未运行, 无法重启"); return; }
   if (!confirm("重启合成引擎？会卸载模型并重新加载（约 30–60 秒），期间合成请求会失败。\n训练、档案与设置不受影响。")) return;
   const a = $st("st-engine-restart");
+  const inv = window.__TAURI__?.core.invoke;
   a.textContent = "重启中…";
   try {
-    const r = await fetch(stLanUrl.replace(/\/$/, "") + "/api/adr/v1/engine/restart", {
+    // 先刷新一次引擎地址: 页面停留久了可能拿到旧值/空值 (旧实现直接报
+    // "引擎未运行, 无法重启", 用户就卡死在无入口状态)。
+    let base = stLanUrl;
+    if (!base && inv) {
+      try { base = (await inv("lan_info"))?.url || ""; } catch (_) { base = ""; }
+      stLanUrl = base;
+    }
+    if (!base) {
+      // 后端不可达: 走壳侧预热流程把引擎重新拉起来
+      if (!inv) { showToast("引擎未运行, 请重新打开 ADR Studio"); return; }
+      await inv("retry_prewarm");
+      showToast("引擎已重启, 后台预热中", true);
+      return;
+    }
+    const r = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/engine/restart", {
       method: "POST",
       headers: stApiKey ? { "X-API-Key": stApiKey } : {},
     });

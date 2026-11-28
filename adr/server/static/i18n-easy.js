@@ -48,6 +48,8 @@ const I18N_DICT = {
   "easy.unknown_reason": ["未知原因", "unknown reason"],
   "easy.w_interrupt_title": ["😔 练习中断了", "😔 Practice interrupted"],
   "easy.w_interrupt_msg": ["别担心，刚才学到的还能用。可以重新试一次。", "Don't worry — what it learned still counts. Try again anytime."],
+  "easy.w_reject_title": ["🎙️ 这段录音不太够用", "🎙️ This recording isn't enough"],
+  "easy.w_reject_msg": ["片段检查没通过：可能太短、太安静或有多人/背景音乐。请换一段 ≥1 分钟的清晰单人说话录音再试。", "The clip check didn't pass: it may be too short, too quiet, or contain multiple voices/background music. Please use a clear single-speaker recording of at least 1 minute."],
   "easy.w_net_lost": ["连接服务失败，请确认程序仍在运行后重试。", "Lost connection to the service. Make sure the app is still running, then retry."],
   "easy.train_round": ["正在练习第 {n} 轮 / 共 {total} 轮… 练完这轮就会更像啦", "Practice round {n} of {total}… it gets closer after this one"],
   "easy.w_early_title": ["🎉 提前出师！声音已经很棒了", "🎉 Graduated early! Sounds great already"],

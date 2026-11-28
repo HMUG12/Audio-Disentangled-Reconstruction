@@ -69,8 +69,15 @@ use system::create_app_mutex;
 
 pub fn run() {
     // 批次72: 尽早持锁 — 安装器/卸载器 (AppMutex) 据此提示先关闭程序
+    // 2026-11-28: 打包态单实例 — 重复启动只唤醒已运行窗口后退出, 防止两个壳
+    // 互抢 9881 端口/显存 (用户看到的"一启动引擎就掉线"常见诱因)。
     #[cfg(windows)]
-    create_app_mutex();
+    {
+        let already = create_app_mutex();
+        if already && !cfg!(debug_assertions) && system::activate_existing_window() {
+            return;
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -87,6 +94,9 @@ pub fn run() {
 
             windows::create_main_window(app)?;
             windows::create_tray(app)?;
+            // 通知窗预建 (隐藏): 运行期新建 WebView2 偶发 HRESULT 0x8007139F,
+            // 用户侧表现就是"通知无效无反应"; 预建后只做 show/hide。
+            windows::ensure_notice_window(app.handle());
 
             // 启动即预热: 后台拉服务 + 轮询引擎阶段, 就绪后自动导航进 launcher
             let h = app.handle().clone();

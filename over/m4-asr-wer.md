@@ -127,7 +127,7 @@ python scripts/smoke_train_opencpop.py \
 
 ### 3.3 实现位置
 
-[callbacks.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py) 的 `ASRCallback` 类 (line 566+):
+[callbacks.py](../adr/training/callbacks.py) 的 `ASRCallback` 类 (line 566+):
 - `_get_vocoder()`: 懒加载 BigVGAN
 - `_get_asr()`: 懒加载 faster-whisper
 - `_mel_to_wav()`: mel → wav (复用 WavQualityCallback 逻辑)
@@ -337,7 +337,7 @@ python -m pytest tests/test_asr_callback.py -v
 
 ### 8.2 端到端验证 (已执行)
 
-**真实验证结果** (2026-08-11, [smoke_m4_real_vocoder.py](file:///E:/新创意构思/新建文件夹/ADR/scripts/smoke_m4_real_vocoder.py)):
+**真实验证结果** (2026-08-11, [smoke_m4_real_vocoder.py](../scripts/smoke_m4_real_vocoder.py)):
 
 | 组件 | 结果 |
 |------|------|
@@ -346,7 +346,7 @@ python -m pytest tests/test_asr_callback.py -v
 | ASR 早停 | ✅ CER 恒 1.0 → patience=2 → epoch 3 正确停止 |
 | CUDA→CPU 回退 | ✅ 真实环境触发 (cublas 缺失) 并自动恢复 |
 
-**ASR 管线 sanity check** ([check_asr_sanity.py](file:///E:/新创意构思/新建文件夹/ADR/scripts/check_asr_sanity.py)):
+**ASR 管线 sanity check** ([check_asr_sanity.py](../scripts/check_asr_sanity.py)):
 用真实 OpenCpop 人声声乐走同一 ASR 路径:
 
 | utt | ref | hyp | CER |
@@ -434,10 +434,10 @@ print(" ".join(s.text for s in segs))
 
 | 文件 | 作用 |
 |------|------|
-| [callbacks.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py) | ASRCallback + CER/WER 工具函数 |
-| [smoke_train_opencpop.py](file:///E:/新创意构思/新建文件夹/ADR/scripts/smoke_train_opencpop.py) | CLI 集成 (`--asr-wer-patience`) |
-| [test_asr_callback.py](file:///E:/新创意构思/新建文件夹/ADR/tests/test_asr_callback.py) | 32 个单元测试 |
-| [m3-wav-quality.md](file:///E:/新创意构思/新建文件夹/ADR/docs/m3-wav-quality.md) | M3 wav 早停文档 (互补) |
+| [callbacks.py](../adr/training/callbacks.py) | ASRCallback + CER/WER 工具函数 |
+| [smoke_train_opencpop.py](../scripts/smoke_train_opencpop.py) | CLI 集成 (`--asr-wer-patience`) |
+| [test_asr_callback.py](../tests/test_asr_callback.py) | 32 个单元测试 |
+| [m3-wav-quality.md](../over/m3-wav-quality.md) | M3 wav 早停文档 (互补) |
 
 ---
 

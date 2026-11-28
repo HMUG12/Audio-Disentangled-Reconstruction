@@ -176,6 +176,14 @@
     }
   };
 
+  // 兜底: 18 秒后无论状态文案如何都亮出「返回启动器」。
+  // 文案判断只覆盖 失败/超时/错误; 端口被抢占、进程秒退等场景可能一直没有
+  // 这类字样, 用户会停在加载页无从退出。
+  setTimeout(function () {
+    var b = document.getElementById("back");
+    if (b) b.style.display = "block";
+  }, 18000);
+
   // 壳跳转前调用的退场钩子: 返回 true 表示由本页接管(延迟 replace)
   function navMs() {
     try {

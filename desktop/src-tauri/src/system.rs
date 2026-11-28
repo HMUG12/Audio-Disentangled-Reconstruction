@@ -107,14 +107,20 @@ pub(crate) const APP_MUTEX_NAME: &str = "ADR-Studio-Running";
 /// 创建运行标记互斥体 (批次72)。句柄故意不 CloseHandle: 随进程退出 (含被
 /// taskkill /F) 由 OS 回收释放。创建失败静默 — 不阻断壳启动, 只是安装器
 /// 少一道运行中拦截 (沙箱策略等极端环境)。
+///
+/// 2026-11-28: 返回"是否已有实例在跑" — 打包态据此拒绝第二实例 (多壳会互抢
+/// 9881 端口与显存, 表现就是"引擎掉线")。开发态由调用方忽略 (tauri dev 重建
+/// 时新旧进程可能短暂重叠)。
 #[cfg(windows)]
-pub(crate) fn create_app_mutex() {
+pub(crate) fn create_app_mutex() -> bool {
     #[link(name = "kernel32")]
     extern "system" {
         fn CreateMutexW(lpMutexAttributes: *const core::ffi::c_void,
                         bInitialOwner: i32,
                         lpName: *const u16) -> *mut core::ffi::c_void;
+        fn GetLastError() -> u32;
     }
+    const ERROR_ALREADY_EXISTS: u32 = 183;
     use std::os::windows::ffi::OsStrExt;
     let name: Vec<u16> = std::ffi::OsStr::new(APP_MUTEX_NAME)
         .encode_wide()
@@ -122,6 +128,33 @@ pub(crate) fn create_app_mutex() {
         .collect();
     unsafe {
         CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        GetLastError() == ERROR_ALREADY_EXISTS
+    }
+}
+
+/// 激活已运行实例的主窗口 (单实例模式下, 第二个进程只负责把第一个唤到前台)。
+/// 找不到窗口返回 false, 调用方决定是否继续自启 (避免卡死实例把用户锁在门外)。
+#[cfg(windows)]
+pub(crate) fn activate_existing_window() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> *mut core::ffi::c_void;
+        fn ShowWindow(hWnd: *mut core::ffi::c_void, nCmdShow: i32) -> i32;
+        fn SetForegroundWindow(hWnd: *mut core::ffi::c_void) -> i32;
+    }
+    use std::os::windows::ffi::OsStrExt;
+    let title: Vec<u16> = std::ffi::OsStr::new("ADR Studio")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let h = FindWindowW(std::ptr::null(), title.as_ptr());
+        if h.is_null() {
+            return false;
+        }
+        ShowWindow(h, 9); // SW_RESTORE
+        SetForegroundWindow(h);
+        true
     }
 }
 

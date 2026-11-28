@@ -93,7 +93,8 @@ Source: "{#ReleaseDir}\adr-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; 三套控制台 + 设置。
 ; Ship the AGPL-3.0 license text alongside the program (AGPL section 4)
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-; 内置文档中心: 与 /api/adr/v1/docs 白名单一致 (不打包内部计划/审计材料)
+; 随包文档: 用户文档 + 已完成/进行中的技术文档 (不打包内部计划/审计材料)
+; 文档中心白名单当前为空 (待重写), 这些文件仅作为随包阅读材料
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\docs\guide.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\demos.md"; DestDir: "{app}\docs"; Flags: ignoreversion
@@ -102,8 +103,8 @@ Source: "..\..\docs\gpu-compat.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\update-manifest.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\tts-api-spec.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\architecture-design.md"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "..\..\docs\architecture\windows-install-acceptance.md"; DestDir: "{app}\docs\architecture"; Flags: ignoreversion
-Source: "..\..\docs\release-notes-v1.2.0.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\open\architecture\windows-install-acceptance.md"; DestDir: "{app}\docs\architecture"; Flags: ignoreversion
+Source: "..\..\over\release-notes-v1.2.0.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#RuntimeDir}\*"; DestDir: "{app}\runtime"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 

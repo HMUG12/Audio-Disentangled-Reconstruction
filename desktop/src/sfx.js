@@ -2,8 +2,8 @@
  *
  * 开关: localStorage["adr_sound"] !== "0" (默认开), 由启动器设置页写入。
  * 用法: ADR_SFX.play("enter" | "ok" | "err" | "warn" | "notify")
- * 说明: 音量固定 0.35, 浏览器自动播放策略下首次点击前的提示音会被静默拒绝,
- *       因此这里统一 catch, 不影响交互。
+ * 说明: 音量 0.6 (2026-11-28 用户反馈 0.35 太轻), 浏览器自动播放策略下首次
+ *       点击前的提示音会被静默拒绝, 因此这里统一 catch, 不影响交互。
  */
 (function () {
   var FILES = {
@@ -25,7 +25,7 @@
     if (!src) return;
     try {
       var a = pool[name] || (pool[name] = new Audio(src));
-      a.volume = 0.35;
+      a.volume = 0.6;
       a.currentTime = 0;
       var p = a.play();
       if (p && p.catch) p.catch(function () {});

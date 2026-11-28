@@ -289,8 +289,8 @@ Epoch 1 done: asr_cer=0.5000 asr_cer_median=0.5000
 
 | 文件 | 作用 |
 |------|------|
-| [callbacks.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py) | `asr_model_sizes` + `_consensus` + `_asr_transcribe_ensemble` |
-| [smoke_train_opencpop.py](file:///E:/新创意构思/新建文件夹/ADR/scripts/smoke_train_opencpop.py) | CLI `--asr-ensemble` |
-| [test_asr_ensemble.py](file:///E:/新创意构思/新建文件夹/ADR/tests/test_asr_ensemble.py) | 15 个集成测试 |
-| [m4-asr-wer.md](file:///E:/新创意构思/新建文件夹/ADR/docs/m4-asr-wer.md) | M4 单 ASR 基础 |
-| [m6-warm-restart.md](file:///E:/新创意构思/新建文件夹/ADR/docs/m6-warm-restart.md) | M6 热重启 (可消费共识 CER) |
+| [callbacks.py](../adr/training/callbacks.py) | `asr_model_sizes` + `_consensus` + `_asr_transcribe_ensemble` |
+| [smoke_train_opencpop.py](../scripts/smoke_train_opencpop.py) | CLI `--asr-ensemble` |
+| [test_asr_ensemble.py](../tests/test_asr_ensemble.py) | 15 个集成测试 |
+| [m4-asr-wer.md](../over/m4-asr-wer.md) | M4 单 ASR 基础 |
+| [m6-warm-restart.md](../over/m6-warm-restart.md) | M6 热重启 (可消费共识 CER) |

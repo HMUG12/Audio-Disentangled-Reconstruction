@@ -59,6 +59,9 @@ if ((-not (Test-Path $rtPy)) -and $DryRun) {
 $stampArgs = @((Join-Path $PSScriptRoot "stamp_beta_version.py"))
 if ($Official) { $stampArgs += "--official" }
 if ($Beta -gt 0) { $stampArgs += @("--beta", "$Beta") }
+# 干跑只报告、不落盘: 否则 -DryRun 会把版本面改成 git 提交数, 悄悄冲掉
+# 显式构建号 (如 1.3.1-beta.100 → beta.85)。
+if ($DryRun) { $stampArgs += "--dry-run" }
 Write-Host "[build_installer] stamp: $py $stampArgs" -ForegroundColor Cyan
 Enter-NativeStep
 & $py @stampArgs

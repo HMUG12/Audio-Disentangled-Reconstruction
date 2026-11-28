@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import shutil
 import threading
@@ -72,6 +73,79 @@ _MANIFEST: list[dict] = [
         "extract_to": GSV_DIR / "GPT_SoVITS" / "text",
         "marker": GSV_DIR / "GPT_SoVITS" / "text" / "G2PWModel",
         "sha256": "46292be0374a49308069233cd5c147ae4c41806558e4781a2467a31a4d8099da",
+    },
+]
+
+# ---------------------------------------------------------------------------
+# 文件型模型 (ASR 链路): 首次预热一次下齐 + 逐文件 sha256 校验
+# ---------------------------------------------------------------------------
+# 训练链 2/7 ASR 需要 faster-whisper medium (非中文兜底) 与 FunASR
+# Fun-ASR-Nano + fsmn-vad (中文主路径)。原实现是"第一次训练时现场下载",
+# 一旦网络/代理抖动, 整条训练在 2/7 就失败, 用户还以为是模型坏了。
+# 这里统一在首启预热阶段下齐并校验:
+#   - 缺失 → 下载到 <file>.part, sha256 通过后原子改名
+#   - 已存在 → 校验 sha256 (不信大小); 不合格删掉重下
+#   - 校验结果按 (size, mtime_ns) 记到 <数据目录>/models_verified.json,
+#     后续启动只比指纹, 不重复哈希 GB 级大文件
+# 模型来源: hf-mirror / HF / ModelScope 三源 (与 zip 资源同策略)。
+# sha256 取自本机已验证可用的模型文件 (训练跑通的同一份字节)。
+_ASR_MANIFEST: list[dict] = [
+    {
+        "key": "whisper-medium",
+        "label": "语音识别底模 (faster-whisper medium)",
+        "dir": GSV_DIR / "tools" / "asr" / "models" / "faster-whisper-medium",
+        "hf_cache": "models--Systran--faster-whisper-medium",
+        "urls": {
+            "hfmirror": "https://hf-mirror.com/Systran/faster-whisper-medium/resolve/main/{rel}",
+            "hf": "https://huggingface.co/Systran/faster-whisper-medium/resolve/main/{rel}",
+            "modelscope": "https://www.modelscope.cn/models/XXXXRT/faster-whisper/resolve/master/faster-whisper-medium/{rel}",
+        },
+        "files": {
+            "config.json": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807",
+            "model.bin": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+            "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+            "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+        },
+    },
+    {
+        "key": "fun-asr-nano",
+        "label": "中文语音识别 (Fun-ASR-Nano)",
+        "dir": GSV_DIR / "tools" / "asr" / "models" / "Fun-ASR-Nano-2512",
+        "hf_cache": "models--FunAudioLLM--Fun-ASR-Nano-2512",
+        "urls": {
+            "hfmirror": "https://hf-mirror.com/FunAudioLLM/Fun-ASR-Nano-2512/resolve/main/{rel}",
+            "hf": "https://huggingface.co/FunAudioLLM/Fun-ASR-Nano-2512/resolve/main/{rel}",
+            "modelscope": "https://www.modelscope.cn/models/FunAudioLLM/Fun-ASR-Nano-2512/resolve/master/{rel}",
+        },
+        "files": {
+            "config.yaml": "daed38ea6484f5650fb32cbd9069b9aa13880acaf2bcb1f0bf4be2712837917c",
+            "configuration.json": "b64a3a55d35bcbe2cf4d31f2d3ef25a423d3ba2ebff203298c27fa055f3c7612",
+            "model.pt": "55ae0d2fee369f0f11cce0795f6927934ad17cf11b278a7e56a51272074160bb",
+            "multilingual.tiktoken": "747979631e813193436aabcff7c1c235d37de8097b71c563ec8b63b7a515c718",
+            "Qwen3-0.6B/config.json": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+            "Qwen3-0.6B/generation_config.json": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
+            "Qwen3-0.6B/merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+            "Qwen3-0.6B/tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+            "Qwen3-0.6B/tokenizer_config.json": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+            "Qwen3-0.6B/vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+        },
+    },
+    {
+        "key": "fsmn-vad",
+        "label": "语音端点检测 (fsmn-vad)",
+        "dir": GSV_DIR / "tools" / "asr" / "models" / "fsmn-vad",
+        "hf_cache": "models--funasr--fsmn-vad",
+        "urls": {
+            "hfmirror": "https://hf-mirror.com/funasr/fsmn-vad/resolve/main/{rel}",
+            "hf": "https://huggingface.co/funasr/fsmn-vad/resolve/main/{rel}",
+            "modelscope": "https://www.modelscope.cn/models/iic/speech_fsmn_vad_zh-cn-16k-common-pytorch/resolve/master/{rel}",
+        },
+        "files": {
+            "am.mvn": "df189fd5f4352df84a0fd464eeab4e450a5e645665d6b38f13c832492261a739",
+            "config.yaml": "486861ca26ddb79081663b6179cb204c6bfae71c52f04aafc48a9e9d8dde1e93",
+            "configuration.json": "7bce8867e37d55c3dd8f672695ced18077a2be199ea529a5d432d5350fc0acba",
+            "model.pt": "b3be75be477f0780277f3bae0fe489f48718f585f3a6e45d7dd1fbb1a4255fc5",
+        },
     },
 ]
 
@@ -458,3 +532,212 @@ def cleanup_cache() -> None:
         # 批次66: .part 是文件, rmtree(ignore_errors) 会静默删不掉
         # 批次83 (#15): 临时名已带 pid/uuid, 兜底扫前缀 + 兼容旧固定名
         _clear_parts(entry)
+
+
+# ---------------------------------------------------------------------------
+# 文件型模型 (ASR) 预取与校验
+# ---------------------------------------------------------------------------
+
+def _hf_hub_cache() -> Path | None:
+    """HF Hub 缓存根 (用于免重复下载地播种本地模型目录)。"""
+    p = os.environ.get("HUGGINGFACE_HUB_CACHE", "").strip()
+    if p:
+        return Path(p)
+    home = os.environ.get("HF_HOME", "").strip()
+    if home:
+        return Path(home) / "hub"
+    return Path.home() / ".cache" / "huggingface" / "hub"
+
+
+def _verified_path() -> Path:
+    """校验指纹文件 (数据目录内, 与运行时数据同生命周期)。"""
+    try:
+        from adr.core.config import adr_data_dir
+        base = Path(adr_data_dir())
+    except Exception:  # noqa: BLE001 - 数据目录不可推导时退回 GSV 目录
+        base = GSV_DIR
+    return base / "models_verified.json"
+
+
+def _load_verified() -> dict:
+    try:
+        return json.loads(_verified_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_verified(data: dict) -> None:
+    """原子写指纹文件 (失败不影响功能, 只意味着下次多算一遍哈希)。"""
+    p = _verified_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".part")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def _file_matches(path: Path, sha256: str) -> bool:
+    try:
+        return _sha256_file(path) == sha256
+    except OSError:
+        return False
+
+
+def _seed_from_hf_cache(entry: dict) -> dict:
+    """本地目录缺文件时, 从 HF 缓存快照播种 (免重复下载), 哈希通过才落地。
+
+    返回已落位文件的指纹 {rel: [size, mtime_ns]}; 快照不可用返回空 dict。
+    """
+    cache = _hf_hub_cache()
+    if cache is None:
+        return {}
+    snaps = cache / entry["hf_cache"] / "snapshots"
+    if not snaps.is_dir():
+        return {}
+    got: dict = {}
+    try:
+        candidates = [d for d in snaps.iterdir() if d.is_dir()]
+    except OSError:
+        return {}
+    for snap in candidates:
+        if not all((snap / rel).is_file() for rel in entry["files"]):
+            continue
+        # 先整套校验, 任何一项不符就换下一个快照 (避免把坏快照播种进来)
+        if not all(_file_matches(snap / rel, sha) for rel, sha in entry["files"].items()):
+            continue
+        target = Path(entry["dir"])
+        target.mkdir(parents=True, exist_ok=True)
+        for rel in entry["files"]:
+            src, dst = snap / rel, target / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(src, dst)          # 同卷硬链接, 零拷贝
+            except OSError:
+                shutil.copyfile(src, dst)  # 跨卷/不支持链接 → 复制
+            st = dst.stat()
+            got[rel] = [st.st_size, st.st_mtime_ns]
+        return got
+    return {}
+
+
+def _download_file(entry: dict, rel: str, sha256: str) -> Path:
+    """单文件下载 (多源 + 绕死代理重试 + sha256 校验)。"""
+    dest = Path(entry["dir"]) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    last_err: Exception | None = None
+    for _source, pattern in _ordered_sources(entry["urls"]):
+        url = pattern.format(rel=rel.replace(os.sep, "/"))
+        attempts = [(False, url)]
+        if urllib.request.getproxies():
+            attempts.append((True, url))
+        for no_proxy, u in attempts:
+            try:
+                _download(u, dest, sha256=sha256, no_proxy=no_proxy)
+                return dest
+            except Exception as e:  # noqa: BLE001 - 换源/绕代理重试
+                last_err = e
+    raise RuntimeError(f"{rel}: {last_err}")
+
+
+def _ensure_asr_entry(entry: dict, verified: dict) -> bool:
+    """确保单个文件型模型就位且校验通过。返回 True=就绪。"""
+    target = Path(entry["dir"])
+    fp = dict(verified.get(entry["key"]) or {})
+    missing: list[str] = []
+    for rel, sha in entry["files"].items():
+        p = target / rel
+        if p.is_file():
+            st = p.stat()
+            rec = fp.get(rel)
+            if rec and rec[0] == st.st_size and rec[1] == st.st_mtime_ns:
+                continue  # 上次已校验且文件未变
+            if _file_matches(p, sha):
+                fp[rel] = [st.st_size, st.st_mtime_ns]
+                continue
+            # 内容不符: 删除后重下 (截断/替换/介质损坏)
+            print(f"[model] 校验不通过, 重新下载: {entry['key']}/{rel}", flush=True)
+            p.unlink(missing_ok=True)
+        missing.append(rel)
+    if missing:
+        # 整目录缺失时优先从 HF 缓存播种; 只补播种后仍缺的文件
+        seeded = _seed_from_hf_cache(entry) if len(missing) == len(entry["files"]) else {}
+        if seeded:
+            fp.update(seeded)
+            missing = [r for r in missing if r not in seeded]
+        for rel in missing:
+            _set_state(key=entry["key"], stage="downloading", file=rel,
+                       downloaded=0, total=0)
+            _download_file(entry, rel, entry["files"][rel])
+            st = (target / rel).stat()
+            fp[rel] = [st.st_size, st.st_mtime_ns]
+    verified[entry["key"]] = fp
+    _save_verified(verified)
+    return all((target / rel).is_file() for rel in entry["files"])
+
+
+def asr_pending() -> list[str]:
+    """缺失的 ASR 模型 key (只看文件是否存在, 不算哈希 — 供预热阶段提示)。"""
+    return [
+        e["key"] for e in _ASR_MANIFEST
+        if not all((Path(e["dir"]) / rel).is_file() for rel in e["files"])
+    ]
+
+
+def ready_counts() -> tuple[int, int]:
+    """(已就绪模型组, 总组数): 控制台概览用, 只查存在性不读大文件。"""
+    groups = [e["marker"].exists() for e in _MANIFEST]
+    groups += [
+        all((Path(e["dir"]) / rel).is_file() for rel in e["files"])
+        for e in _ASR_MANIFEST
+    ]
+    return sum(1 for g in groups if g), len(groups)
+
+
+def asr_needs_work() -> bool:
+    """是否需要跑一次预取/校验 (廉价判据: 文件缺失或指纹过期, 不读大文件)。"""
+    try:
+        verified = _load_verified()
+    except Exception:  # noqa: BLE001
+        verified = {}
+    for e in _ASR_MANIFEST:
+        fp = verified.get(e["key"]) or {}
+        for rel in e["files"]:
+            p = Path(e["dir"]) / rel
+            if not p.is_file():
+                return True
+            try:
+                st = p.stat()
+            except OSError:
+                return True
+            rec = fp.get(rel)
+            if not (rec and rec[0] == st.st_size and rec[1] == st.st_mtime_ns):
+                return True
+    return False
+
+
+def ensure_asr_models() -> list[str]:
+    """确保 ASR 模型全部就位并完成哈希校验。返回失败项 (空=全部就绪)。
+
+    不抛异常: ASR 只服务训练链, 失败不应拖垮 TTS 预热 — 调用方记日志,
+    用户在训练时仍会走一次现场下载 (fasterwhisper_asr / funasr_asr 原逻辑)。
+    """
+    failed: list[str] = []
+    try:
+        with _bootstrap_lock():
+            verified = _load_verified()
+            for entry in _ASR_MANIFEST:
+                try:
+                    _set_state(key=entry["key"], stage="verifying", file=entry["label"])
+                    if not _ensure_asr_entry(entry, verified):
+                        failed.append(entry["key"])
+                except Exception as e:  # noqa: BLE001
+                    print(f"[model] {entry['key']} 预取失败: {e}", flush=True)
+                    failed.append(entry["key"])
+            _set_state(stage="done" if not failed else "failed",
+                       error="" if not failed else f"ASR 模型未就绪: {', '.join(failed)}")
+    except Exception as e:  # noqa: BLE001 - 锁超时等
+        print(f"[model] ASR 模型预取中止: {e}", flush=True)
+        failed = [e2["key"] for e2 in _ASR_MANIFEST]
+    return failed

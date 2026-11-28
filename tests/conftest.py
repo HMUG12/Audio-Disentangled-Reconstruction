@@ -26,6 +26,10 @@ def pytest_addoption(parser):
     )
 
 
+# 会话首次隔离时快照分块键的原始环境, 之后用于复位被直写污染的值
+_SESSION_TUNE_ENV: dict[str, str | None] | None = None
+
+
 @pytest.fixture(autouse=True)
 def _isolate_runtime(monkeypatch):
     """Runtime 闭环会直写 os.environ: 全局默认只监控, 并隔离模块状态与分块键。
@@ -36,12 +40,19 @@ def _isolate_runtime(monkeypatch):
     from adr.core import runtime
 
     monkeypatch.setenv("ADR_RUNTIME_AUTOTUNE", "0")
+    # 分块键按"本次会话启动时的环境"复位, 而不是按当前值:
+    # GSVEngine() 构造会 policy.apply() 直写 os.environ (本机有 policy.json 时),
+    # 若照抄当前值, 被污染的值会被 monkeypatch 还原并在后续测试里一直残留
+    # (test_runtime 曾因此整组失败)。会话快照只取一次, 之后的直写一律抹掉。
+    global _SESSION_TUNE_ENV
+    if _SESSION_TUNE_ENV is None:
+        _SESSION_TUNE_ENV = {k: os.environ.get(k) for k in runtime.TUNE_KEYS}
     for k in runtime.TUNE_KEYS:
-        if k in os.environ:
-            monkeypatch.setenv(k, os.environ[k])
-        else:   # 先 set 再 del: 让 monkeypatch 记下"原本不存在", 测试后被还原
-            monkeypatch.setenv(k, "x")
+        if _SESSION_TUNE_ENV.get(k) is None:
+            monkeypatch.setenv(k, "x")   # 先 set 再 del: 让 monkeypatch 记下"原本不存在"
             monkeypatch.delenv(k)
+        else:
+            monkeypatch.setenv(k, _SESSION_TUNE_ENV[k])
     monkeypatch.setattr(runtime, "_samples", deque(maxlen=runtime.WINDOW))
     monkeypatch.setattr(runtime, "_events", deque(maxlen=20))
     monkeypatch.setattr(runtime, "_applied", {})
@@ -70,23 +81,28 @@ def configs_dir() -> Path:
 # 依赖真实词典内容的测试用 HAS_DEFAULT_DICT 做跳过守卫; 本地/全量环境照常跑。
 # ---------------------------------------------------------------------------
 
-def _default_dict_ready() -> bool:
+def _default_dict_ready() -> tuple[bool, str]:
+    """返回 (是否可用, 不可用原因)。异常不再静默吞掉, 跳过时能看出是缺词典还是加载报错。"""
     try:
         from adr.data.phoneme_dict import load_default_phoneme_dict
 
-        return load_default_phoneme_dict().vocab_size > 6
-    except Exception:
-        return False
+        size = load_default_phoneme_dict().vocab_size
+        if size > 6:
+            return True, ""
+        return False, f"词典只有 {size} 个 token (缺 third_party/DiffSinger 词表)"
+    except Exception as e:  # noqa: BLE001 — 原因写进 skip 文案, 不静默
+        return False, f"加载音素词典失败: {type(e).__name__}: {e}"
 
 
-HAS_DEFAULT_DICT = _default_dict_ready()
+HAS_DEFAULT_DICT, _DICT_REASON = _default_dict_ready()
 
 
 @pytest.fixture
 def requires_default_dict():
-    """依赖真实音素词典的测试守卫: 词典缺失时跳过。"""
+    """依赖真实音素词典的测试守卫: 词典缺失时跳过并说明原因。"""
     if not HAS_DEFAULT_DICT:
-        pytest.skip("默认音素词典在 third_party/DiffSinger (不入库), 干净检出下不可用")
+        pytest.skip(f"默认音素词典不可用 ({_DICT_REASON}), "
+                    "third_party/DiffSinger 不入库, 干净检出下属预期")
 
 
 @pytest.fixture

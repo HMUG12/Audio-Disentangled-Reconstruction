@@ -7,7 +7,7 @@
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,7 @@ use std::os::windows::process::CommandExt;
 
 use crate::config::{adr_data_dir, env_overrides, shell_config};
 use crate::lifecycle::{
-    kill_current, kill_tree, proc_log, supervise, wait_healthy, Phase, ServerState,
+    kill_current, kill_tree, proc_log, supervise, wait_healthy, Phase, ServerState, WaitOutcome,
 };
 use crate::system::cpu_auto_compat;
 #[cfg(windows)]
@@ -121,6 +121,12 @@ pub(crate) fn launch_blocking(
         if let Some(t) = app.tray_by_id("adr-tray") {
             let _ = t.set_tooltip(Some("ADR Studio 引擎启动失败"));
         }
+        // 超时/失败必须回退并报警: 否则用户停在加载页无从自救
+        crate::lifecycle::fallback_to_prewarm(
+            &app,
+            "进入控制台失败",
+            "引擎启动失败或超时 (探活 180s), 已退回预热页; 请检查日志后点「重试」",
+        );
         return Err("引擎启动失败或超时 (探活 180s), 请检查 Python 环境后重试".into());
     };
 
@@ -167,7 +173,17 @@ pub(crate) fn start_and_wait(
     }
     // 批次66: 控制台页导航带 api_key (页面从 ?api_key= 读 key)
     let key = console_key_query();
-    navigate(window, &format!("{target}{key}"));
+    let nav_url = format!("{target}{key}");
+    // 服务健康不等于引擎已加载 (冷启动/训练后要 1~2 分钟): 还在预热就停在
+    // 加载页等就绪, 避免直接落进"引擎未加载"的控制台。
+    // 2026-11-28: 只要引擎未就绪就等 (含 loading=false 的启动空窗与 failed),
+    // 否则会直接落进"引擎未加载"的控制台。
+    match crate::lifecycle::engine_ready_state(&base) {
+        Some((false, _)) => {
+            crate::lifecycle::navigate_when_engine_ready(app.clone(), base.clone(), nav_url);
+        }
+        _ => navigate(window, &nav_url),
+    }
     Some((child, target, started))
 }
 
@@ -202,7 +218,32 @@ pub(crate) fn key_query(raw: &str) -> String {
 
 /// 启动 sidecar 并探活 (不导航, 预热流程与 launch_console 共用)。
 /// 成功后写 pid/base_url; 返回 (子进程, 启动时刻); 失败返回 None。
+///
+/// 端口冲突 (服务端退出码 98) 单独处理: 记入黑名单并换端口重试, 最多 3 次,
+/// 不计入 supervise 的普通崩溃计数。
 pub(crate) fn start_server(
+    window: &Option<WebviewWindow>,
+    state: &State<ServerState>,
+) -> Option<(Child, Instant)> {
+    for attempt in 1..=3 {
+        if let Some(v) = start_server_once(window, state) {
+            return Some(v);
+        }
+        if !LAST_PORT_CONFLICT.swap(false, Ordering::Relaxed) {
+            return None;
+        }
+        if attempt == 3 {
+            proc_log("port", "连续 3 次端口冲突, 放弃自动换端口");
+            update_status(window, "端口连续冲突, 请检查是否有其他程序占用端口后重试");
+            return None;
+        }
+        update_status(window, &format!("端口被抢占, 正在换端口重试 ({attempt}/3)…"));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    None
+}
+
+fn start_server_once(
     window: &Option<WebviewWindow>,
     state: &State<ServerState>,
 ) -> Option<(Child, Instant)> {
@@ -329,7 +370,8 @@ pub(crate) fn start_server(
 
     let health_path = "/api/adr/v1/health";
     update_status(window, "引擎加载中… 首次启动导入 torch/CUDA 较慢");
-    if !wait_healthy(&base, health_path, window) {
+    let outcome = wait_healthy(&base, health_path, window, Some(&mut child));
+    if !matches!(outcome, WaitOutcome::Healthy) {
         kill_tree(child.id());
         let _ = child.wait();
         // 所有权校验 (批次28 复审 P2, 对齐 supervise 让位规则):
@@ -340,8 +382,39 @@ pub(crate) fn start_server(
             // 不变式 (批次37): pid 清零 → Stopped
             state.set_phase(Phase::Stopped);
         }
-        update_status(window, "启动超时, 请检查 Python 环境 (180s 探活超时)");
+        if let WaitOutcome::Exited(code) = outcome {
+            // 服务端在最前面就 bind 了端口; 98 = 端口被抢, 换端口重试即可,
+            // 其余退出码按普通启动失败处理。
+            if code == Some(PORT_CONFLICT_EXIT) {
+                LAST_PORT_CONFLICT.store(true, Ordering::Relaxed);
+                if let Ok(mut v) = BLOCKED_PORTS.lock() {
+                    if !v.contains(&port) {
+                        v.push(port);
+                    }
+                }
+                proc_log("port", &format!("端口 {port} 冲突 (服务端退出码 98), 已加入黑名单"));
+            } else {
+                update_status(window, &format!(
+                    "引擎启动失败 (退出码 {})",
+                    code.map(|c| c.to_string()).unwrap_or_else(|| "-".into())
+                ));
+            }
+        } else {
+            update_status(window, "启动超时, 请检查 Python 环境 (180s 探活超时)");
+        }
         return None;
+    }
+    // 探活期间被别人接管 (用户点「返回启动器」/ 另一入口重开): 本进程已不属于
+    // 当前状态。杀掉自己, 不再导航 — 否则会把已经回到启动器的用户又拽进控制台。
+    if state.pid.load(Ordering::Relaxed) != child.id() {
+        proc_log("sidecar", &format!(
+            "pid={} 探活成功但已被接管, 收掉本进程不导航", child.id()));
+        kill_tree(child.id());
+        let _ = child.wait();
+        return None;
+    }
+    if let Ok(mut v) = BLOCKED_PORTS.lock() {
+        v.clear();
     }
     Some((child, Instant::now()))
 }
@@ -496,17 +569,44 @@ fn find_python_on_path() -> Option<PathBuf> {
 /// NEKO GPT-SoVITS provider 默认 API 端口 (adr.server 默认端口一致, 零配置直连)。
 const ADR_PREFERRED_PORT: u16 = 9881;
 
+/// 服务端端口冲突退出码 (与 adr/server/__main__.py 的 PORT_CONFLICT_EXIT 一致)。
+const PORT_CONFLICT_EXIT: i32 = 98;
+
+/// 上一次启动是否因端口冲突失败 (换端口重试的判据, 消费即清)。
+static LAST_PORT_CONFLICT: AtomicBool = AtomicBool::new(false);
+
+/// 本次会话内已被证实抢不到/冲突过的端口 — 重选端口时绕开。
+static BLOCKED_PORTS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+
+fn port_blocked(port: u16) -> bool {
+    BLOCKED_PORTS
+        .lock()
+        .map(|v| v.contains(&port))
+        .unwrap_or(false)
+}
+
 /// 探测固定端口当前能否绑定 (绑定后立即释放), 绑定地址与监听 host 一致。
 /// 探测与 uvicorn 实际绑定间的 TOCTOU 竞态可接受 (壳守护失败会报错并拉起重试)。
+/// 已被标记冲突的端口直接视为不可用, 避免"条件不变再失败一次"。
 fn probe_fixed_port(port: u16, host: &str) -> bool {
+    if port_blocked(port) {
+        return false;
+    }
     TcpListener::bind((host, port)).is_ok()
 }
 
 /// 取一个随机空闲 TCP 端口 (绑定后立即释放, 与 uvicorn 绑定间的竞态可忽略)。
 fn free_tcp_port() -> Option<u16> {
-    TcpListener::bind(("127.0.0.1", 0))
-        .ok()?
-        .local_addr()
-        .ok()
-        .map(|a| a.port())
+    let blocked = BLOCKED_PORTS.lock().map(|v| v.clone()).unwrap_or_default();
+    for _ in 0..20 {
+        let p = TcpListener::bind(("127.0.0.1", 0))
+            .ok()?
+            .local_addr()
+            .ok()?
+            .port();
+        if !blocked.contains(&p) {
+            return Some(p);
+        }
+    }
+    None
 }

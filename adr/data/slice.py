@@ -143,6 +143,13 @@ def slice_audio(
             waveform=waveform,
             sample_rate=sr,
         )]
+    if duration < config.min_sec:
+        # 批次100 (P3-04): 整段短于最小切分长度时不再静默返回空列表 —
+        # 调用方 (训练/ASR) 需要能区分"音频太短"与"切片算法没产出"。
+        log.warning(
+            f"Audio too short: {duration:.2f}s < min {config.min_sec:.2f}s, "
+            f"nothing to slice")
+        return []
 
     # 检测静音段
     silence_segments = detect_silence_segments(
@@ -169,10 +176,12 @@ def slice_audio(
     slices = []
     slice_idx = 0
     cur_start = 0.0
+    dropped_sec = 0.0   # 批次100 (P3-04): 被丢弃的过短段总时长, 收尾统一告警
 
     for cut in cut_points + [duration]:
         segment_dur = cut - cur_start
         if segment_dur < config.min_sec:
+            dropped_sec += segment_dur
             continue
         elif segment_dur <= config.max_sec:
             # 整段作为一个切片
@@ -197,6 +206,7 @@ def slice_audio(
                 start_sample = int(sub_start * sr)
                 end_sample = int(sub_end * sr)
                 if end_sample - start_sample < sr * config.min_sec:
+                    dropped_sec += sub_end - sub_start
                     continue
                 slices.append(AudioSlice(
                     index=slice_idx,
@@ -207,6 +217,12 @@ def slice_audio(
                 ))
                 slice_idx += 1
             cur_start = cut
+
+    if dropped_sec > 0:
+        # 批次100 (P3-04): 尾段/过短段被丢弃要说清楚, 不再静默少切片
+        log.warning(
+            f"  Dropped {dropped_sec:.2f}s of audio shorter than "
+            f"{config.min_sec:.2f}s (tail/edge segments)")
 
     if progress:
         log.info(f"  Generated {len(slices)} slices")

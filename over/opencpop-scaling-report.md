@@ -117,7 +117,7 @@
 - **建议**: 生产环境应用真实 vocoder (BigVGAN) 做 wav 早停
 
 ### 8. M3.5 真实 BigVGAN 接入 (2026-08-10 验证)
-- 改造 [WavQualityCallback](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py): 增加 `vocoder_path` 参数 + 懒加载缓存
+- 改造 [WavQualityCallback](../adr/training/callbacks.py): 增加 `vocoder_path` 参数 + 懒加载缓存
 - 缓存机制: 首次 epoch 加载 BigVGAN (7.1s), 后续 epoch 直接复用 (~0.74s/sample)
 - 验证: 50 样本 + 2 epoch, `--vocoder-path F:\ADR_data\bigvgan`
 - **真实 wav 指标 (50 样本, BigVGAN 推理)**:

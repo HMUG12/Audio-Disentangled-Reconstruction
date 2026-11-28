@@ -301,6 +301,21 @@ def run_checks(fix: bool = False) -> dict:
         "首次启动会自动下载 (国内可设 HF_ENDPOINT=https://hf-mirror.com); "
         "下载失败请检查网络/磁盘后重启服务")
 
+    # 5b. ASR 模型 (训练链 2/7 用: whisper medium / Fun-ASR-Nano / fsmn-vad)
+    # 首启预热会一并下载并做 sha256 校验, 缺失只影响训练, 不进 fail。
+    try:
+        from adr.models import gsv_bootstrap
+        asr_miss = gsv_bootstrap.asr_pending()
+        add("asr_models", "训练用语音识别模型",
+            "ok" if not asr_miss else "warn",
+            "已就绪 (whisper medium / Fun-ASR-Nano / fsmn-vad)"
+            if not asr_miss else f"未就绪: {', '.join(asr_miss)}",
+            hint=None if not asr_miss else
+            "首次启动会自动下载并校验; 训练开始时还会重试一次")
+    except Exception as e:  # noqa: BLE001 - 自检项不应让整份体检失败
+        add("asr_models", "训练用语音识别模型", "info", f"无法检查: {e}")
+
+
     # 6. 音色档案完整性 (ref 存在 / 时长 3~10s / meta 权重路径) --------
     vissues: list[str] = []
     vfixed: list[str] = []

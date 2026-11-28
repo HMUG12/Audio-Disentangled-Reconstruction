@@ -171,3 +171,51 @@ def test_settings_page_and_dict_exempt_from_api_key(tmp_path, monkeypatch):
     assert c.get("/i18n-settings.js").status_code == 200
     assert c.get("/api/adr/v1/settings").status_code == 401
 
+
+# ---------------------------------------------------------------------------
+# 导出密码保护下调需二次验证 (批次100 / P1-02)
+# ---------------------------------------------------------------------------
+
+def _turn_protect_on(client):
+    r = client.put("/api/adr/v1/settings",
+                   json={"security": {"protect_export": True}})
+    assert r.status_code == 200 and r.json()["security"]["protect_export"] is True
+
+
+def test_weaken_protect_requires_password(client):
+    """protect_export=True 后, 无密码关闭必须 403 且开关保持开。"""
+    _turn_protect_on(client)
+    r = client.put("/api/adr/v1/settings",
+                   json={"security": {"protect_export": False}})
+    assert r.status_code == 403
+    assert client.get("/api/adr/v1/settings").json()["security"]["protect_export"] is True
+
+
+def test_weaken_protect_wrong_password_rejected(client, monkeypatch):
+    _turn_protect_on(client)
+    from adr.server import local_account
+    monkeypatch.setattr(local_account, "verify_password", lambda p: False)
+    r = client.put("/api/adr/v1/settings",
+                   json={"security": {"protect_export": False}},
+                   headers={"x-adr-password": "wrong"})
+    assert r.status_code == 403
+    assert client.get("/api/adr/v1/settings").json()["security"]["protect_export"] is True
+
+
+def test_weaken_protect_with_password_ok(client, monkeypatch):
+    _turn_protect_on(client)
+    from adr.server import local_account
+    monkeypatch.setattr(local_account, "verify_password", lambda p: p == "right")
+    r = client.put("/api/adr/v1/settings",
+                   json={"security": {"protect_export": False}},
+                   headers={"x-adr-password": "right"})
+    assert r.status_code == 200
+    assert r.json()["security"]["protect_export"] is False
+
+
+def test_reset_settings_requires_password_when_protected(client):
+    """恢复默认会把保护关掉, 同样属于降级: 需要密码。"""
+    _turn_protect_on(client)
+    assert client.delete("/api/adr/v1/settings").status_code == 403
+    assert client.get("/api/adr/v1/settings").json()["security"]["protect_export"] is True
+

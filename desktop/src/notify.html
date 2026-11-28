@@ -28,15 +28,17 @@
   body {
     font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     color: var(--txt); overflow: hidden; user-select: none;
-    padding: 10px;
+    padding: 0;
   }
+  /* 桌面顶端全宽横幅: 顶部与屏幕齐平, 只给底部留圆角 */
   .card {
-    position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) 24px;
-    gap: 12px; align-items: start; height: 100%;
-    padding: 16px 14px 18px 18px; border-radius: 14px;
+    position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) 28px;
+    gap: 14px; align-items: center; height: 100%;
+    padding: 12px 24px 13px 22px; border-radius: 0 0 14px 14px;
     /* 无边框: 透明窗口下描边会被看成"方框", 只用阴影与左侧色条区分层级 */
-    background: var(--card); border: none; box-shadow: var(--shadow);
-    overflow: hidden; animation: drop .34s cubic-bezier(.2, .9, .25, 1) both;
+    background: var(--card); border: none;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .22);
+    overflow: hidden; animation: drop .3s cubic-bezier(.2, .9, .25, 1) both;
     cursor: pointer;
   }
   /* 左侧等级光条 */
@@ -54,15 +56,15 @@
   .card[data-level="ok"] { --accent: var(--ok); }
   .card[data-level="info"] { --accent: var(--info); }
   .ic {
-    position: relative; z-index: 1; width: 34px; height: 34px; border-radius: 10px;
-    display: grid; place-items: center; font-size: 16px; font-weight: 800;
+    position: relative; z-index: 1; width: 40px; height: 40px; border-radius: 11px;
+    display: grid; place-items: center; font-size: 18px; font-weight: 800;
     color: var(--accent, var(--info)); background: var(--chip-bg);
     border: 1px solid var(--line);
   }
-  .tx { position: relative; z-index: 1; min-width: 0; }
-  .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+  .tx { position: relative; z-index: 1; min-width: 0; max-width: 1180px; }
+  .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
   .ttl {
-    font-size: 13.5px; font-weight: 700; letter-spacing: .2px;
+    font-size: 14.5px; font-weight: 700; letter-spacing: .2px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .tag {
@@ -71,13 +73,20 @@
     border-radius: 999px; padding: 2px 7px; border: 1px solid var(--line);
   }
   .bd {
-    font-size: 12px; line-height: 1.65; color: var(--sub);
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    font-size: 12.5px; line-height: 1.6; color: var(--sub);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     word-break: break-word;
   }
+  /* 具体信息行: 退出码 / 日志路径 / 触发时间等, 单行省略 */
+  .dt {
+    margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--sub);
+    opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .dt[hidden] { display: none; }
   .x {
-    position: relative; z-index: 2; font: inherit; font-size: 17px; line-height: 1;
-    width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
+    position: relative; z-index: 2; font: inherit; font-size: 19px; line-height: 1;
+    width: 28px; height: 28px; border-radius: 8px; cursor: pointer;
     color: var(--x); background: transparent; border: none;
     transition: background .15s, color .15s;
   }
@@ -101,6 +110,7 @@
   <div class="tx">
     <div class="hd"><span class="ttl" id="ttl">通知</span><span class="tag" id="tag">错误</span></div>
     <p class="bd" id="bd"></p>
+    <p class="dt" id="dt" hidden></p>
   </div>
   <button class="x" id="x" title="关闭" aria-label="关闭">×</button>
   <i class="life" id="life"></i>
@@ -115,6 +125,7 @@
   const card = document.getElementById("card");
   const ttl = document.getElementById("ttl");
   const bd = document.getElementById("bd");
+  const dt = document.getElementById("dt");
   const tag = document.getElementById("tag");
   const ic = document.getElementById("ic");
   const life = document.getElementById("life");
@@ -135,7 +146,9 @@
     else window.close();
   }
 
-  // 持续 2s 的警示音: 分级音色循环播放, 2s 后强制停止 (点击关闭也立即停)
+  // 持续 2.6s 的警示音: 分级音色循环播放, 到时强制停止 (点击关闭也立即停)。
+  // 2026-11-28: 音量 0.5 → 1.0 — 用户反馈"提示声音不够大", 提示框在桌面顶端时
+  // 用户常在看别处, 太轻的提示音容易被完全忽略。
   let ring = null;
   function stopRing() {
     if (!ring) return;
@@ -147,12 +160,12 @@
     const name = level === "err" ? "err" : (level === "warn" ? "warn" : "notify");
     try {
       const a = new Audio("assets/sfx/" + name + ".wav");
-      a.volume = 0.5;
+      a.volume = 1.0;
       a.loop = true;
       const p = a.play();
       if (p && p.catch) p.catch(function () {});
       ring = a;
-      setTimeout(stopRing, 2000);
+      setTimeout(stopRing, 2600);
     } catch (_) {}
   }
 
@@ -163,6 +176,10 @@
     tag.textContent = (TAGS[lang()] || TAGS.zh)[level];
     ttl.textContent = (p && p.title) || "ADR Studio";
     bd.textContent = (p && p.body) || "";
+    // 具体信息行: 调用方没给时退回"提示时间", 避免空行
+    const info = (p && p.detail) || ("提示时间 " + new Date().toLocaleTimeString("zh-CN"));
+    dt.textContent = info;
+    dt.hidden = !info;
     // 重启下滑 + 倒计时动画 (复用窗口时也重新播放入场)
     card.style.animation = "none";
     void card.offsetWidth;
@@ -177,20 +194,27 @@
 
   function load() {
     if (!T || !T.core) return;
-    T.core.invoke("notify_payload").then(render).catch(function () {});
+    // 预建窗口启动时没有内容: 不要渲染空横幅 (否则会提前播一次提示音)
+    T.core.invoke("notify_payload").then(function (p) { if (p) render(p); }).catch(function () {});
   }
 
-  // Rust 侧复用窗口时用 eval 调这个刷新内容
-  window.__adrNotify = load;
+  // Rust 侧复用窗口时用 eval 直接传入完整内容 (含 detail); 无参时回读当前条
+  window.__adrNotify = function (payload) {
+    if (payload) render(payload);
+    else load();
+  };
   document.getElementById("x").addEventListener("click", function (e) {
     e.stopPropagation();
     close();
   });
-  // 点击通知主体 → 唤起主窗口并关闭 (x 除外)
+  // 点击通知主体 → 唤起主窗口; 由 Rust 的 finish_notice 收尾并续播下一条
+  // (这里不能再调 notify_close, 否则会连跳两条)
   card.addEventListener("click", function (e) {
     if (e.target.id === "x") return;
+    clearTimeout(timer);
+    stopRing();
     if (T && T.core) T.core.invoke("notify_focus_main").catch(function () {});
-    close();
+    else close();
   });
 
   if (T && T.core) load();

@@ -663,6 +663,11 @@ function pollWork() {
         $("wTitle").textContent = I.t("easy.w_interrupt_title");
         $("wMsg").textContent = I.t("easy.w_interrupt_msg");
         addRetryBtn();
+      } else if (d.state === "rejected") {
+        /* 素材不合格 ≠ 训练失败: 明确告诉用户换素材, 而不是"中断了" */
+        $("wTitle").textContent = I.t("easy.w_reject_title");
+        $("wMsg").textContent = I.t("easy.w_reject_msg");
+        addRetryBtn();
       } else if (d.state === "failed") {
         $("wTitle").textContent = I.t("easy.w_interrupt_title");
         $("wMsg").textContent = I.t("easy.w_interrupt_msg");

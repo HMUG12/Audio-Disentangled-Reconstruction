@@ -51,19 +51,24 @@ UPLOAD_DIR = OUTPUT_DIR / "uploads"
 # F11: 训练进程登记 — sidecar 崩溃后由下一进程据此回收孤儿训练
 TRAIN_PID_FILE = OUTPUT_DIR / "train.pid"
 # 2h 兜底; 批次66: 真正生效 (reader 线程起看门狗定时强杀), 可用环境变量放宽
-def _parse_timeout(raw: str | None, default: float = 7200.0) -> float:
+def _parse_timeout(raw: str | None, default: float = 7200.0,
+                   label: str = "ADR_TRAIN_TIMEOUT") -> float:
     """批次66: 非法/非正/非有限值回落默认并告警, 不让坏环境变量拖垮导入或秒杀训练。"""
     try:
         v = float(raw) if raw is not None else default
     except ValueError:
         v = math.nan
     if not (math.isfinite(v) and v > 0):
-        logger.warning("ADR_TRAIN_TIMEOUT=%r 非法, 回落 %.0fs", raw, default)
+        logger.warning("%s=%r 非法, 回落 %.0fs", label, raw, default)
         return default
     return v
 
 
 TRAIN_TIMEOUT = _parse_timeout(os.environ.get("ADR_TRAIN_TIMEOUT"))
+
+# 素材不合格 (而非训练失败) 的退出码, 与 scripts/gsv_finetune.REJECT_EXIT 一致。
+# 训练脚本在 ASR 片段检查不通过时以 42 退出, 前端显示"素材未通过检查"。
+TRAIN_REJECT_EXIT = 42
 
 
 def _resolve_upload_audio(raw: str) -> Path:
@@ -232,13 +237,16 @@ def _profile_count() -> int:
 
 
 def _model_stats() -> dict:
+    """模型就绪统计 (控制台概览): 引擎实际依赖的模型组。
+
+    改为统计真正用到的组 (GSV 底模 / G2PW / whisper / Fun-ASR-Nano / fsmn-vad);
+    旧实现统计 hub.PRETRAINED_REGISTRY (bigvgan/wavlm, 早期架构遗留), 当前链路
+    不用它们, 面板会永远显示 0/3, 与"首启已下齐"自相矛盾。
+    """
     try:
-        from adr.models.hub import PRETRAINED_REGISTRY, get_hub
-        hub = get_hub()
-        return {
-            "cached": sum(1 for n in PRETRAINED_REGISTRY if hub.is_downloaded(n)),
-            "total": len(PRETRAINED_REGISTRY),
-        }
+        from adr.models import gsv_bootstrap
+        ok, total = gsv_bootstrap.ready_counts()
+        return {"cached": ok, "total": total}
     except Exception:
         return {"cached": 0, "total": 0}
 
@@ -262,6 +270,8 @@ def _runtime_usage() -> dict:
             "stream": use.get("last_stream"),
             "today_synth_sec": use.get("today_synth_sec", 0.0),
             "today_synth_count": use.get("today_synth_count", 0),
+            # 最近一次合成的原始响度/自动增益 (声音偏小提示用, 只读)
+            "synth_level": gsv_engine.synth_level_state(),
             "uptime_sec": round(time.time() - _BOOT_T0, 1),
         }
     except Exception:
@@ -324,7 +334,7 @@ def system_stats():
 
 _train_lock = threading.Lock()
 _train: dict = {
-    "state": "idle",     # idle | running | done | failed | stopped
+    "state": "idle",     # idle | running | done | rejected | failed | stopped
     "proc": None,
     "gate": None,
     "exp": "",
@@ -334,6 +344,7 @@ _train: dict = {
     "exit_code": None,
     "early_stop": False,
     "stage": "",         # F5: gsv_finetune 的 [[STAGE]] 当前步骤 (前端直显)
+    "audio_warning": "",  # 录音音量过低提示 (训练可继续, 前端弹桌面横幅)
     "bind_voice": "",    # 批次50: 绑定目标 (收尾相似度结算用)
     "degraded": None,    # 批次50: 收尾退化门结果 {new_sim, old_sim} | None
     "run_id": 0,         # 批次66: 每轮自增代号, 旧 reader 线程据此不碰新一轮状态
@@ -467,6 +478,7 @@ def _train_snapshot() -> dict:
                             else None),
             "exit_code": _train["exit_code"],
             "stage": _train.get("stage", ""),
+            "audio_warning": _train.get("audio_warning", ""),
             "early_stop": _train["early_stop"],
             "bind_voice": _train.get("bind_voice", ""),
             "degraded": _train.get("degraded"),
@@ -476,6 +488,8 @@ def _train_snapshot() -> dict:
                        "recipe": it["recipe"], "bind_voice": it["bind_voice"],
                        "created_at": it["created_at"]} for it in _train_queue],
             "queue_depth": len(_train_queue),
+            # 每轮训练的完整日志文件 (本地磁盘, 方便复盘; 前端可提示路径)
+            "log_file": _train.get("log_file", ""),
         }
     entries = _gate_entries(snap["exp"]) if snap["exp"] else []
     base = next((e for e in entries if e.get("kind") == "zero_shot"), None)
@@ -529,9 +543,38 @@ def _stop_proc(p: subprocess.Popen | None, timeout: float = 10) -> None:
 _SENSITIVE_ENV = ("ADR_TTS_API_KEY", "ADR_API_KEY", "ADR_ALLOW_QUERY_API_KEY",
                   "ADR_ADMIN_PASSWORD", "ADR_ACCOUNT_PASSWORD")
 
+# 训练/下载子进程继承的代理变量。开发机常残留已关闭的本地代理
+# (如 HTTP_PROXY=http://127.0.0.1:44444), 子进程下载模型时直接 ProxyError。
+_PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                   "http_proxy", "https_proxy", "all_proxy")
+
+
+def _proxy_reachable(url: str) -> bool:
+    """代理是否可用: 仅探活本机代理; 远端代理交给实际请求再报错。"""
+    try:
+        from urllib.parse import urlparse
+        u = urlparse(url if "://" in url else "http://" + url)
+        host = (u.hostname or "").strip().lower()
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            return True
+        import socket as _socket
+        with _socket.create_connection((host, u.port or 80), timeout=0.4):
+            return True
+    except Exception:  # noqa: BLE001 - 探活失败即视为不可用
+        return False
+
 
 def _child_env(extra: dict | None = None) -> dict:
     e = {k: v for k, v in os.environ.items() if k not in _SENSITIVE_ENV}
+    # 本机代理不通就摘掉, 否则子进程联网必然 ProxyError; 同时保证回环直连。
+    for k in _PROXY_ENV_KEYS:
+        v = e.get(k)
+        if v and not _proxy_reachable(v):
+            logger.warning("子进程代理不可达, 已忽略: %s=%s", k, v)
+            e.pop(k, None)
+    no_proxy = (e.get("NO_PROXY") or e.get("no_proxy") or "").strip()
+    loop = "127.0.0.1,localhost,::1"
+    e["NO_PROXY"] = f"{no_proxy},{loop}" if no_proxy else loop
     e.update({"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
               "PYTHONUNBUFFERED": "1"})
     if extra:
@@ -578,14 +621,21 @@ def _redact_log_line(line: str) -> str:
 
 
 def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
-                  run_id: int | None = None) -> None:
+                  run_id: int | None = None, run_log: Path | None = None) -> None:
     """后台读训练 stdout → 日志环形缓冲; EOF 后收割退出码并收尾门禁。
 
     批次66: 只收尾本轮自己的 proc/gate; 所有 _train 读写持锁且校验 run_id,
-    旧 reader 迟到时不会覆盖/杀掉新一轮。TRAIN_TIMEOUT 看门狗超时强杀。"""
+    旧 reader 迟到时不会覆盖/杀掉新一轮。TRAIN_TIMEOUT 看门狗超时强杀。
+    2026-11-28: 同时把原始行追加到本轮日志文件 (``run_log``), 供事后复盘。"""
     if run_id is None:
         with _train_lock:
             run_id = _train["run_id"]
+    log_fh = None
+    if run_log is not None:
+        try:
+            log_fh = open(run_log, "a", encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - 落盘失败不影响训练
+            logger.warning("训练日志文件打开失败: %s", run_log, exc_info=True)
 
     def _mine() -> bool:  # 调用方须持 _train_lock
         return _train["run_id"] == run_id
@@ -612,6 +662,12 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
             line = line.rstrip()
             if not line:
                 continue
+            if log_fh is not None:
+                try:
+                    log_fh.write(line + "\n")
+                    log_fh.flush()
+                except Exception:  # noqa: BLE001
+                    log_fh = None
             line = _redact_log_line(line)  # S4: 前端日志环不留路径/ASR 原文
             with _train_lock:
                 if not _mine():
@@ -621,6 +677,9 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
                 # 不再只能看滚动日志猜进度
                 if line.startswith("[[STAGE]]"):
                     _train["stage"] = line[len("[[STAGE]]"):].strip()
+                # 素材音量过低: 不中断训练, 只带上横幅文案给前端
+                if line.startswith("[warn] 录音音量偏低"):
+                    _train["audio_warning"] = line[len("[warn] "):].strip()
                 if "收到训练门禁早停信号" in line:
                     _train["early_stop"] = True
         rc = proc.wait()
@@ -636,6 +695,12 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
         watchdog.cancel()
         watchdog.join()  # 批次66: 已触发时等它写完 [timeout] 日志再收尾
         _clear_train_pid(proc.pid)  # F11: 正常收尾后清登记
+        if log_fh is not None:
+            try:
+                log_fh.write(f"\n# 训练结束: exit={rc}\n")
+                log_fh.close()
+            except Exception:  # noqa: BLE001
+                pass
     # F5: 门禁子进程若提前死亡 (OOM/脚本错), 训练会失去早停保护 — 明示出来
     gate_rc = gate.poll() if gate is not None else None
     if gate is not None and gate_rc not in (None, 0):
@@ -649,7 +714,15 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
             return
         _train["exit_code"] = rc
         if _train["state"] == "running":
-            _train["state"] = "done" if rc == 0 else "failed"
+            if rc == TRAIN_REJECT_EXIT:
+                # 素材问题 ≠ 训练失败: 单独状态, 前端提示换素材而不是"重试"
+                _train["state"] = "rejected"
+                _train["stage"] = "素材检查未通过"
+                _train["logs"].append(
+                    "[reject] 素材未通过检查 — 请更换更长、更清晰的单人语音 "
+                    "(建议 ≥1 分钟, 减少背景音乐/静音) 后重试")
+            else:
+                _train["state"] = "done" if rc == 0 else "failed"
         if read_err:
             _train["logs"].append(f"[abort] 日志读取异常: {read_err}")
         _train["gate"] = None
@@ -678,6 +751,22 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
         _drain_train_queue()
     except Exception:
         logger.warning("启动排队训练失败", exc_info=True)
+
+    # 训练前释放了推理引擎; 本轮结束后若没有排队任务, 主动后台预热一次 —
+    # 否则引擎一直处于未加载状态, 返回启动器/进控制台都像"后端掉了"。
+    with _train_lock:
+        busy = _train["state"] in ("running", "starting") or bool(_train_queue)
+    if not busy:
+        try:
+            from adr.models import gsv_engine as _gsv
+            if not _gsv.is_ready() and not _gsv.is_loading():
+                threading.Thread(target=_gsv.prewarm, args=(None,), daemon=True,
+                                 name="adr-engine-reload").start()
+                with _train_lock:
+                    if _mine():
+                        _train["logs"].append("[engine] 训练结束后重新预热引擎")
+        except Exception:
+            logger.warning("训练后重新预热引擎失败", exc_info=True)
 
 
 class TrainStartReq(BaseModel):
@@ -760,6 +849,35 @@ def _prepare_train(body: TrainStartReq) -> dict:
             "bind_voice": bind_voice, "gate_on": bool(body.gate_on), "cmd": cmd}
 
 
+def _train_log_dir() -> Path:
+    """每轮训练的日志目录: ``<数据目录>/logs/train`` (追加归档, 不轮转)。
+
+    内存日志环只有最后 80 行且重启即空; 训练失败后想复盘完整过程, 必须落盘。
+    """
+    try:
+        from adr.core.config import adr_data_dir
+        return adr_data_dir() / "logs" / "train"
+    except Exception:  # noqa: BLE001 - 数据目录不可用时退回默认输出目录
+        return OUTPUT_DIR / "logs"
+
+
+def _new_train_log(exp: str) -> Path | None:
+    """创建本轮训练日志文件并写头 (命令参数脱敏, 不落音频绝对路径)。"""
+    try:
+        d = _train_log_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"{exp}_{time.strftime('%Y%m%d_%H%M%S')}.log"
+        with open(p, "w", encoding="utf-8", errors="replace") as f:
+            f.write("# ADR 训练日志\n")
+            f.write(f"# 时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"# 实验: {exp}\n")
+            f.write("# 命令: python -u scripts/gsv_finetune.py <audio> (参数已脱敏)\n\n")
+        return p
+    except Exception:  # noqa: BLE001 - 日志落盘失败不影响训练
+        logger.warning("训练日志文件创建失败", exc_info=True)
+        return None
+
+
 def _spawn_train(prep: dict) -> str | None:
     """起一轮训练 (阻塞: 释引擎 → 起门禁 → Popen → 起 reader)。
 
@@ -806,15 +924,18 @@ def _spawn_train(prep: dict) -> str | None:
         _stop_proc(gate_proc)  # 回滚门禁, 不留孤儿
         return f"训练进程启动失败: {e}"
 
+    run_log = _new_train_log(exp)
     with _train_lock:
         run_id = _train["run_id"] + 1
         reader = threading.Thread(target=_train_reader,
-                                  args=(proc, gate_proc, run_id), daemon=True)
+                                  args=(proc, gate_proc, run_id, run_log), daemon=True)
         _train.update(state="running", proc=proc, gate=gate_proc, exp=exp,
                       recipe=prep["recipe"], epochs=prep["epochs"],
                       started_at=time.time(), exit_code=None, early_stop=False,
                       stage="准备中", bind_voice=prep["bind_voice"],
-                      degraded=None, run_id=run_id, reader=reader)
+                      degraded=None, run_id=run_id, reader=reader,
+                      audio_warning="",
+                      log_file=str(run_log) if run_log else "")
         _train["logs"].clear()
         # S4/S6: 不把上传音频绝对路径/音色名写进日志环, 只留可判定的启动标记
         _train["logs"].append("[CMD] gsv_finetune.py 已启动 (音频/音色参数已脱敏)")
@@ -1217,6 +1338,31 @@ _dl_lock = threading.Lock()
 _dl: dict = {"state": "idle", "proc": None, "name": "", "percent": None,
              "exit_code": None, "started_at": 0.0, "logs": deque(maxlen=200)}
 _TQDM_RE = re.compile(r"(\d{1,3})%")
+# 批次100 (P2-05): 下载超时看门狗 — 镜像停滞/DNS 挂起时自动放弃,
+# 不再让「正在下载」永久占位 (ADR_MODEL_DL_TIMEOUT 秒, 默认 30 分钟)。
+MODEL_DL_TIMEOUT = _parse_timeout(
+    os.environ.get("ADR_MODEL_DL_TIMEOUT"), 1800.0, "ADR_MODEL_DL_TIMEOUT")
+
+
+def _dl_watchdog(proc: subprocess.Popen) -> None:
+    """超过 MODEL_DL_TIMEOUT 仍未退出则整树终止并把状态落到 failed。"""
+    try:
+        proc.wait(timeout=MODEL_DL_TIMEOUT)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    except Exception:
+        return
+    with _dl_lock:
+        if _dl["state"] != "downloading" or _dl["proc"] is not proc:
+            return  # 已被取消/已完成, 不覆盖终态
+        _dl["state"] = "failed"
+        _dl["exit_code"] = -1
+        _dl["logs"].append(
+            f"下载超过 {MODEL_DL_TIMEOUT:.0f}s 未完成, 已自动中止")
+    logger.warning("模型下载超时 (%.0fs), 已终止 pid=%s",
+                   MODEL_DL_TIMEOUT, proc.pid)
+    _kill_tree(proc)
 
 
 def _dl_reader(proc: subprocess.Popen) -> None:
@@ -1269,6 +1415,7 @@ async def models_download(body: ModelDownloadReq):
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 cwd=str(REPO), bufsize=1,
+                env=_child_env(),  # 过滤接口密钥等敏感环境变量
                 start_new_session=True)  # 批次99 (P3-04): 与训练/门禁一致, POSIX 整组可杀
         except Exception as e:
             raise HTTPException(500, f"下载进程启动失败: {e}")
@@ -1276,7 +1423,21 @@ async def models_download(body: ModelDownloadReq):
                    percent=None, exit_code=None, started_at=time.time())
         _dl["logs"].clear()
     threading.Thread(target=_dl_reader, args=(proc,), daemon=True).start()
+    threading.Thread(target=_dl_watchdog, args=(proc,), daemon=True).start()
     return {"state": "downloading", "name": body.name}
+
+
+@router.post("/models/download/cancel", summary="取消模型下载")
+async def models_download_cancel():
+    """批次100 (P2-05): 用户主动取消 — 整树终止后状态记 cancelled。"""
+    with _dl_lock:
+        proc = _dl["proc"]
+        if _dl["state"] != "downloading" or proc is None:
+            return {"state": _dl["state"]}
+        _dl["state"] = "cancelled"
+        _dl["logs"].append("用户取消下载")
+    _kill_tree(proc)
+    return {"state": "cancelled"}
 
 
 @router.get("/models/download/status", summary="模型下载进度")
@@ -1343,6 +1504,21 @@ async def models_delete(name: str):
     return {"state": "deleted" if removed else "absent", "name": name}
 
 
+def _model_import_cap(info) -> int:
+    """模型导入的上传总量上限: 以注册表体积为基准留 25% 余量。
+
+    路由层没有全局 body 上限 (分段上传被中间件跳过), 循环里不累计就会
+    被无鉴权客户端无限写入直到写满磁盘。
+    """
+    try:
+        mb = float(getattr(info, "size_mb", 0) or 0)
+    except (TypeError, ValueError):
+        mb = 0.0
+    if mb <= 0:
+        mb = 4096.0
+    return int(mb * 1.25 * (1 << 20)) + (16 << 20)
+
+
 @router.post("/models/{name}/import", summary="导入本地权重 (离线恢复, SHA256 校验)")
 async def models_import(name: str, file: UploadFile = File(...)):
     from adr.models.hub import PRETRAINED_REGISTRY
@@ -1358,6 +1534,7 @@ async def models_import(name: str, file: UploadFile = File(...)):
     part = target.with_suffix(target.suffix + ".part")
     sha = hashlib.sha256()
     total = 0
+    cap = _model_import_cap(info)
     try:
         with open(part, "wb") as out:
             while True:
@@ -1365,6 +1542,9 @@ async def models_import(name: str, file: UploadFile = File(...)):
                 if not chunk:
                     break
                 total += len(chunk)
+                if total > cap:
+                    raise HTTPException(
+                        413, f"文件超过上限 {cap // (1 << 20)} MB, 已中止写入")
                 sha.update(chunk)
                 out.write(chunk)
         actual = sha.hexdigest()

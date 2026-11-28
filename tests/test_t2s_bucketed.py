@@ -25,6 +25,10 @@ for _p in (str(REPO), str(GSV_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+# 批次100 (P1-04): 缺 third_party/gpt_sovits 时跳过, 不阻断集合
+# (必须在 import adr.models.adr_t2s_bucketed 之前: 该模块自身也 import AR)
+pytest.importorskip("AR.models.structs_cudagraph",
+                    reason="需要 third_party/gpt_sovits 子模块")
 import adr.models.adr_t2s_bucketed as bk  # noqa: E402
 from AR.models.structs_cudagraph import T2SRequest, T2SSession  # noqa: E402
 from AR.models.t2s_model_cudagraph import KVCacheNHD, T2SDecoder  # noqa: E402

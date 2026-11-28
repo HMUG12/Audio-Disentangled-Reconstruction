@@ -48,18 +48,98 @@ def run(argv: list, env: dict = None, desc: str = "", timeout: int | None = None
         raise RuntimeError(f"步骤失败 ({desc}): exit={r.returncode}")
 
 
-def _check_asr_list(fp: Path) -> None:
-    """F2: ASR 产物校验 — 空 list / 全是空文本时后续 3/7~5/7 会"成功"产出
-    空特征, 直到训练才报难懂的 shape 错。这里提前中止并给可执行提示。"""
+# 素材不合格 (而非训练失败) 的退出码: 壳/控制台据此显示
+# "素材未通过检查", 而不是笼统的"训练失败"。
+REJECT_EXIT = 42
+MIN_VALID_SLICES = 3
+
+
+def _asr_review(fp: Path, sliced: Path | None = None) -> bool:
+    """F2: ASR 产物检查。返回 True=通过。
+
+    不合格时不抛"训练失败", 而是逐条列出片段问题并返回 False — 调用方用
+    REJECT_EXIT 退出, 前端显示"素材不符合要求", 用户知道该换素材而不是重试。
+    """
     if not fp.exists():
-        raise SystemExit(f"[abort] ASR 未产出标注文件: {fp} — 检查 funasr/modelscope "
-                         "是否随包、音频是否有可识别语音")
-    rows = [ln for ln in fp.read_text(encoding="utf-8", errors="replace").splitlines()
-            if ln.count("|") >= 3 and ln.rsplit("|", 1)[-1].strip()]
-    if len(rows) < 3:
-        raise SystemExit(f"[abort] ASR 有效标注仅 {len(rows)} 条 (<3): {fp} — "
-                         "请检查 funasr 模型下载、音频时长/语言与切片结果")
-    print(f"[asr] 标注校验通过: {len(rows)} 条", flush=True)
+        print("[reject] ASR 未产出标注文件 (可能所有片段都无法识别)", flush=True)
+        return False
+    lines = fp.read_text(encoding="utf-8", errors="replace").splitlines()
+    rows = [ln for ln in lines if ln.count("|") >= 3 and ln.rsplit("|", 1)[-1].strip()]
+    invalid = [ln for ln in lines if ln.count("|") >= 3 and not ln.rsplit("|", 1)[-1].strip()]
+    for ln in invalid:
+        name = Path(ln.split("|")[0]).name
+        print(f"[reject] 片段不符合要求 (无可用语音): {name}", flush=True)
+    total = len(list(sliced.glob("*.wav"))) if sliced and sliced.is_dir() else len(lines)
+    if len(rows) < MIN_VALID_SLICES:
+        print(f"[reject] 有效片段 {len(rows)} 条 < {MIN_VALID_SLICES} 条 (切片 {total} 条), "
+              "素材不符合训练要求 — 请上传更长的清晰人声 (建议 ≥1 分钟, 减少背景音乐/静音)",
+              flush=True)
+        return False
+    print(f"[asr] 片段检查通过: {len(rows)}/{total} 条可用", flush=True)
+    return True
+
+
+def _prune_short_slices(d: Path, min_sec: float = 1.2) -> int:
+    """剔除超短切片 (<1.2s), 并逐条说明为什么不合格。
+
+    这类碎片 ASR 只能返回空 (FunASR generate 返回空列表, whisper 空文本),
+    留着会让整条素材丢掉标注, 进而触发 "有效标注 <3" 的整体中止。
+    """
+    import wave
+    removed = 0
+    for p in sorted(d.glob("*.wav")):
+        try:
+            with wave.open(str(p), "rb") as w:
+                dur = w.getnframes() / float(w.getframerate() or 1)
+        except Exception:
+            continue  # 读不了就交给 ASR 自己判断
+        if dur < min_sec:
+            print(f"[reject] 片段不符合要求 (时长 {dur:.2f}s < {min_sec}s): {p.name}", flush=True)
+            try:
+                p.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def _audio_level_warning(d: Path, min_dbfs: float = -35.0) -> str:
+    """录音整体音量过低提醒 (不阻断训练, 由前端弹桌面横幅)。
+
+    碎片/静音切片已在上一步剔除; 对剩余切片取平均 RMS。低于阈值时返回文案,
+    让用户知道"合成出来声音小"的根因在素材, 而不是引擎坏了。
+    """
+    import math
+    import wave
+
+    import numpy as np
+
+    vals = []
+    for p in sorted(d.glob("*.wav")):
+        try:
+            with wave.open(str(p), "rb") as w:
+                n, width = w.getnframes(), w.getsampwidth()
+                raw = w.readframes(n)
+        except Exception:
+            continue
+        if width == 2:
+            a = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        elif width == 4:
+            a = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
+        elif width == 1:
+            a = np.frombuffer(raw, dtype=np.uint8).astype(np.float32) / 128.0 - 1.0
+        else:
+            continue
+        if a.size:
+            vals.append(float(np.sqrt((a ** 2).mean())))
+    if not vals:
+        return ""
+    rms = sum(vals) / len(vals)
+    dbfs = 20 * math.log10(max(rms, 1e-8))
+    if dbfs < min_dbfs:
+        return (f"录音音量偏低 (平均 {dbfs:.0f} dBFS), 合成声音可能偏小; "
+                "建议靠近麦克风、调大录音音量后重录")
+    return ""
 
 
 def _weights(exp: str, kind: str) -> list:
@@ -218,20 +298,34 @@ def main():
         run([PY, "-s", "tools/slice_audio.py", str(audio), str(sliced),
              "-34", "4000", "300", "10", "500", "0.9", "0.25", "0", "1"],
             desc="1/7 静音切片", timeout=3600)
+        removed = _prune_short_slices(sliced)
+        if removed:
+            print(f"[slice] 剔除 {removed} 条 <1.2s 碎片 (ASR 无法转写)", flush=True)
+    # 素材音量检查: 过低只提示 (不拒绝训练), 前端据此弹"声音不够大"桌面横幅
+    level_warn = _audio_level_warning(sliced) if sliced.is_dir() else ""
+    if level_warn:
+        print(f"[warn] {level_warn}", flush=True)
     if start <= 1:
         # ASR: 中文自动转 FunASR (modelscope 下载 paraformer, 一次性的)
         # 重跑前先删旧 list — 上游若是追加写, 旧标注会混进本次训练
         list_file.unlink(missing_ok=True)
+        n_slices = len(list(sliced.glob("*.wav"))) if sliced.is_dir() else 0
         run([PY, "-s", "tools/asr/fasterwhisper_asr.py",
              "-i", str(sliced), "-o", str(asr_out),
              "-s", "medium", "-l", "zh", "-p", asr_prec],
-            desc=f"2/7 ASR 转录 (中文走 FunASR, 精度 {asr_prec})", timeout=7200)
+            desc=f"2/7 ASR 转录 — 正在检查和处理片段 (共 {n_slices} 条)",
+            timeout=7200)
         list_file = asr_out / f"{sliced.name}.list"
 
     # F2: 只要还会跑特征步骤, 先校验 ASR 标注 (空产物在这里中止, 而不是
-    # 等训练时报 shape 错)
+    # 等训练时报 shape 错)。不合格 = 素材问题 (REJECT_EXIT), 不是训练失败,
+    # 前端据此提示"素材未通过检查"。
     if start <= 2:
-        _check_asr_list(list_file)
+        if not _asr_review(list_file, sliced):
+            print("[[STAGE]] 素材检查未通过", flush=True)
+            print("[reject] 素材未通过检查 — 请更换更长、更清晰的单人语音 "
+                  "(建议 ≥1 分钟, 减少背景音乐/静音) 后重试", flush=True)
+            raise SystemExit(REJECT_EXIT)
 
     common_env = {
         "inp_text": list_file, "inp_wav_dir": sliced, "exp_name": exp,

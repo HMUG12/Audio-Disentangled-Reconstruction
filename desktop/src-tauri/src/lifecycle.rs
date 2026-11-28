@@ -5,9 +5,9 @@
 //! [`crate::sidecar`], 窗口辅助 (navigate/app_page/update_status/js_quote) 在 crate 根。
 
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
@@ -79,6 +79,88 @@ static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 /// 与前端 enter_launcher (登出后重新登录 → 主动跳启动器)。用本标志让两者互斥,
 /// 避免同一页面被连续导航两次 (启动器白闪一次重载)。
 pub(crate) static PREWARM_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// 阶段 → 人读文案 (预热轮询与"等引擎就绪"共用的同一套口径)。
+fn stage_label(st: &str) -> &'static str {
+    match st {
+        "queued" => "预热排队中, 等待服务初始化…",
+        "importing" => "加载框架 (torch / CUDA, 首次较慢)…",
+        "downloading" => "下载预训练模型 (首次运行)…",
+        "loading" => "加载模型权重…",
+        "kernel" => "预热推理内核 (首句提速)…",
+        _ => "预热中…",
+    }
+}
+
+/// 读 /health 的引擎状态: Some((engine_ready, engine_loading)); None = 不可达。
+/// 用于"进控制台前先确认引擎是否真的加载好", 避免落在"引擎未加载"的控制台。
+pub(crate) fn engine_ready_state(base: &str) -> Option<(bool, bool)> {
+    let url = format!("{}/api/adr/v1/health", base.trim_end_matches('/'));
+    let body = ureq::get(&url)
+        .timeout(Duration::from_secs(2))
+        .call()
+        .ok()?
+        .into_string()
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_str(&body).ok()?;
+    Some((
+        v.get("engine_ready").and_then(|x| x.as_bool()).unwrap_or(false),
+        v.get("engine_loading").and_then(|x| x.as_bool()).unwrap_or(false),
+    ))
+}
+
+/// 启动/预热失败或超时: 退回预热页 (有重试入口) + 弹桌面顶端报警横幅。
+/// 2026-11-28 用户要求"进控制台超时回退报警": 卡在加载页不能只留一行字。
+pub(crate) fn fallback_to_prewarm(app: &AppHandle, title: &str, msg: &str) {
+    let window = app.get_webview_window("main");
+    navigate(&window, &app_page(&window, "prewarm.html"));
+    eval_prewarm(&window, "failed", msg);
+    crate::windows::desktop_notice(app, title, msg, "err");
+}
+
+/// 服务已健康但引擎还没加载好: 先停在加载页轮询, 就绪后自动进入目标页。
+///
+/// 2026-11-28: 冷启动/训练后重载时引擎要 1~2 分钟, 直接导航控制台会让用户
+/// 看到"引擎未加载"并以为坏了。最长等 150s; 超时/失败 → 退回预热页并弹
+/// 桌面报警横幅。用户若点「返回启动器」或页面已切走, 线程自行退出。
+pub(crate) fn navigate_when_engine_ready(app: AppHandle, base: String, target: String) {
+    let window = app.get_webview_window("main");
+    navigate(&window, &app_page(&window, "loading.html"));
+    update_status(&window, "引擎预热中, 就绪后自动进入控制台…");
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(150);
+        while Instant::now() < deadline {
+            let still_loading = window
+                .as_ref()
+                .and_then(|w| w.url().ok())
+                .map(|u| u.path().ends_with("loading.html"))
+                .unwrap_or(false);
+            if !still_loading {
+                return; // 用户已返回启动器 / 切到别的页面
+            }
+            match fetch_engine_stage_info(&base) {
+                Some((st, _text, _)) if st == "ready" => {
+                    navigate(&window, &target);
+                    return;
+                }
+                Some((st, _, _)) if st == "failed" => {
+                    fallback_to_prewarm(&handle, "引擎预热失败",
+                        "引擎预热失败, 已退回预热页; 请检查日志后点「重试」");
+                    return;
+                }
+                Some((st, text, _)) => {
+                    let label = if text.is_empty() { stage_label(&st) } else { &text };
+                    update_status(&window, &format!("{label} — 就绪后自动进入控制台"));
+                }
+                None => {}
+            }
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        fallback_to_prewarm(&handle, "引擎启动超时",
+            "等待引擎就绪超过 150s, 已退回预热页; 请检查日志后点「重试」");
+    });
+}
 
 /// 驱动 prewarm.html 更新阶段 (页面挂 window.__adrPrewarm 钩子)。
 fn eval_prewarm(window: &Option<WebviewWindow>, stage: &str, text: &str) {
@@ -153,11 +235,20 @@ fn error_headline(error: &str) -> String {
 /// 启动预热主流程: 拉服务 → 轮询引擎阶段 → ready 后自动放行进启动器。
 /// 失败停在预热页 (「重试/仍要进入」按钮)。无总超时: v1.0.1 拍板取消超时
 /// 自动放行 — 首启要下载 ~2GB 底模, 超时放行会让用户进面板才发现引擎没好。
+/// 复位 `PREWARM_ACTIVE` 的 RAII 守卫: 预热线程 panic / 提前返回都会清标记,
+/// 否则 retry_prewarm 的重入保护会让"重启引擎"永久失效。
+struct PrewarmFlag;
+impl Drop for PrewarmFlag {
+    fn drop(&mut self) {
+        PREWARM_ACTIVE.store(false, Ordering::Relaxed);
+    }
+}
+
 pub(crate) fn prewarm_flow(app: AppHandle) {
     // 批次102: 标记预热流程在跑 (登录前移后与 enter_launcher 互斥导航)。
     PREWARM_ACTIVE.store(true, Ordering::Relaxed);
+    let _flag = PrewarmFlag;
     prewarm_flow_inner(app);
-    PREWARM_ACTIVE.store(false, Ordering::Relaxed);
 }
 
 fn prewarm_flow_inner(app: AppHandle) {
@@ -290,6 +381,32 @@ fn prewarm_flow_inner(app: AppHandle) {
 
 /// 守护线程: 监控 child, 意外退出按同 mode 自动重启。
 /// 所有权规则: state.pid != 本线程 child 的 pid → 已被新 launch_console 接管, 让位退出。
+/// 上次"引擎意外退出"桌面通知时间 (秒): 同一分钟内只提示一次, 防重启风暴刷屏。
+static LAST_DIED_NOTICE: AtomicU64 = AtomicU64::new(0);
+
+/// 引擎进程意外退出的桌面提示 (全宽置顶横幅 + 提示音)。
+fn notice_server_died(app: &AppHandle, failures: u32, pid: u32, code: i32) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let last = LAST_DIED_NOTICE.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < 60 {
+        return;
+    }
+    LAST_DIED_NOTICE.store(now, Ordering::Relaxed);
+    crate::windows::desktop_notice_ex(
+        app,
+        "引擎进程已退出",
+        &format!(
+            "正在自动重启 (第 {failures} 次); 若反复出现请到 设置 → 维护 → 打开日志目录 查看原因"
+        ),
+        // 具体信息: 排查闪退时最先要看的两项 (退出码 / 进程号)
+        &format!("PID {pid} · 退出码 {code} · 第 {failures} 次重启"),
+        "warn",
+    );
+}
+
 pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut started: Instant) {
     let window = app.get_webview_window("main");
     let state: State<ServerState> = app.state();
@@ -297,6 +414,7 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
     let mut failures = 0u32;
 
     loop {
+        let mut last_code: i32 = -1;
         // 轮询而非阻塞 wait, 保证退出路径畅通
         while !SHUTTING_DOWN.load(Ordering::Relaxed) {
             match child.try_wait() {
@@ -304,10 +422,8 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
                 Ok(Some(st)) => {
                     // 批次57: 退出码留痕 — 13/14 代闪退 (0xC0000005 等 native 崩溃) 无
                     // Python 栈, stderr 往往全空, 这一行是 server.log 里唯一的直接证据。
-                    proc_log(
-                        "server",
-                        &format!("pid={my_pid} 退出, code={}", st.code().unwrap_or(-1)),
-                    );
+                    last_code = st.code().unwrap_or(-1);
+                    proc_log("server", &format!("pid={my_pid} 退出, code={last_code}"));
                     break; // 服务进程意外退出
                 }
                 Err(_) => break,
@@ -333,6 +449,9 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
             failures = 0;
         }
         failures += 1;
+        // 2026-11-28: 后端意外退出必须给桌面提示 — 用户在控制台/启动器页面
+        // 只会看到"页面不刷新", 完全不知道引擎已经没了 (notification 静默)。
+        notice_server_died(&app, failures, my_pid, last_code);
         if failures > MAX_FAILURES {
             // 批次57: 放弃重启时把完整日志路径落盘, 避免用户报障时无从下手
             let log_hint = format!(
@@ -344,6 +463,21 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
                 let _ = t.set_tooltip(Some("ADR Studio 引擎启动失败"));
             }
             update_status(&window, "多次启动失败, 已停止自动重启。请到 设置 → 维护 → 打开日志目录 查看原因后重试。");
+            crate::windows::desktop_notice_ex(
+                &app,
+                "引擎启动失败, 已停止自动重启",
+                "请到 设置 → 维护 → 打开日志目录 查看原因, 再点击重试。",
+                &format!("连续 {failures} 次失败 · 日志 {}", server_log_path().display()),
+                "err",
+            );
+            // 放弃时把用户带到预热页: 有「重试/仍要进入/打开日志」入口,
+            // 不至于停在只有一行状态文字、无法自救的加载页。
+            navigate(&window, &app_page(&window, "prewarm.html"));
+            eval_prewarm(
+                &window,
+                "failed",
+                &format!("连续 {failures} 次启动失败, 已停止自动重启。请检查日志后重试。"),
+            );
             return;
         }
 
@@ -359,7 +493,12 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
                 my_pid = child.id();
                 started = t0;
             }
-            None => return, // 重启失败: 状态已就地更新, 用户可回启动器重试
+            None => {
+                // 自动重启失败: 同样送到预热页, 而不是留在 loading 白等
+                navigate(&window, &app_page(&window, "prewarm.html"));
+                eval_prewarm(&window, "failed", "自动重启失败, 请检查日志后点击重试。");
+                return;
+            } // 重启失败: 状态已就地更新, 用户可回启动器重试
         }
     }
 }
@@ -417,14 +556,37 @@ pub(crate) fn classify_taskkill_code(code: Option<i32>) -> KillOutcome {
 /// Windows 下杀整棵进程树 (uvicorn/gradio 可能带子进程)。
 /// 返回 taskkill 结果分类 — 驱动挂死/提权进程会 Access denied (批次37 实测),
 /// 收编方据此记日志, 不静默吞掉。
+///
+/// 2026-11-28: taskkill 必须有硬超时。目标进程卡在显卡驱动调用里时,
+/// `Command::output()` 会长时间不返回, 而调用方常在 UI 线程 (托盘菜单 /
+/// 返回启动器), 表现就是整个窗口"未响应"(Windows AppHang) 甚至退出键失灵。
+/// 这里改为 spawn + 轮询: 超过 4s 连 taskkill 自己一起收掉, 归类 Failed。
 pub(crate) fn kill_tree(pid: u32) -> KillOutcome {
     let mut cmd = Command::new("taskkill");
     cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.output()
-        .map(|o| classify_taskkill_code(o.status.code()))
-        .unwrap_or(KillOutcome::Failed)
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::null());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(_) => return KillOutcome::Failed,
+    };
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return classify_taskkill_code(st.code()),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return KillOutcome::Failed;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return KillOutcome::Failed,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -516,15 +678,36 @@ pub(crate) fn proc_log(tag: &str, msg: &str) {
     let _ = writeln!(f, "===== [{tag} {ts}] {msg}");
 }
 
-/// 轮询健康端点直到 200 或超时 (FastAPI health)。
-pub(crate) fn wait_healthy(base: &str, path: &str, window: &Option<WebviewWindow>) -> bool {
+/// 探活结果: 成功 / 子进程已退出 (附退出码) / 超时。
+///
+/// 只轮询 HTTP 时, sidecar 因端口冲突几秒内退出也会白等满 180s (期间界面
+/// 只显示"引擎加载中")。带上 child 后, 进程一退立刻失败并拿到退出码,
+/// 端口冲突 (98) 才能被上层识别并换端口重试。
+pub(crate) enum WaitOutcome {
+    Healthy,
+    Exited(Option<i32>),
+    Timeout,
+}
+
+/// 轮询健康端点直到 200、子进程退出或超时 (FastAPI health)。
+pub(crate) fn wait_healthy(
+    base: &str,
+    path: &str,
+    window: &Option<WebviewWindow>,
+    mut child: Option<&mut Child>,
+) -> WaitOutcome {
     let url = format!("{base}{path}");
     let deadline = Instant::now() + HEALTH_TIMEOUT;
     let mut note = Instant::now();
     while Instant::now() < deadline {
+        if let Some(c) = child.as_mut() {
+            if let Ok(Some(st)) = c.try_wait() {
+                return WaitOutcome::Exited(st.code());
+            }
+        }
         if let Ok(resp) = ureq::get(&url).timeout(Duration::from_secs(2)).call() {
             if resp.status() == 200 {
-                return true;
+                return WaitOutcome::Healthy;
             }
         }
         if note.elapsed() >= Duration::from_secs(6) {
@@ -533,5 +716,5 @@ pub(crate) fn wait_healthy(base: &str, path: &str, window: &Option<WebviewWindow
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    false
+    WaitOutcome::Timeout
 }

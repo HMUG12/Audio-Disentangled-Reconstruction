@@ -77,7 +77,7 @@ python examples/01_5sec_clone/main.py \
     -c examples/02_5min_finetune/output/workdir/train/checkpoints/epoch_0003.pt
 ```
 
-### 1.5 源码结构 ([main.py](file:///e:/新创意构思/新建文件夹/ADR/examples/01_5sec_clone/main.py))
+### 1.5 源码结构 ([main.py](../examples/01_5sec_clone/main.py))
 
 ```
 Phase 1: 构造 pipeline (InferPipeline.from_checkpoint 或 base)
@@ -168,7 +168,7 @@ python examples/02_5min_finetune/main.py \
 | 推理 (10 timesteps) | 0.6s | BigVGAN vocoder |
 | **总计** | **51.0s** | ✅ ≤ 1 min |
 
-输出 wav 听感验证 ([validate.py](file:///e:/新创意构思/新建文件夹/ADR/examples/02_5min_finetune/validate.py)):
+输出 wav 听感验证 ([validate.py](../examples/02_5min_finetune/validate.py)):
 
 | 指标 | 阈值 | 实测 |
 |------|------|------|
@@ -187,7 +187,7 @@ python examples/02_5min_finetune/main.py \
 - `output/validation_report.txt` — 听感验证报告
 - `output/metadata.json` — 完整元数据
 
-### 2.6 源码结构 ([main.py](file:///e:/新创意构思/新建文件夹/ADR/examples/02_5min_finetune/main.py))
+### 2.6 源码结构 ([main.py](../examples/02_5min_finetune/main.py))
 
 ```python
 # Phase 1: 数据准备
@@ -272,7 +272,7 @@ python examples/03_lora_finetune/main.py \
 - `output/workdir/train/train_log.jsonl` — 训练日志
 - `output/workdir/metadata.json` — 完整元数据
 
-### 3.6 关键代码 ([main.py](file:///e:/新创意构思/新建文件夹/ADR/examples/03_lora_finetune/main.py))
+### 3.6 关键代码 ([main.py](../examples/03_lora_finetune/main.py))
 
 ```python
 # Phase 1: 构建 + LoRA + 可选量化
@@ -329,7 +329,7 @@ torch.save({"lora_state": lora_state, ...}, "lora.pt")  # < 1MB
 3. **Wav-based 早停可挽救过拟合**
    - `--wav-quality-patience 1 --val-ratio 0.1` 在 epoch 4 触发停训,保留 epoch 3 最佳模型
 
-详见 [opencpop-scaling-report.md](file:///e:/新创意构思/新建文件夹/ADR/docs/opencpop-scaling-report.md) 和 [m3-wav-quality.md](file:///e:/新创意构思/新建文件夹/ADR/docs/m3-wav-quality.md)。
+详见 [opencpop-scaling-report.md](../over/opencpop-scaling-report.md) 和 [m3-wav-quality.md](../over/m3-wav-quality.md)。
 
 ### 4.3 复现实验
 
@@ -408,12 +408,12 @@ sample.save("data/my_001.npz")
 
 | 文件 | 行数 | 说明 |
 |------|------|------|
-| [examples/01_5sec_clone/main.py](file:///e:/新创意构思/新建文件夹/ADR/examples/01_5sec_clone/main.py) | 115 | 5-sec 克隆 |
-| [examples/02_5min_finetune/main.py](file:///e:/新创意构思/新建文件夹/ADR/examples/02_5min_finetune/main.py) | 430 | 5-min finetune |
-| [examples/02_5min_finetune/gen_ref.py](file:///e:/新创意构思/新建文件夹/ADR/examples/02_5min_finetune/gen_ref.py) | 50 | 合成 ref (无真实音频时) |
-| [examples/02_5min_finetune/validate.py](file:///e:/新创意构思/新建文件夹/ADR/examples/02_5min_finetune/validate.py) | 100 | 听感验证 |
-| [examples/03_lora_finetune/main.py](file:///e:/新创意构思/新建文件夹/ADR/examples/03_lora_finetune/main.py) | 350 | LoRA finetune |
-| [scripts/smoke_train_opencpop.py](file:///e:/新创意构思/新建文件夹/ADR/scripts/smoke_train_opencpop.py) | - | OpenCpop 训练 smoke (含 wav 早停) |
-| [scripts/smoke_infer_opencpop.py](file:///e:/新创意构思/新建文件夹/ADR/scripts/smoke_infer_opencpop.py) | - | OpenCpop 推理 smoke |
-| [scripts/eval_chinese_tts.py](file:///e:/新创意构思/新建文件夹/ADR/scripts/eval_chinese_tts.py) | - | 10 句中文 TTS 评估 |
-| [scripts/compare_models.py](file:///e:/新创意构思/新建文件夹/ADR/scripts/compare_models.py) | - | 双模型对比 |
+| [examples/01_5sec_clone/main.py](../examples/01_5sec_clone/main.py) | 115 | 5-sec 克隆 |
+| [examples/02_5min_finetune/main.py](../examples/02_5min_finetune/main.py) | 430 | 5-min finetune |
+| [examples/02_5min_finetune/gen_ref.py](../examples/02_5min_finetune/gen_ref.py) | 50 | 合成 ref (无真实音频时) |
+| [examples/02_5min_finetune/validate.py](../examples/02_5min_finetune/validate.py) | 100 | 听感验证 |
+| [examples/03_lora_finetune/main.py](../examples/03_lora_finetune/main.py) | 350 | LoRA finetune |
+| [scripts/smoke_train_opencpop.py](../scripts/smoke_train_opencpop.py) | - | OpenCpop 训练 smoke (含 wav 早停) |
+| [scripts/smoke_infer_opencpop.py](../scripts/smoke_infer_opencpop.py) | - | OpenCpop 推理 smoke |
+| [scripts/eval_chinese_tts.py](../scripts/eval_chinese_tts.py) | - | 10 句中文 TTS 评估 |
+| [scripts/compare_models.py](../scripts/compare_models.py) | - | 双模型对比 |

@@ -13,13 +13,35 @@ from __future__ import annotations
 import argparse
 import faulthandler
 import os
+import socket
 import sys
 
 import uvicorn
 
 from adr.core import settings
 from adr.core.logging import setup_logging
-from adr.server.app import create_app
+
+# 端口冲突的固定退出码 (壳侧据此跳过普通崩溃计数, 直接换端口重试)。
+PORT_CONFLICT_EXIT = 98
+
+
+def _bind_early(addr: str, port: int) -> socket.socket:
+    """在重依赖导入 (torch/create_app) 之前占住端口。
+
+    壳侧"探测空闲 → 启动子进程 → 子进程 bind"之间原本有几十秒空窗, 期间
+    端口可能被别的连接抢走。这里把 bind 提前到 import 之前, 空窗归零。
+
+    Windows 上用 SO_EXCLUSIVEADDRUSE: SO_REUSEADDR 在 Windows 语义相反,
+    允许其他进程抢占同一端口。
+    """
+    family = socket.AF_INET6 if ":" in addr else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    if exclusive is not None:
+        sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+    sock.bind((addr, port))
+    sock.listen(128)
+    return sock
 
 
 def _enforce_terms(args) -> None:
@@ -209,6 +231,16 @@ def main():
     _enforce_terms(args)
     _warn_unauthenticated_listen(args.addr, from_shell=args.from_shell)
     _warn_ref_audio_roots()
+    # 早绑定: 必须在 import torch (create_app / gsv_engine) 之前完成 —
+    # 否则壳探测到的空闲端口会在几十秒导入期被别人抢走, bind 失败后静默退出。
+    try:
+        sock = _bind_early(args.addr, args.port)
+    except OSError as e:
+        print(
+            f"[ADR] PORT_IN_USE {args.addr}:{args.port} {e}",
+            file=sys.stderr, flush=True,
+        )
+        raise SystemExit(PORT_CONFLICT_EXIT)
     _print_banner(args.addr, args.port)
     # 批次90 (R3-CON-01 / CON-01): 进程级 watchdog。
     # 卡死的 worker 线程可能同时持有引擎锁与 _CHDIR_LOCK, 进程内任何"自愈"
@@ -219,12 +251,19 @@ def main():
     # ADR_ENGINE_WATCHDOG_SEC 调整, 设 0 关闭。
     from adr.models import gsv_engine
     from adr.server import console
+    from adr.server.app import create_app
     gsv_engine.start_watchdog(on_exit=console.stop_background_procs)
     # 审计 S1: uvicorn access log 会把整条请求行 (含 ?api_key=/token/text/
     # ref_audio_path 等查询参数) 原样写进 server.log。默认关闭, 需要时用
     # ADR_ACCESS_LOG=1 显式打开 (仅应在可信内网/排障时使用)。
     access_log = os.environ.get("ADR_ACCESS_LOG", "").strip().lower() in ("1", "true", "yes", "on")
-    uvicorn.run(create_app(), host=args.addr, port=args.port, access_log=access_log)
+    # 预绑定 socket 直接交给 Server (不能用 uvicorn.run(fd=...): 该分支在
+    # Windows 上走 socket.fromfd(AF_UNIX), 不可用)。
+    server = uvicorn.Server(uvicorn.Config(create_app(), access_log=access_log))
+    try:
+        server.run(sockets=[sock])
+    finally:
+        sock.close()
 
 
 if __name__ == "__main__":

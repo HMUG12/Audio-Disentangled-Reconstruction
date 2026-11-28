@@ -45,6 +45,9 @@ site/
 # ---- 内部审计/评审材料 (不随公开仓库发布) ----
 internal/
 设计参考.md
+设计参考.txt
+# 2026-11-28: 现状审计类文档本地保留, 不入库 (docs/architecture 已迁至 open/)
+open/architecture/audit-current-state.md
 
 # ---- Docker (批次56: compose bind mount 持久化目录) ----
 docker/data/

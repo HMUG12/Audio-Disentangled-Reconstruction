@@ -39,7 +39,7 @@ Epoch 5 的 loss 最低, 但 wav 质量最差 (RMS 下降 17%, 谱质心偏移 6
 
 ### 2.1 WavQualityCallback
 
-核心实现位于 [callbacks.py](file:///E:/新创意构思/新建文件夹/ADR/adr/training/callbacks.py):
+核心实现位于 [callbacks.py](../adr/training/callbacks.py):
 
 ```
 每个 epoch 结束:
@@ -244,7 +244,7 @@ trainer = Trainer(
 
 ## 7. 验证与测试
 
-### 7.1 单元测试 ([test_wav_quality_callback.py](file:///E:/新创意构思/新建文件夹/ADR/tests/test_wav_quality_callback.py))
+### 7.1 单元测试 ([test_wav_quality_callback.py](../tests/test_wav_quality_callback.py))
 
 11 个测试, 全部通过:
 

@@ -2,7 +2,7 @@
 
 覆盖:
 - trim_rotated_logs: 超总量时从最旧轮转文件开始删, 当前写入文件永不删
-- DailyRotatingFileHandler: doRollover 生成 ``<name>.YYYY-MM-DD`` 且继续写回本体
+- DailyRotatingFileHandler: doRollover 生成 ``<name>.YYYY-MM-DD.log`` 且继续写回本体
 """
 import logging
 import time
@@ -51,7 +51,9 @@ def test_daily_handler_rolls_to_dated_file(tmp_path):
         handler.doRollover()
         names = [p.name for p in tmp_path.iterdir()]
         assert "adr.log" in names
-        assert any(n.startswith("adr.log.") for n in names), names
+        # 新命名: 时间戳在 .log 之前 (adr.2026-11-22.log)
+        assert any(n.startswith("adr.20") and n.endswith(".log") for n in names), names
+        assert not any(n.startswith("adr.log.") for n in names), names
         handler.emit(logging.LogRecord(
             "adr", logging.INFO, __file__, 1, "world", None, None))
     finally:

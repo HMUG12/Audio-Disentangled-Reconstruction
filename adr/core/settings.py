@@ -143,6 +143,7 @@ ENV_REGISTRY: dict[str, str] = {
     # --- 训练 ---
     "ADR_S2_NUM_WORKERS": "training",
     "ADR_TRAIN_TIMEOUT": "console",
+    "ADR_MODEL_DL_TIMEOUT": "console",
     # --- 声音安全 / 条款 ---
     "ADR_SAFETY_AUDIT": "settings",
     "ADR_WAV_METADATA": "settings",

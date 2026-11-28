@@ -505,3 +505,40 @@ def test_resolve_upload_audio_accepts_relative_name(tmp_path, monkeypatch):
     got = console._resolve_upload_audio("rel.wav")
     assert got == (console.UPLOAD_DIR / "rel.wav").resolve()
 
+
+def test_models_import_rejects_oversize_upload(client, tmp_path, monkeypatch):
+    """模型导入按累计字节封顶: 超过上限立即 413, 不把磁盘写满 (P1-03)。"""
+    from types import SimpleNamespace
+
+    from adr.models import hub
+
+    info = SimpleNamespace(filename="w.bin", size_mb=1, sha256="")
+    monkeypatch.setitem(hub.PRETRAINED_REGISTRY, "tiny", info)
+    monkeypatch.setattr(hub, "get_hub",
+                        lambda: SimpleNamespace(cache_dir=tmp_path))
+    monkeypatch.setattr(console, "_model_import_cap", lambda _info: 1 << 20)
+    r = client.post("/api/adr/v1/models/tiny/import",
+                    files={"file": ("w.bin", b"x" * (2 << 20))})
+    assert r.status_code == 413
+    assert not (tmp_path / "w.bin.part").exists()
+
+
+def test_cancel_model_download(client, monkeypatch):
+    """取消下载: 整树终止 + 终态 cancelled, 且不覆盖已完成状态 (P2-05)。"""
+    killed: list = []
+    monkeypatch.setattr(console, "_kill_tree",
+                        lambda p, **kw: killed.append(p))
+    fake = object()
+    with console._dl_lock:
+        console._dl.update(state="downloading", proc=fake, name="x")
+    try:
+        r = client.post("/api/adr/v1/models/download/cancel")
+        assert r.json()["state"] == "cancelled"
+        assert killed == [fake]
+        # 空闲/已完成时再点取消: 原状态不变, 不误杀进程
+        assert client.post("/api/adr/v1/models/download/cancel").json()["state"] == "cancelled"
+        assert len(killed) == 1
+    finally:
+        with console._dl_lock:
+            console._dl.update(state="idle", proc=None, name="")
+

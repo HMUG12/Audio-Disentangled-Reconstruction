@@ -444,6 +444,18 @@ function statusText(text, kind) {
   statusState = { text: text, kind: kind || "err" };
   renderStatus();
 }
+/* 降低防护等级的写操作 (关闭导出密码保护 / 恢复默认) 后端要求本机账号密码:
+   收到 403 时弹框输入, 带 x-adr-password 重试一次。 */
+async function withPassword(req) {
+  try { return await req(); }
+  catch (e) {
+    if (!e || e.status !== 403) throw e;
+    const pwd = prompt(I.t("settings.need_password"));
+    if (!pwd) throw e;
+    return req(pwd);
+  }
+}
+
 function handleError(e) {
   const msg = String((e && e.message) || e || "");
   if (e && e.status === 401) return statusKey("settings.err_401", "err");
@@ -621,11 +633,13 @@ async function save() {
   btn.disabled = true;
   btn.textContent = I.t("settings.saving");
   try {
-    fill(await jf("/api/adr/v1/settings", {
+    fill(await withPassword(pwd => jf("/api/adr/v1/settings", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: pwd
+        ? { "Content-Type": "application/json", "x-adr-password": pwd }
+        : { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
-    }));
+    })));
     statusKey("settings.save_ok", "ok");
   } catch (e) {
     handleError(e);
@@ -640,7 +654,10 @@ async function reset() {
   const btn = $("reset");
   btn.disabled = true;
   try {
-    fill(await jf("/api/adr/v1/settings", { method: "DELETE" }));
+    fill(await withPassword(pwd => jf("/api/adr/v1/settings", {
+      method: "DELETE",
+      headers: pwd ? { "x-adr-password": pwd } : {}
+    })));
     statusKey("settings.reset_ok", "ok");
   } catch (e) {
     handleError(e);

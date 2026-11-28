@@ -510,8 +510,9 @@ async def _switch_weights(request: Request, weights_path: str | None,
         # 批次84 (#12): 预检失败属请求参数问题 (400); 加载阶段的依赖/设备/权重
         # 损坏等内部故障按 error_status_code 分流 (500/503), 不再一律 400。
         status = error_status_code(e) if loading else 400
+        # 批次100 (P3-03): 异常原文走 _wire_exc 抹掉本机绝对路径 (与 tts_handle 同口径)
         return json_error(status, f"change {kind} weight failed",
-                          error_code(e), extra={"Exception": str(e)})
+                          error_code(e), extra={"Exception": _wire_exc(e)})
     if kind == "gpt":
         request.app.state.t2s_weights = weights_path
     else:
