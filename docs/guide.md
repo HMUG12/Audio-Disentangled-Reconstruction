@@ -10,7 +10,7 @@
 
 ### 1.1 安装之后发生什么
 
-ADR Studio 运行在 Windows 10 1809+ 与 Windows 11 上；服务器场景使用 Windows Server 2019 及以上。当前版本为 **1.3.1（构建 4）**，测试包文件名形如 `ADR-Studio-1.3.1-beta.150-x64-setup.exe`。
+ADR Studio 运行在 Windows 10 1809+ 与 Windows 11 上；服务器场景使用 Windows Server 2019 及以上。当前版本为 **1.3.2**，测试包文件名形如 `ADR-Studio-1.3.2-x64-setup.exe`。
 
 Windows 安装包分 **CPU 版** 和 **GPU（CUDA）版**，两者共用同一个 AppId，可以原地覆盖升级，已经下载的底模和声音档案都会保留。
 

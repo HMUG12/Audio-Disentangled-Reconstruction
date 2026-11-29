@@ -11,7 +11,7 @@
 
 两个版本可以互相覆盖安装，以前的音色不会丢。
 
-当前正式版：`1.3.1（构建 4）`；测试包：`1.3.1-beta.150`。
+当前版本：`1.3.2`；安装包文件名形如 `ADR-Studio-1.3.2-x64-setup.exe`。
 
 ## 2 安装
 
@@ -50,7 +50,7 @@
 ## 附：批量静默安装（给 IT 管理员）
 
 ```powershell
-ADR-Studio-1.3.1-beta.150-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"
+ADR-Studio-1.3.2-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"
 ```
 
 `/DIR` 指定安装位置，不写就用默认位置。普通用户不需要这一步。

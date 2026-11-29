@@ -1049,6 +1049,14 @@ def _spawn_train(prep: dict) -> str | None:
                 _gate_done_path(exp).unlink()
             except OSError:
                 pass
+            # 同名实验重训: 上一轮的曲线/日志存档为 .prev。否则 jsonl 是追加写,
+            # _gate_entries 全量读取会把旧分数混进新曲线的 zero_shot 与 best_sim。
+            for stale in (OUTPUT_DIR / f"train_gate_{exp}.jsonl", gate_log):
+                if stale.exists():
+                    try:
+                        stale.replace(stale.with_name(stale.name + ".prev"))
+                    except OSError:
+                        logger.warning("归档旧门禁文件失败: %s", stale, exc_info=True)
             gate_log.parent.mkdir(exist_ok=True)
             # 批次66: 子进程已继承句柄, 父进程 with 退出即关, 不再泄漏/锁日志
             with open(gate_log, "a", encoding="utf-8", errors="replace") as fh:

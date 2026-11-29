@@ -108,7 +108,7 @@
 
 ## 8. 版本单一事实源
 
-`pyproject.toml` 的 `version` 是唯一事实源（当前 1.3.1）。`check_versions.py` 断言 12 个面：`adr/__init__.py`、`tauri.conf.json`、`Cargo.toml`、`package.json`、`package-lock.json`、`installer.iss`、`launcher.html`、`README.md`、`Dockerfile ARG`、`docker-compose*.yml` 镜像 tag、`docker/README.md`。发布时 `--tag` 额外校验 git tag。
+`pyproject.toml` 的 `version` 是唯一事实源（当前 1.3.2）。`check_versions.py` 断言 17 项版本面：`adr/__init__.py`、`tauri.conf.json`、`Cargo.toml`、`Cargo.lock`、`package.json`、`package-lock.json`、`installer.iss`（`MyAppVersion` 与数值版 `MyAppVersionNumeric`）、`launcher.html`、`README.md`、`Dockerfile ARG`、`docker-compose*.yml` 镜像 tag、`docker/README.md`。发布时 `--tag` 额外校验 git tag。
 
 ## 9. 变更规则
 

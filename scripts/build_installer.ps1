@@ -22,7 +22,7 @@ param(
     # 命名规则 (2026-11-15): 默认一律打 <base>-beta.<自 v<base> 起的提交数> 包;
     # 只有明确宣布正式版时才传 -Official 去掉后缀。
     [switch]$Official,
-    # 显式指定测试构建号 (如 -Beta 100 → 1.3.1-beta.100); 0 = 按 git 提交数自动算
+    # 显式指定测试构建号 (如 -Beta 100 → 1.3.2-beta.100); 0 = 按 git 提交数自动算
     [int]$Beta = 0
 )
 $ErrorActionPreference = "Stop"
@@ -54,13 +54,13 @@ if ((-not (Test-Path $rtPy)) -and $DryRun) {
   Write-Warning "DryRun: $rtDirName runtime python not found - 门禁用系统 python ($py)"
 }
 
-# 命名规则 (2026-11-15): 版本面由 git 提交数自动打标 (1.3.1-beta.N),
+# 命名规则 (2026-11-15): 版本面由 git 提交数自动打标 (1.3.2-beta.N),
 # 幂等; -Official 时才回退正式版号。必须在 check_versions 之前跑。
 $stampArgs = @((Join-Path $PSScriptRoot "stamp_beta_version.py"))
 if ($Official) { $stampArgs += "--official" }
 if ($Beta -gt 0) { $stampArgs += @("--beta", "$Beta") }
 # 干跑只报告、不落盘: 否则 -DryRun 会把版本面改成 git 提交数, 悄悄冲掉
-# 显式构建号 (如 1.3.1-beta.100 → beta.85)。
+# 显式构建号 (如 1.3.2-beta.100 → beta.85)。
 if ($DryRun) { $stampArgs += "--dry-run" }
 Write-Host "[build_installer] stamp: $py $stampArgs" -ForegroundColor Cyan
 Enter-NativeStep

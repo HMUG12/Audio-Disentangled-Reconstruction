@@ -70,14 +70,11 @@ COPY pyproject.toml README.md LICENSE ./
 COPY adr/ ./adr/
 COPY configs/ ./configs/
 COPY scripts/ ./scripts/
-# 文档中心 (/api/adr/v1/docs) 白名单 = README.md + 下列 10 篇 (含英文 3 篇)。
+# 文档中心 (/api/adr/v1/docs) 白名单 = README.md + 下列 8 篇 (4 篇中英双语,
+# 与 adr/server/docs_api.py 的 DOC_CATALOG 一一对应)。
 # 只拷白名单: docs/ 下的 m*-plan / audit / 路线图属内部材料, 不进公开镜像。
-# 批次131: 之前漏了 guide/troubleshooting/docs/en, 容器里文档中心残缺。
-COPY docs/demos.md docs/guide.md docs/troubleshooting.md docs/gpu-compat.md \
-     docs/update-manifest.md docs/tts-api-spec.md docs/architecture-design.md \
-     docs/release-notes-v1.2.0.md ./docs/
-COPY docs/en/ ./docs/en/
-COPY docs/architecture/windows-install-acceptance.md ./docs/architecture/
+COPY docs/quickstart.md docs/guide.md docs/troubleshooting.md docs/tts-api-spec.md ./docs/
+COPY docs/en/quickstart.md docs/en/guide.md docs/en/troubleshooting.md docs/en/tts-api-spec.md ./docs/en/
 RUN pip install -e . --no-deps
 
 # GSV 钉版 clone + 兼容补丁 (含批次33 Track E AR 性能补丁 track_e_ar_sync.patch)
@@ -90,7 +87,7 @@ RUN git clone ${GSV_PROXY_PREFIX}https://github.com/RVC-Boss/GPT-SoVITS.git \
 # ================================ Stage 2: 运行时 ==============================
 FROM python:3.11-slim AS runtime
 
-ARG ADR_VERSION=1.3.1-beta.150
+ARG ADR_VERSION=1.3.2
 ARG APT_MIRROR
 
 ENV PATH="/opt/venv/bin:$PATH" \

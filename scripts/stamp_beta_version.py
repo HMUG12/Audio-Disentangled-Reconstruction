@@ -78,6 +78,12 @@ def main(argv: list[str] | None = None) -> int:
         n, src = 0, "正式版"
     elif args.beta > 0:
         n, src = args.beta, "显式指定"
+    elif args.dry_run:
+        # 发版前 tag 尚未创建: 干跑只做校验, 不落盘, 按 0 处理即可
+        try:
+            n, src = _commits_since(tag), f"基准 {tag}"
+        except subprocess.CalledProcessError:
+            n, src = 0, f"基准 {tag} 未创建 (dry-run 容错)"
     else:
         n, src = _commits_since(tag), f"基准 {tag}"
     new_ver = base if args.official else f"{base}-beta.{n}"

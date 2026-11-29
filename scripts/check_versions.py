@@ -8,14 +8,14 @@
   4. desktop/src-tauri/Cargo.toml       [package] version
   5. desktop/package.json               version
   6. desktop/package-lock.json          顶层 version + packages[""].version
-  7. scripts/installer/installer.iss    #define MyAppVersion
+  7. scripts/installer/installer.iss    #define MyAppVersion + MyAppVersionNumeric
   8. desktop/src/launcher.html          about 弹窗 fallback 文案
   9. README.md                          安装包文件名 ADR-Studio-<ver>-x64
  10. docker/Dockerfile                  ARG ADR_VERSION
  11. docker/docker-compose*.yml         镜像 tag adr-server:<ver>-cpu|cuda
  12. docker/README.md / README.md       镜像 tag 示例（含 ghcr 拉取命令）
 
-用法：python scripts/check_versions.py [--tag v1.3.1]
+用法：python scripts/check_versions.py [--tag v1.3.2]
 全部一致返回 0，存在差异列出明细返回 1（CI smoke 与双包构建前置均可复用）。
 `--tag`：发布流水线用（批次76 #22）——校验 git tag 去掉 v 前缀后与
 pyproject 事实源一致，防止 v1.4.0 的 tag 打出 1.3.1 的镜像/安装包。
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             tag = argv[argv.index("--tag") + 1]
         except IndexError:
-            print("check_versions: --tag 需要一个参数（如 --tag v1.3.1）", file=sys.stderr)
+            print("check_versions: --tag 需要一个参数（如 --tag v1.3.2）", file=sys.stderr)
             return 2
 
     m = re.search(r'^version\s*=\s*"([^"]+)"', _read("pyproject.toml"), re.MULTILINE)
@@ -85,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if f'#define MyAppVersion "{ver}"' not in _read("scripts/installer/installer.iss"):
         problems.append(f"installer.iss: MyAppVersion != {ver}")
+    # Windows 文件属性用的数值版 (beta 串不能进 exe 资源); 格式 X.Y.Z.N
+    if f'#define MyAppVersionNumeric "{ver}.' not in _read("scripts/installer/installer.iss"):
+        problems.append(f"installer.iss: MyAppVersionNumeric 未以 {ver}. 开头")
 
     if f'"version {ver}"' not in _read("desktop/src/launcher.html"):
         problems.append(f"launcher.html: about fallback 文案 != version {ver}")
@@ -110,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"check_versions: MISMATCH {p}", file=sys.stderr)
         print(f"check_versions: {len(problems)} 处不一致（事实源 pyproject = {ver}）", file=sys.stderr)
         return 1
-    print(f"check_versions: all faces = {ver} (16 checks OK)")
+    print(f"check_versions: all faces = {ver} (17 checks OK)")
     return 0
 
 

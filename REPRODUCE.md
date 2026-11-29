@@ -24,11 +24,11 @@ $env:NUMBA_CACHE_DIR = "E:\adr_numba_cache"   # 任意可写目录, 避免 numba
 ## 1. 安装自检（实测）
 
 ```powershell
-python -c "import adr; print(adr.__version__)"   # 1.3.1-beta.<N> (预发布构建号以该命令实测为准)
+python -c "import adr; print(adr.__version__)"   # 1.3.2-beta.<N> (预发布构建号以该命令实测为准)
 adr doctor                                        # 环境体检; 实测 8 ok 1 警告, --fix 后清零
 ```
 
-> 版本口径：`adr/__init__.py` 为唯一来源；预发布构建号为 `<基线版本>-beta.<N>`，正式发版去掉后缀成为 `1.3.1`。文档中的版本串可能落后于当前构建，一律以命令实测输出为准。
+> 版本口径：`adr/__init__.py` 为唯一来源；预发布构建号为 `<当前正式版>-beta.<N>`，正式发版去掉后缀成为 `1.3.2`。文档中的版本串可能落后于当前构建，一律以命令实测输出为准。
 
 ## 2. 测试套件（实测：1103 passed + 3 skipped，约 450s）
 

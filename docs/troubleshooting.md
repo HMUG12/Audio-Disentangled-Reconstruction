@@ -1,6 +1,6 @@
 # 故障排查
 
-每条按 **现象 → 原因 → 处理** 写。当前正式版为 **1.3.1（构建 4）**，测试包文件名形如 `ADR-Studio-1.3.1-beta.150-x64-setup.exe`；支持 Windows 10 1809 及以上、Windows 11、Windows Server 2019 及以上。
+每条按 **现象 → 原因 → 处理** 写。当前正式版为 **1.3.2**，测试包文件名形如 `ADR-Studio-1.3.2-x64-setup.exe`；支持 Windows 10 1809 及以上、Windows 11、Windows Server 2019 及以上。
 
 先做三件通用的事，往往能直接定位：
 
@@ -29,13 +29,13 @@
 
 **处理**
 
-1. 在 Release 页面核对安装包的 SHA256 是否一致；不一致说明下载损坏，重新下载。正式版为 `1.3.1（构建 4）`，测试包为 `ADR-Studio-1.3.1-beta.150-x64-setup.exe`，不要混用不同版本的文件。
+1. 在 Release 页面核对安装包的 SHA256 是否一致；不一致说明下载损坏，重新下载。正式版为 `1.3.2`，测试包为 `ADR-Studio-1.3.2-x64-setup.exe`，不要混用不同版本的文件。
 2. SmartScreen：点「更多信息 → 仍要运行」。
 3. 杀软：把安装包和安装目录（默认 `%LOCALAPPDATA%\Programs\ADR Studio`）加入信任 / 排除项，再重装。不要直接关闭系统防护长期裸奔。
 4. 换一个普通目录安装，或使用静默安装指定目录：
 
     ```powershell
-    .\ADR-Studio-1.3.1-beta.150-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="D:\ADR Studio"
+    .\ADR-Studio-1.3.2-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="D:\ADR Studio"
     ```
 
 5. 确认磁盘剩余空间足够（CPU 版约 2GB、GPU 版约 4GB，不含底模和声音档案）。
@@ -326,6 +326,6 @@
 2. `logs/server.log` 尾部 50 行（**先确认没有 API Key、路径里的用户名等隐私**）。
 3. `/api/adr/v1/health` 的完整 JSON。
 4. 出问题的具体操作、时间点、能否稳定复现。
-5. 安装包类型（CPU / GPU）、版本号（正式版 `1.3.1（构建 4）`，测试包 `1.3.1-beta.150`）、`runtime\BUILD_VARIANT.txt` 内容。
+5. 安装包类型（CPU / GPU）、版本号（`1.3.2`）、`runtime\BUILD_VARIANT.txt` 内容。
 
 然后到 [GitHub Issues](https://github.com/HMUG12/Audio-Disentangled-Reconstruction/issues) 搜索是否已有同类问题；没有就新建，附上以上信息。

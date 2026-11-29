@@ -100,7 +100,7 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 3. 首次启动同意使用条款，完成首启向导；预热页设置本机账号密码并登录（不能沿用内置默认口令），
    等待下载底模压缩包、解压（约 4.35 GB）并加载引擎，随后进入启动器；预热完成后即可完全离线运行。
 
-批量部署可用静默安装：`ADR-Studio-1.3.1-beta.150-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
+批量部署可用静默安装：`ADR-Studio-1.3.2-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
 ### 方式二：源码运行
 
@@ -139,7 +139,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   #
 curl http://127.0.0.1:9881/api/adr/v1/health
 ```
 
-两个镜像标签：`adr-server:1.3.1-beta.150-cpu` 与 `adr-server:1.3.1-beta.150-cuda`
+两个镜像标签：`adr-server:1.3.2-cpu` 与 `adr-server:1.3.2-cuda`
 （compose 已按标签引用，本地构建会就地覆盖同名镜像）。
 
 CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎会回退 CPU。详细说明见
@@ -262,7 +262,8 @@ npm run build    # tauri build
 
 ## 版本规则
 
-- **未正式发布一律 `1.3.1-beta.<提交数>`**，不因功能合入升 minor；正式发布才升 minor
+- **日常构建一律 `<当前正式版>-beta.<自该 tag 起的提交数>`**（如 `1.3.2-beta.12`），不因功能合入随意升版本号
+- **正式发布按 semver 递增**：仅修复/打包修正升 patch（如 `1.3.2 → 1.3.3`），功能或行为变更升 minor（如 `1.3.2 → 1.4.0`）；发布后立即打 `v<版本>` tag
 - 版本号三处必须一致：`pyproject.toml`、`desktop/package.json`、
   `desktop/src-tauri/tauri.conf.json`；改版本时三处同步（`scripts/stamp_beta_version.py` 可自动改写）
 - 容器镜像 tag 跟随版本号（`-cpu` / `-cuda`），常青 tag 指向最新发布版
