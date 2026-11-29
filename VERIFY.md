@@ -5,9 +5,9 @@
 
 | # | 声明 | 验证步骤 | 预期结果 |
 | --- | --- | --- | --- |
-| 1 | 可安装、可自检 | `python -c "import adr; print(adr.__version__)"`；`adr doctor` | `1.3.1-beta.100`；doctor 无 FAIL（警告可 `--fix` 清理） |
-| 2 | 测试套件全绿 | `python -m pytest --basetemp=<tmp> -p no:cacheprovider` | 实测基线 **431 passed + 1 skipped**（ASR 用例默认跳过，`--run-asr` 开启） |
-| 3 | 桌面壳测试全绿 | `cd desktop/src-tauri; cargo test --lib` | **4 passed** |
+| 1 | 可安装、可自检 | `python -c "import adr; print(adr.__version__)"`；`adr doctor` | `1.3.1-beta.<N>`（`<N>` 以实测输出为准）；doctor 无 FAIL（警告可 `--fix` 清理） |
+| 2 | 测试套件全绿 | `python -m pytest --basetemp=<tmp> -p no:cacheprovider` | 实测基线 **1099 passed + 3 skipped**（ASR 用例默认跳过，`--run-asr` 开启） |
+| 3 | 桌面壳测试全绿 | `cd desktop/src-tauri; cargo test --locked` | **24 passed** |
 | 4 | 服务可启动 | `python -m adr.server` 后请求 `/api/adr/v1/health` | HTTP 200，含引擎阶段/就绪状态 |
 | 5 | 零样本克隆可用 | REPRODUCE §3 的 `Invoke-RestMethod /v1/audio/speech` | 产出 RIFF 头 wav（音色可任选 `GET /api/v3/voices` 中的档案） |
 | 6 | 微调带来正收益 | `python scripts/eval_secs.py --voice <档案> --cpu` | `finetuned.mean > zero_shot.mean`（实测 Δ=+0.0323）；报告落 `output/eval_secs_<voice>.json` |
@@ -18,9 +18,9 @@
 | 11 | 个人数据不入库 | `git ls-files data/ output/ "*.wav"` | 空（录音/档案/产物全部 ignore；`.gitignore` 头部原则：个人录音为生物特征数据，绝不入库） |
 | 12 | 局域网访问强制鉴权 | `python -m adr.server --addr 0.0.0.0`（不设 key） | 启动横幅打无鉴权安全警告；设置 `ADR_TTS_API_KEY` 后无 key 请求被拒 |
 | 13 | 安装包卫生 | `python scripts/check_runtime.py`（构建产物上） | exit 0：无根级裸 .pth、无个人数据面、无底模、CPU 包无 nvidia_* 库 |
-| 14 | 版本一致 | `python scripts/check_versions.py`（已覆盖 Docker 镜像 tag 与文档示例） | 全部版本面统一 `1.3.1-beta.100`，exit 0 |
+| 14 | 版本一致 | `python scripts/check_versions.py`（已覆盖 Docker 镜像 tag 与文档示例） | 全部版本面与 `adr/__init__.py` 一致（当前实测 `1.3.1-beta.150`），exit 0 |
 
-> 版本号口径：唯一来源是 `adr/__init__.py` 的 `__version__`，`pyproject.toml` 与桌面壳同源同步。预发布构建号为 `<基线版本>-beta.<N>`（如 `1.3.1-beta.100`），正式发版去掉 `-beta.N` 后缀回到 `1.3.1`；核对版本时以 `python -c "import adr; print(adr.__version__)"` 的实际输出为准，不要照抄本文档里的固定串。
+> 版本号口径：唯一来源是 `adr/__init__.py` 的 `__version__`，`pyproject.toml` 与桌面壳同源同步。预发布构建号为 `<基线版本>-beta.<N>`（如 `1.3.1-beta.150`），正式发版去掉 `-beta.N` 后缀回到 `1.3.1`；核对版本时以 `python -c "import adr; print(adr.__version__)"` 的实际输出为准，不要照抄本文档里的固定串。
 
 ## 评估口径说明（为何不是 PESQ/ESTOI）
 

@@ -43,7 +43,10 @@
   function volume(kind) {
     var spec = VOL_KEYS[kind] || VOL_KEYS.sfx;
     try {
-      var v = clamp100(localStorage.getItem(spec[0]));
+      var raw = localStorage.getItem(spec[0]);
+      // 未设置过时 getItem 返回 null; 直接 Number(null) 会变成 0 → 默认静音。
+      if (raw == null || raw === "") return spec[1];
+      var v = clamp100(raw);
       if (!isNaN(v)) return v;
     } catch (_) {}
     return spec[1];

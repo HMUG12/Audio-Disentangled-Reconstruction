@@ -1848,8 +1848,9 @@ function renderDash(phase, st) {
   }
 
   // 素材音量过低: 训练继续, 但用桌面横幅提醒 (warn 级别, 全宽置顶)
+  // 去重 key 带上实验名: 不同实验出现相同文案时仍应各提示一次。
   const aw = (t && t.audio_warning) || "";
-  if (aw) noticeOnce("audio:" + aw, aw, "warn", t.exp ? `实验 ${t.exp}` : "");
+  if (aw) noticeOnce("audio:" + (t.exp || "-") + ":" + aw, aw, "warn", t.exp ? `实验 ${t.exp}` : "");
   // 合成输出偏小: 引擎已自动增益, 这里提醒系统音量/素材 (10 分钟最多一次,
   // 时间戳落 localStorage — 刷新页面/回启动器不会重置计时反复弹)
   const sl = st && st.synth_level;
@@ -1994,12 +1995,16 @@ const pageBornAt = Date.now();
 async function pollEngine() {
   if (!window.__TAURI__) { eng.textContent = "● 请在 ADR Studio 桌面应用内使用"; return; }
   if (document.hidden) return;   // 窗口在后台时不轮询, 回到前台立即补一次
-  let phase = "stopped";
+  let phase;
   try {
     phase = (await window.__TAURI__.core.invoke("engine_status")).phase || "stopped";
     eng.textContent = ENG_TXT[phase] || ENG_TXT.stopped;
     eng.className = phase === "ready" ? "ready" : phase === "loading" ? "loading" : "stopped";
-  } catch (_) { /* 忽略轮询错误 */ }
+  } catch (_) {
+    // IPC 调用失败不等于引擎停止 (软件重启/页面切换瞬间常见):
+    // 直接跳过本轮, 不刷新 curPhase/lastPhase, 也不触发离线判定。
+    return;
+  }
   curPhase = phase;
   // 预热完毕 (含手动重启后回 ready) 给一声轻提示, 首次加载不响
   if (phase === "ready" && lastPhase && lastPhase !== "ready") {

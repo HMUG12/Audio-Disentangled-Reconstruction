@@ -24,13 +24,13 @@ $env:NUMBA_CACHE_DIR = "E:\adr_numba_cache"   # 任意可写目录, 避免 numba
 ## 1. 安装自检（实测）
 
 ```powershell
-python -c "import adr; print(adr.__version__)"   # 1.3.1-beta.100 (预发布构建号以该命令实测为准)
+python -c "import adr; print(adr.__version__)"   # 1.3.1-beta.<N> (预发布构建号以该命令实测为准)
 adr doctor                                        # 环境体检; 实测 8 ok 1 警告, --fix 后清零
 ```
 
 > 版本口径：`adr/__init__.py` 为唯一来源；预发布构建号为 `<基线版本>-beta.<N>`，正式发版去掉后缀成为 `1.3.1`。文档中的版本串可能落后于当前构建，一律以命令实测输出为准。
 
-## 2. 测试套件（实测：431 passed + 1 skipped，294.55s）
+## 2. 测试套件（实测：1099 passed + 3 skipped，约 500s）
 
 ```powershell
 $env:NUMBA_CACHE_DIR = "F:\ADR_data\numba_cache"
@@ -39,11 +39,11 @@ python -m pytest --basetemp=F:\ADR_data\tmp_pytest -p no:cacheprovider
 
 默认跳过需下载模型的 ASR 真实推理用例（`pytest --run-asr` 显式开启）。
 
-Rust 壳单测（实测 4 passed，增量 ~15s）：
+Rust 壳单测（实测 24 passed，增量 ~15s）：
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;" + $env:PATH
-cd desktop/src-tauri ; cargo test --lib
+cd desktop/src-tauri ; cargo test --locked
 ```
 
 ## 3. 服务启动与克隆合成（实测）

@@ -144,6 +144,8 @@ ENV_REGISTRY: dict[str, str] = {
     "ADR_S2_NUM_WORKERS": "training",
     "ADR_TRAIN_TIMEOUT": "console",
     "ADR_MODEL_DL_TIMEOUT": "console",
+    # 训练结束后等待门禁进程补完末尾轮次的上限 (秒)
+    "ADR_GATE_DRAIN_TIMEOUT": "console",
     # --- 声音安全 / 条款 ---
     "ADR_SAFETY_AUDIT": "settings",
     "ADR_WAV_METADATA": "settings",

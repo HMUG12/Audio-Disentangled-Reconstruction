@@ -510,6 +510,61 @@ def _train_snapshot() -> dict:
     return snap
 
 
+def _win_descendants(root_pid: int) -> list[int]:
+    """Windows: 用 Toolhelp32 快照列出 root_pid 的全部后代 (含孙进程)。
+
+    批113: taskkill /T 只按调用瞬间的父子关系枚举; 若父进程被杀时孙进程
+    还没创建出来 (刚启动/刚 spawn 的窗口期), 之后出现的孙进程会成为孤儿
+    继续握着 stdout 管道, reader 永远等不到 EOF。这里按快照补扫一遍。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    TH32CS_SNAPPROCESS = 0x00000002
+    INVALID = ctypes.c_void_p(-1).value
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    k32 = ctypes.windll.kernel32
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap in (None, INVALID):
+        return []
+    pairs: list[tuple[int, int]] = []
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            pairs.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
+            ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    children: dict[int, list[int]] = {}
+    for pid, ppid in pairs:
+        children.setdefault(ppid, []).append(pid)
+    out: list[int] = []
+    stack = [root_pid]
+    while stack:
+        for child in children.get(stack.pop(), []):
+            out.append(child)
+            stack.append(child)
+    return out
+
+
 def _kill_tree(p: subprocess.Popen, graceful: bool = False) -> None:
     """批次66: 连同孙进程整树终止 — gsv_finetune 再起 s2_train 子进程 (批次117
     起 shell=False 列表参数), 只杀父进程时孙进程继续占显卡并握着 stdout 管道,
@@ -523,6 +578,18 @@ def _kill_tree(p: subprocess.Popen, graceful: bool = False) -> None:
                            creationflags=subprocess.CREATE_NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             logger.warning("taskkill 失败, 回落只杀父进程 pid=%s", p.pid, exc_info=True)
+        # 补扫: taskkill 之后才出现的后代 (启动/派生窗口期) 按快照追杀,
+        # 最多约 1.5s; 正常情况下首轮即为空, 开销仅一次快照。
+        for _ in range(6):
+            late = _win_descendants(p.pid)
+            if not late:
+                break
+            for pid in late:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            time.sleep(0.25)
     else:
         try:
             os.killpg(p.pid, signal.SIGTERM if graceful else signal.SIGKILL)

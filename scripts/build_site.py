@@ -347,7 +347,10 @@ def _image_markup(index: int, ctx: Ctx, inline: bool) -> str:
         and not local.startswith("..")
         and (REPO / local).is_file()
     ):
-        href = posixpath.relpath(local, posixpath.dirname(ctx.page) or ".")
+        # copy_doc_assets() 把 docs/assets 整棵复制到 site/assets,
+        # 所以 href 必须以站点根的 assets/ 为基准算相对路径。
+        site_rel = "assets/" + local[len("docs/assets/"):]
+        href = posixpath.relpath(site_rel, posixpath.dirname(ctx.page) or ".")
         return f'<img class="doc-img" src="{esc(href)}" alt="{esc(label)}" loading="lazy">'
     resolved = resolve_href(src, ctx)
     if resolved is None:

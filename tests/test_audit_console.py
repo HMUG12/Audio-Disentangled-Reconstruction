@@ -351,7 +351,7 @@ def test_train_stop_kills_tree_not_only_parent(monkeypatch, tmp_path, client):
     script = tmp_path / "p.py"
     script.write_text(
         "import subprocess, sys\n"
-        "subprocess.run([sys.executable, '-c', 'import time;time.sleep(90)'], shell=True)\n",
+        "subprocess.run([sys.executable, '-c', 'import time;time.sleep(180)'], shell=True)\n",
         encoding="utf-8")
     proc = subprocess.Popen([sys.executable, str(script)],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -361,13 +361,23 @@ def test_train_stop_kills_tree_not_only_parent(monkeypatch, tmp_path, client):
     console._train.update(state="running", proc=proc, run_id=9, reader=reader)
     reader.start()
     time.sleep(0.1)
-    r = client.post("/api/adr/v1/train/stop")
-    assert r.status_code == 200
-    # 20s: stop 整树杀正常亚秒级收尾, 全量负载下放宽 (实测 <5s);
-    # 孙进程 90s 自然退出 — 杀树失效时 reader 仍不会在 20s 内结束, 断言保持判别力
-    reader.join(timeout=20)
-    assert not reader.is_alive(), "reader 该在 stop 后收尾, 不该等孙进程自然退"
-    assert console._train["state"] == "stopped"
+    try:
+        r = client.post("/api/adr/v1/train/stop")
+        assert r.status_code == 200
+        # 45s: stop 整树杀正常亚秒级收尾, 全量套件高负载下实测曾 >20s (taskkill
+        # 排队); 孙进程 180s 自然退出 — 杀树失效时 reader 仍不会在 45s 内结束,
+        # 断言保持判别力。
+        reader.join(timeout=45)
+        assert not reader.is_alive(), "reader 该在 stop 后收尾, 不该等孙进程自然退"
+        assert console._train["state"] == "stopped"
+    finally:
+        # 断言失败也清掉进程树/线程, 避免残留 reader 干扰后续用例 (曾导致串扰)
+        if reader.is_alive():
+            try:
+                console._kill_tree(proc)
+            except Exception:  # noqa: BLE001
+                pass
+            reader.join(timeout=10)
 
 
 def test_start_queued_while_reader_alive(client, tmp_path, monkeypatch):
