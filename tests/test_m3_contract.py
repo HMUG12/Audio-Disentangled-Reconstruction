@@ -1,6 +1,6 @@
 """M3 契约门禁测试 (M3-a 错误码/媒体类型收口 + M3-b 路由断言/流式参数单源)。
 
-覆盖 docs/architecture/refactoring-roadmap.md 的 M3 验收项:
+覆盖 open/architecture/refactoring-roadmap.md 的 M3 验收项:
 1. wire 错误码单点: 协议文件不再写 code 字面量, 取值全部 ∈ WIRE_CODES;
 2. 媒体类型错误在 v2 / native 两面逐字一致 (native 复用 v2 处理链);
 3. media_type → Content-Type 判断只在服务层 (SynthesisService.content_type);

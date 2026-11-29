@@ -2,7 +2,7 @@
 
 - 基线：1.3.1
 - 约束来源：issue #2 设计红线
-- 现状依据：[audit-current-state.md](audit-current-state.md)
+- 现状依据：audit-current-state.md（本地审核存档，不入库）
 
 本文只定义**边界与数据流**，不定义实施步骤（见 [refactoring-roadmap.md](refactoring-roadmap.md)）。
 

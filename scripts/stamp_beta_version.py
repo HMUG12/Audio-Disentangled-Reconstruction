@@ -75,6 +75,18 @@ def main(argv: list[str] | None = None) -> int:
     tag = args.base_tag or f"v{base}"
 
     if args.official:
+        # 正式版号不可重复发布: v<base> 已存在说明该版本已出过包 (改 base 忘升号时会撞车)
+        exists = subprocess.run(
+            ["git", "rev-parse", "-q", "--verify", f"refs/tags/v{base}"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if exists.returncode == 0:
+            print(
+                f"stamp: tag v{base} 已存在, 正式版不能重复发布; "
+                f"先升 pyproject.toml 的版本号再出包",
+                file=sys.stderr,
+            )
+            return 2
         n, src = 0, "正式版"
     elif args.beta > 0:
         n, src = args.beta, "显式指定"
@@ -85,7 +97,16 @@ def main(argv: list[str] | None = None) -> int:
         except subprocess.CalledProcessError:
             n, src = 0, f"基准 {tag} 未创建 (dry-run 容错)"
     else:
-        n, src = _commits_since(tag), f"基准 {tag}"
+        # 基准 tag 未创建时 git rev-list 返回 128: 给出可操作提示, 不抛 traceback
+        try:
+            n, src = _commits_since(tag), f"基准 {tag}"
+        except subprocess.CalledProcessError:
+            print(
+                f"stamp: 基准 tag {tag} 不存在, 无法计算 beta 修次数; "
+                f"先打 tag, 或改用 --official (正式版) / --base-tag <已有 tag>",
+                file=sys.stderr,
+            )
+            return 2
     new_ver = base if args.official else f"{base}-beta.{n}"
     numeric = f"{base}.{n}"
     print(f"stamp: {old_ver} -> {new_ver} (修次数 {n}, {src})")

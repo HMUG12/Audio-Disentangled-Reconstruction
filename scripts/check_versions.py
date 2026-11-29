@@ -5,7 +5,7 @@
   1. pyproject.toml                     （单一事实源）
   2. adr/__init__.py                    __version__
   3. desktop/src-tauri/tauri.conf.json  version
-  4. desktop/src-tauri/Cargo.toml       [package] version
+  4. desktop/src-tauri/Cargo.toml       [package] version（含 Cargo.lock 的 adr-desktop 条目）
   5. desktop/package.json               version
   6. desktop/package-lock.json          顶层 version + packages[""].version
   7. scripts/installer/installer.iss    #define MyAppVersion + MyAppVersionNumeric
@@ -70,6 +70,14 @@ def main(argv: list[str] | None = None) -> int:
     if not m2 or m2.group(1) != ver:
         problems.append(f"Cargo.toml [package] version != {ver}")
 
+    # Cargo.lock 的 adr-desktop 条目: cargo 构建实际取这份, 漏改会打出旧版本 exe
+    m_lock = re.search(
+        r'\[\[package\]\]\nname = "adr-desktop"\nversion = "([^"]+)"',
+        _read("desktop/src-tauri/Cargo.lock"),
+    )
+    if not m_lock or m_lock.group(1) != ver:
+        problems.append(f"Cargo.lock [package] adr-desktop version != {ver}")
+
     pkgjson = json.loads(_read("desktop/package.json"))
     if pkgjson.get("version") != ver:
         problems.append(f"package.json: {pkgjson.get('version')} != {ver}")
@@ -113,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"check_versions: MISMATCH {p}", file=sys.stderr)
         print(f"check_versions: {len(problems)} 处不一致（事实源 pyproject = {ver}）", file=sys.stderr)
         return 1
-    print(f"check_versions: all faces = {ver} (17 checks OK)")
+    print(f"check_versions: all faces = {ver} (18 checks OK)")
     return 0
 
 

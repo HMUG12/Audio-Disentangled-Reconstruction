@@ -99,7 +99,8 @@ Set-Content -Path (Join-Path $OutDir "BUILD_VARIANT.txt") -Value $variantTag -En
 if ($AllowCuda) {
     Set-Content -Path (Join-Path $OutDir "CUDA_CHANNEL.txt") -Value $CudaChannel -Encoding ASCII
 }
-Log ("build variant: {0} (torch {1}+{2})" -f $variantTag, $TorchVersion, $CudaChannel)
+$torchTag = if ($AllowCuda) { "+$CudaChannel" } else { " (CPU wheel)" }
+Log ("build variant: {0} (torch {1}{2})" -f $variantTag, $TorchVersion, $torchTag)
 
 Step "1/7 fetch python-build-standalone (CPython 3.13 win64)"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -183,9 +184,10 @@ fastapi==0.129.0
 uvicorn[standard]==0.41.0
 python-multipart==0.0.24
 faster-whisper==1.2.1
-# batch76: tools/asr/fasterwhisper_asr.py 顶层 `from tools.asr.funasr_asr import
-# only_asr`, 而 funasr_asr.py 顶层 `from funasr import AutoModel` — 缺 funasr 时
-# 训练 2/7 ASR 直接 ModuleNotFoundError (modelscope 只解决模型下载)。
+# batch76: tools/asr/fasterwhisper_asr.py does a top-level "from
+# tools.asr.funasr_asr import only_asr" and funasr_asr.py does a top-level
+# "from funasr import AutoModel" -- without funasr the training step 2/7 (ASR)
+# dies with ModuleNotFoundError (modelscope only covers model downloads).
 funasr==1.4.2
 ctranslate2==4.8.1
 onnxruntime==1.24.4
@@ -225,6 +227,13 @@ tensorboardX==2.6.5
 x-transformers==2.25.5
 sentencepiece==0.2.2
 chardet==7.7.0
+# gradio: third_party/gpt_sovits/tools/my_utils.py does a TOP-LEVEL "import
+# gradio as gr", and tools/asr/fasterwhisper_asr.py imports tools.my_utils
+# (load_cudnn) -- without gradio the training ASR step 2/7 dies with
+# ModuleNotFoundError. These two pins were dropped in 51caefa, so the v1.3.2
+# runtime silently lost gradio (check_runtime gate 12 now catches it).
+gradio==6.4.0
+gradio_client==2.0.3
 "@
 # ASCII on purpose: PowerShell 5.1 reads BOM-less files as ANSI.
 # torch/torchaudio 不在此清单: 按变体单独安装 (见下一步), 避免解析器
@@ -276,30 +285,51 @@ $nltkDir = Join-Path $OutDir "python\nltk_data"
 # 代理出网时连 index.xml 都拉不到 (报 Security Violation)。这里只在构建进程内
 # 放行, 运行时 (用户机) 不涉及, 不影响客户端防护。
 $env:NLTK_ALLOW_PROXIED_URLOPEN = "1"
-# 逐包下载, 且喂空 stdin: downloader 遇到哈希/尺寸不符会交互式问 "Retry? [n/y/e]",
-# 无人应答时 input() 抛 EOFError 直接整条构建失败。这里只认必装包 (cmudict +
-# _eng, 由下方 Test-Path 硬校验), 旧版兼容包 averaged_perceptron_tagger 失败只告警
-# (镜像曾给出尺寸不符的包 — 2026-11-08 实测)。
-# downloader 启动会打一条 runpy RuntimeWarning 到 stderr, 用 Enter/Exit-NativeStep
-# 夹住避免被 Stop 升级成终止性错误, 成败只看退出码。
-Enter-NativeStep
-foreach ($pkg in @("cmudict", "averaged_perceptron_tagger_eng", "averaged_perceptron_tagger")) {
-    "" | & $py -m nltk.downloader -d $nltkDir $pkg
-    if ($LASTEXITCODE -ne 0) { Log ("WARN nltk package skipped: {0}" -f $pkg) }
-}
-Exit-NativeStep
-# 下载不到的资源回落到构建机已有 nltk_data (同一份官方包; 代理镜像偶发尺寸
-# 不符时 build 仍可出包), 仍由下方硬校验兜底。
+# 2026-11-29: 先拷构建机本地 nltk_data。GitHub raw 直连会"TCP 已建立但零字节"
+# (实测 20 分钟不传数据), 而 downloader 自身无超时 → 整条构建卡死。本地有
+# cmudict / _eng 就完全不联网; 仍缺才下载, 且单包硬限时 180s。
 $localNltk = Join-Path $env:APPDATA "nltk_data"
-foreach ($res in @("corpora\cmudict", "taggers\averaged_perceptron_tagger_eng")) {
-    $dst = Join-Path $nltkDir $res
-    $src = Join-Path $localNltk $res
-    if (-not (Test-Path $dst) -and (Test-Path $src)) {
+$nltkMap = [ordered]@{
+    "cmudict"                        = "corpora\cmudict"
+    "averaged_perceptron_tagger_eng" = "taggers\averaged_perceptron_tagger_eng"
+    "averaged_perceptron_tagger"     = "taggers\averaged_perceptron_tagger"
+}
+foreach ($pkg in $nltkMap.Keys) {
+    $rel = $nltkMap[$pkg]
+    $dst = Join-Path $nltkDir $rel
+    if (Test-Path $dst) { continue }
+    $src = Join-Path $localNltk $rel
+    if (Test-Path $src) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         Copy-Item $src $dst -Recurse -Force
-        Log ("nltk fallback from local: {0}" -f $res)
+        Log ("nltk copied from local: {0}" -f $rel)
     }
-    if (-not (Test-Path $dst)) { throw "nltk data missing: $res" }
+}
+# 仍缺的包才联网。喂空 stdin: downloader 遇到哈希/尺寸不符会交互式问
+# "Retry? [n/y/e]", 无人应答时 input() 抛 EOFError 直接整条构建失败。
+# downloader 启动会打一条 runpy RuntimeWarning 到 stderr, 用 Enter/Exit-NativeStep
+# 夹住避免被 Stop 升级成终止性错误。
+$nltkLog = Join-Path $DlDir "nltk_download.log"
+$emptyIn = Join-Path $DlDir "_empty_stdin.txt"
+Set-Content -Path $emptyIn -Value "" -Encoding ASCII
+Enter-NativeStep
+foreach ($pkg in $nltkMap.Keys) {
+    if (Test-Path (Join-Path $nltkDir $nltkMap[$pkg])) { continue }
+    Log ("nltk downloading (timeout 180s): {0}" -f $pkg)
+    $p = Start-Process -FilePath $py -ArgumentList @("-m", "nltk.downloader", "-d", "`"$nltkDir`"", $pkg) `
+        -NoNewWindow -PassThru -RedirectStandardInput $emptyIn `
+        -RedirectStandardOutput $nltkLog -RedirectStandardError ($nltkLog + ".err")
+    if (-not $p.WaitForExit(180000)) {
+        try { $p.Kill() } catch { }
+        Log ("WARN nltk download timeout (180s): {0}" -f $pkg)
+    } elseif ($p.ExitCode -ne 0) {
+        Log ("WARN nltk package skipped: {0}" -f $pkg)
+    }
+}
+Exit-NativeStep
+# 硬校验: g2p-en 英文合成必需的两个资源, 缺一个就 throw (旧名兼容包为可选)
+foreach ($res in @("corpora\cmudict", "taggers\averaged_perceptron_tagger_eng")) {
+    if (-not (Test-Path (Join-Path $nltkDir $res))) { throw "nltk data missing: $res" }
 }
 Log ("nltk_data bundled: {0}" -f $nltkDir)
 
@@ -335,9 +365,14 @@ $docFiles = @(
     "en\neko.md",
     "en\device-requirements.md"
 )
+# 先清空 docs: OutDir 跨次构建复用, 只拷不删会把上一版遗留的文档 (实测
+# release-notes-v1.2.0.md 等 4 个旧文件) 一起带进安装包 — 用户直接看到
+# 1.2.0 发布说明。白名单是唯一口径, 残留在预算后无法分辨。
+$docsDst = Join-Path $OutDir "docs"
+if (Test-Path $docsDst) { Remove-Item -Recurse -Force $docsDst }
 foreach ($rel in $docFiles) {
     $src = Join-Path (Join-Path $RepoRoot "docs") $rel
-    $dst = Join-Path (Join-Path $OutDir "docs") $rel
+    $dst = Join-Path $docsDst $rel
     if (-not (Test-Path $src)) { throw "doc missing: docs/$rel" }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
     Copy-Item $src $dst -Force

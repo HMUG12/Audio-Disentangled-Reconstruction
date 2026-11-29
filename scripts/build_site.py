@@ -133,10 +133,10 @@ DOCS: tuple[Doc, ...] = (
     ),
     Doc(
         "release", "发布", "Releases",
-        "1.2.0 发布说明", "Release Notes 1.2.0",
-        "上一版变更与已知问题",
-        "Previous release changes and known issues",
-        "over/release-notes-v1.2.0.md",
+        "1.3.2 发布说明", "Release Notes 1.3.2",
+        "本版变更与已知问题",
+        "Current release changes and known issues",
+        "over/release-notes-v1.3.2.md",
     ),
 )
 

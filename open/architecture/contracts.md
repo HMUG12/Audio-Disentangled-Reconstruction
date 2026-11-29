@@ -2,7 +2,7 @@
 
 - 状态：**单一事实源文档**。代码变更若触及本文任一条目，必须同批更新本文与 `ENV_REGISTRY`
 - 机器可读名单：[settings.py `ENV_REGISTRY`](../../adr/core/settings.py#L63-L152)（`tests/test_env_registry.py` 双向断言）
-- 关联：[target-architecture.md](target-architecture.md) 第 5 节、[audit-current-state.md](audit-current-state.md) 第 3 节
+- 关联：[target-architecture.md](target-architecture.md) 第 5 节、audit-current-state.md 第 3 节（本地审核存档，不入库）
 
 ---
 
@@ -108,7 +108,7 @@
 
 ## 8. 版本单一事实源
 
-`pyproject.toml` 的 `version` 是唯一事实源（当前 1.3.2）。`check_versions.py` 断言 17 项版本面：`adr/__init__.py`、`tauri.conf.json`、`Cargo.toml`、`Cargo.lock`、`package.json`、`package-lock.json`、`installer.iss`（`MyAppVersion` 与数值版 `MyAppVersionNumeric`）、`launcher.html`、`README.md`、`Dockerfile ARG`、`docker-compose*.yml` 镜像 tag、`docker/README.md`。发布时 `--tag` 额外校验 git tag。
+`pyproject.toml` 的 `version` 是唯一事实源（当前 1.3.2）。`check_versions.py` 断言 18 项版本面：`adr/__init__.py`、`tauri.conf.json`、`Cargo.toml`、`Cargo.lock`（`adr-desktop` 条目）、`package.json`、`package-lock.json`、`installer.iss`（`MyAppVersion` 与数值版 `MyAppVersionNumeric`）、`launcher.html`、`README.md`、`Dockerfile ARG`、`docker-compose*.yml` 镜像 tag、`docker/README.md`。发布时 `--tag` 额外校验 git tag。
 
 ## 9. 变更规则
 

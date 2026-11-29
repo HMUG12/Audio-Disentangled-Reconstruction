@@ -5,7 +5,7 @@
 //! - `env_overrides`（纯函数，单测覆盖）
 //! - `adr_data_dir`（与 `adr/core/config.py` 同序推导）
 //!
-//! 契约文档: docs/architecture/contracts.md 第 5、6 节。
+//! 契约文档: open/architecture/contracts.md 第 5、6 节。
 
 use std::path::PathBuf;
 use std::sync::Mutex;

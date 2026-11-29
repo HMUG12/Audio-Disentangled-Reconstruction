@@ -1,7 +1,7 @@
 # ADR 分层改造路线图（M1–M4）
 
 - 基线：1.3.1
-- 依据：[audit-current-state.md](audit-current-state.md) 第 8 节、[target-architecture.md](target-architecture.md)
+- 依据：audit-current-state.md 第 8 节（本地审核存档，不入库）、[target-architecture.md](target-architecture.md)
 - 排期原则：**风险升序**。每一阶段结束都必须能出一个可发布的包。
 
 ---
@@ -30,13 +30,13 @@
 
 **范围**
 
-1. 新增 `docs/architecture/contracts.md`：命令行参数、环境变量、健康探针路径、端口推导顺序、`shell.json` → env 映射表、数据目录优先级。内容直接来自本批 5 份文档，不新增结论。
+1. 新增 `open/architecture/contracts.md`：命令行参数、环境变量、健康探针路径、端口推导顺序、`shell.json` → env 映射表、数据目录优先级。内容直接来自本批 5 份文档，不新增结论。
 2. `settings.py` 的"不在此收编"例外清单升级为显式登记表（模块级常量 + 单测断言），新增 `ADR_*` 变量必须登记。
 3. 清点并修正重复状态源：
    - 端口：桌面只认 `service_port`，容器只认 `ADR_PORT`，探测结果不写回；
    - 数据目录：`shell.json.data_dir` 只负责生成 `ADR_DATA_DIR`，壳自身推导改为读取该环境变量（启动时一次性计算后缓存，见 [lib.rs](../../desktop/src-tauri/src/lib.rs#L969-L992) 现有逻辑）；
    - Key：热通道与 sidecar 注入读同一来源，去掉注释里承认的 shortcut。
-4. 验收脚本化：`docs/architecture/windows-install-acceptance.md` 的清单转成可勾选记录模板。
+4. 验收脚本化：`open/architecture/windows-install-acceptance.md` 的清单转成可勾选记录模板。
 5. 补两条缺口测试：OpenAI SDK 端到端（`openai` 指向本地服务，`model="tts-1"`、`voice="alloy"` 断言 200 + 非空音频）；非流式编码线程池的并发回归（并发 8 请求，`/health` 不被阻塞）。
 
 **非目标**：不拆文件、不改 API、不动安装器。
