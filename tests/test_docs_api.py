@@ -8,6 +8,7 @@
 """
 import pytest
 from fastapi.testclient import TestClient
+from pathlib import Path
 
 from adr.server import docs_api
 from adr.server.app import create_app
@@ -52,6 +53,20 @@ def test_every_slug_reads_locally(client):
         assert body["source"] == "local"
         assert body["markdown"].strip()
         assert body["title"].strip()
+
+
+def test_packaging_whitelists_match_catalog():
+    """打包三处白名单必须与 DOC_CATALOG 同源 (漏拷 = 装完文档中心缺篇)。"""
+    repo = Path(__file__).resolve().parent.parent
+    rels = {p.replace("\\", "/") for e in DOC_CATALOG.values() for p in e.paths.values()}
+    runtime = (repo / "scripts" / "build_runtime.ps1").read_text(encoding="utf-8")
+    dockerfile = (repo / "docker" / "Dockerfile").read_text(encoding="utf-8")
+    ignores = (repo / ".dockerignore").read_text(encoding="utf-8")
+    for rel in rels:
+        sub = rel.removeprefix("docs/")
+        assert sub.replace("/", "\\") in runtime, f"build_runtime.ps1 缺 docs/{sub}"
+        assert rel in dockerfile, f"Dockerfile 缺 docs/{rel}"
+        assert "!" + rel in ignores, f".dockerignore 缺 !docs/{rel}"
 
 
 @pytest.mark.parametrize("slug", ["nope", "..%2FREADME.md", "README", "docs"])

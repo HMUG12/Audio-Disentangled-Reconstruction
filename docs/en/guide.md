@@ -306,9 +306,9 @@ Notes:
 
 ## 9. Documentation center
 
-- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / User guide / Troubleshooting / TTS API reference) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
+- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / User guide / Troubleshooting / TTS API reference / Connecting N.E.K.O / Device requirements) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
 - All user-facing documents are bundled and readable offline; when online, **Check for updates** compares them with the official repository.
-- All four documents ship in Chinese and English; the language switch works both in the offline drawer and the online docs center (English is read from `docs/en/…`).
+- All six documents ship in Chinese and English; the language switch works both in the offline drawer and the online docs center (English is read from `docs/en/…`).
 - Search is fuzzy and accepts everyday phrasing (“no sound”, “won't install”, “OOM”, “401”) and maps it to the right document.
 - If the installation package is missing `docs/`, the center explicitly reports that no bundled documents were found rather than pretending everything is up to date.
 

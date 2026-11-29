@@ -96,7 +96,7 @@ Back up a single voice by exporting a `.adrvoice` package, or copy the whole dat
 
 Open the **Docs** drawer from any console. It contains all user-facing guides, works offline, and can check the official repository for updates when online.
 
-Some documents are available in English. For those that are not, ADR shows the Chinese original with a clear notice instead of failing — and search still works with English phrases such as “no sound” or “OOM”.
+Every document is available in both Chinese and English, and the language switch in the Docs drawer changes the content itself. Search also works with English phrases such as “no sound” or “OOM”.
 
 If something goes wrong, read [Troubleshooting](troubleshooting.md). For the full workflow, read the [User Guide](guide.md).
 

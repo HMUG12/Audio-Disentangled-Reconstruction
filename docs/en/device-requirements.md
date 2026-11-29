@@ -1,0 +1,88 @@
+# Device Support and Minimum Requirements
+
+The current release is **1.3.2**; installers are named like `ADR-Studio-1.3.2-x64-setup.exe`. This page lists supported systems, what each feature needs, and the minimum / recommended configuration.
+
+## 1. Supported systems
+
+| System | Support | Notes |
+| --- | --- | --- |
+| Windows 10 | ✅ 1809 or newer (64-bit) | Recommended |
+| Windows 11 | ✅ All versions (64-bit) | Recommended |
+| Windows Server 2019 | ✅ | Requires the Desktop Experience feature and WebView2 Runtime |
+| Windows Server 2022 / 2025 | ✅ | Requires the Desktop Experience feature and WebView2 Runtime |
+
+Older Windows versions are not supported.
+
+Server editions ship without desktop components, so the desktop shell cannot start. To use the desktop app on a server, install the Desktop Experience feature and Microsoft Edge WebView2 Runtime. Deployments that only use the HTTP API do not need the Desktop Experience.
+
+## 2. Feature × hardware matrix
+
+| Feature | NVIDIA CUDA | AMD / Intel GPU (Windows) | CPU only |
+| --- | --- | --- | --- |
+| Fine-tuning (s2 / s1) | ✅ Full support, 4 GB recipe verified | ❌ Not supported | ❌ Not supported |
+| Data preparation (slice / ASR / features) | ✅ Supported | ⚠️ Slicing and ASR only; BERT / HuBERT features fall back to CPU | ✅ Works, slower, cached |
+| Inference (batch / streaming) | ✅ Supported, ~1410 MB peak | ⚠️ Runs on the CPU path | ✅ Supported, short-text RTF ≈ 1.9x |
+| Streaming TTS | ✅ First chunk ≈ 2.2 s | ⚠️ Same CPU path, slower first chunk | ✅ Works, slower first chunk than GPU |
+| Speaker verification gate | ✅ Supported | ✅ Supported (pure CPU, device-independent) | ✅ Supported |
+| One-click fine-tune script | ✅ Works | ⚠️ Data prep runs, then stops at the training step with a clear message | ⚠️ Same as above |
+
+These conclusions come from a full dependency audit plus measurements (details in [gpu-compat.md](../gpu-compat.md), Chinese). AMD / Intel GPUs have no reliable training path on Windows; the machine is used for CPU inference and speaker verification only. Train on an NVIDIA machine or a cloud GPU, then copy the voice profile back.
+
+## 3. NVIDIA compute capability and VRAM tiers
+
+Consumer and professional cards both work as long as the driver supports CUDA. By compute-capability generation:
+
+| GPU | Compute capability | Availability | Notes |
+| --- | --- | --- | --- |
+| P106-100 / P104 / P102, GTX 10 series | sm_61 Pascal | ✅ | Works |
+| RTX 20 / GTX 16 / T4 | sm_75 Turing | ✅ | Native |
+| RTX 30 / A100 / A10 / A2000 | sm_80 / sm_86 Ampere | ✅ | Native (bf16 and FlashAttn available) |
+| RTX 40 / L40 | sm_89 Ada | ✅ | Compat, runs the sm_86 cubin via backward compatibility |
+| H100 / H200 | sm_90 Hopper | ✅ | Native |
+| B200 / GB200 | sm_100 Blackwell | ✅ | Native |
+| RTX 5090 / 5080 / 5070 | sm_120 Blackwell | ✅ | Native |
+
+Training recipes by VRAM:
+
+| VRAM | Positioning | Recipe |
+| --- | --- | --- |
+| 4 GB | Minimum that can train | 4 GB recipe: batch 1, clips ≤10 s |
+| 6 GB | Usable | 6 GB recipe, moderate batch |
+| 8 GB and above | Recommended | 8 GB recipe, batch 4 |
+
+Inference peaks around 1.4 GB of VRAM, so a 4 GB card synthesizes without issues. For out-of-VRAM troubleshooting, see [Troubleshooting](troubleshooting.md) section 3.
+
+## 4. Minimum / recommended configuration
+
+| Item | Minimum | Recommended |
+| --- | --- | --- |
+| CPU | 4 cores | 8 cores |
+| Memory | 8 GB | 16 GB |
+| Free disk | 10 GB | 20 GB |
+| GPU | NVIDIA 4 GB (GPU build, training only; the CPU build needs no GPU for inference) | NVIDIA 8 GB+ |
+
+Basis:
+
+- The CPU installer is about 2 GB, the GPU installer about 4 GB; neither includes base models or voice profiles.
+- The base model download is about 2 GB, roughly 4.35 GB once extracted.
+- Inference peaks around 1.4 GB of VRAM.
+- The 4 GB training recipe stays within a 4 GB card.
+- Our measurement baseline is an RTX A2000 Laptop 8 GB with 64 GB of memory.
+
+> The table combines measurements with dependency lower bounds; it is not per-card certification. What matters is that the workflow completes.
+
+For inference only, the CPU build needs no discrete GPU. An NVIDIA card and the VRAM tier above are required only when training on the same machine.
+
+## 5. Typical scenarios
+
+- **Inference only**: the CPU build is enough and runs without a discrete GPU; with an NVIDIA card, switch to the GPU build for faster synthesis.
+- **Train as well**: at least an NVIDIA 4 GB card with the 4 GB recipe (batch 1, clips ≤10 s); 8 GB and above can use the 8 GB recipe (batch 4) for better speed and stability.
+- **AMD / Intel GPU only**: do CPU inference and speaker verification locally; borrow an NVIDIA machine or cloud GPU for training, then export and copy back the `.adrvoice` package.
+- **Train on a cloud GPU, then copy back**: a voice profile is weights plus reference audio and moves across machines; import the exported `.adrvoice` locally and no GPU is needed on the local machine.
+
+## 6. Verify this machine
+
+- From source: `python -m adr.cli check` prints the device capability tier (for example "Full features (NVIDIA CUDA)").
+- Desktop app: **Pro console → Overview → one-click diagnostics**; fixable items offer **Fix issues automatically**.
+- API: `GET http://127.0.0.1:9881/api/adr/v1/health`; check whether `engine_stage` reaches `ready`. The stages are `queued → importing → downloading → loading → kernel → ready`, and `failed` on error.
+- GPU: `nvidia-smi` must print the model, VRAM and driver version for the CUDA path to be usable.

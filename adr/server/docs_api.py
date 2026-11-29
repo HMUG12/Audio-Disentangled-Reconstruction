@@ -49,8 +49,6 @@ class DocEntry:
 # slug -> 条目。只列用户可读、且与《使用指南》口径一致的文档;
 # m*/audit/implementation-plan/旧发布说明等内部材料不在白名单。
 # 约束: 每篇必须同时有 zh / en 两个文件, 否则文档中心的中英切换会静默回落。
-# 与 N.E.K.O 对接 (docs/neko.md)、设备适配 (docs/device-requirements.md) 目前
-# 只有中文版, 待英文稿入库后再补进白名单。
 DOC_CATALOG: dict[str, DocEntry] = {
     "quickstart": DocEntry(
         title={"zh": "快速开始", "en": "Quick Start"},
@@ -78,6 +76,27 @@ DOC_CATALOG: dict[str, DocEntry] = {
             "en": "Startup, VRAM, synthesis and training failure playbooks",
         },
         paths={"zh": "docs/troubleshooting.md", "en": "docs/en/troubleshooting.md"},
+    ),
+    "neko": DocEntry(
+        title={"zh": "与 N.E.K.O 对接", "en": "Connecting N.E.K.O"},
+        group={"zh": "指南", "en": "Guides"},
+        desc={
+            "zh": "在 N.E.K.O 里配置地址、服务商与音色的分步说明",
+            "en": "Step-by-step setup of address, provider and voice in N.E.K.O",
+        },
+        paths={"zh": "docs/neko.md", "en": "docs/en/neko.md"},
+    ),
+    "device-requirements": DocEntry(
+        title={"zh": "设备适配与最低要求", "en": "Device Requirements"},
+        group={"zh": "指南", "en": "Guides"},
+        desc={
+            "zh": "支持的系统、显卡档位与最低 / 推荐配置",
+            "en": "Supported systems, GPU tiers and minimum / recommended specs",
+        },
+        paths={
+            "zh": "docs/device-requirements.md",
+            "en": "docs/en/device-requirements.md",
+        },
     ),
     "api": DocEntry(
         title={"zh": "TTS API 规范", "en": "TTS API Spec"},
