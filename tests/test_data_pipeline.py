@@ -584,3 +584,18 @@ def test_compute_mel_reuses_basis_and_window():
     assert first.misses == 1 and second.misses == 1     # 只构造一次
     assert second.hits == 1
     assert audio_mod._hann_window.cache_info().hits >= 1
+
+
+def test_slice_too_short_warns_not_silent(caplog):
+    """批次100 (P3-04): 整段短于 min_sec 不静默 — 返回空并给出可诊断告警。"""
+    import logging
+
+    from adr.data.slice import SliceConfig, slice_audio
+    from adr.utils.audio import AudioData
+
+    sr = 24000
+    data = AudioData(np.zeros(int(sr * 0.5), dtype=np.float32), sr)
+    with caplog.at_level(logging.WARNING):
+        out = slice_audio(data, SliceConfig(min_sec=2.0, max_sec=4.0))
+    assert out == []
+    assert any("too short" in r.message for r in caplog.records)

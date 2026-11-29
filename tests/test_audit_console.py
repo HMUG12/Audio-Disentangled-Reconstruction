@@ -563,3 +563,18 @@ def test_cancel_model_download(client, monkeypatch):
         with console._dl_lock:
             console._dl.update(state="idle", proc=None, name="")
 
+
+# ─── 批次100 (P2-01): 子进程环境过滤 — 服务端凭据不进训练/下载子进程 ───
+
+def test_child_env_strips_service_credentials(monkeypatch):
+    monkeypatch.setattr(console, "_proxy_reachable", lambda url: True)
+    for k in console._SENSITIVE_ENV:
+        monkeypatch.setenv(k, "secret-value")
+    monkeypatch.setenv("ADR_KEEP_ME", "1")
+    env = console._child_env({"EXTRA": 42})
+    for k in console._SENSITIVE_ENV:
+        assert k not in env, f"{k} 不应传给子进程"
+    assert env["ADR_KEEP_ME"] == "1"
+    assert env["EXTRA"] == "42"
+    assert "127.0.0.1" in env["NO_PROXY"]
+

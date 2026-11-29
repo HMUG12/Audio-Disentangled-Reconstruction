@@ -573,3 +573,17 @@ def test_encode_and_cache_runs_off_event_loop(client, engine, voice_dir, monkeyp
         f"编码/落盘发生在事件循环线程 ({seen.get('thread')}), Q7 回归"
     )
     assert engine.synth_calls == 1
+
+
+# ─── 批次100 (P3-03): 错误原文不泄漏本机绝对路径 ───
+
+def test_wire_exc_redacts_absolute_paths():
+    from adr.server.v2_compat import _wire_exc
+
+    win = RuntimeError(r"load failed: C:\Users\alice\AppData\Local\ADR\w\voice.pth")
+    out = _wire_exc(win)
+    assert "Users" not in out and "voice.pth" in out
+
+    posix = RuntimeError("open /home/alice/adr/weights/voice.pth failed")
+    out = _wire_exc(posix)
+    assert "alice" not in out and "voice.pth" in out

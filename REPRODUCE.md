@@ -30,7 +30,7 @@ adr doctor                                        # 环境体检; 实测 8 ok 1 
 
 > 版本口径：`adr/__init__.py` 为唯一来源；预发布构建号为 `<基线版本>-beta.<N>`，正式发版去掉后缀成为 `1.3.1`。文档中的版本串可能落后于当前构建，一律以命令实测输出为准。
 
-## 2. 测试套件（实测：1099 passed + 3 skipped，约 500s）
+## 2. 测试套件（实测：1102 passed + 3 skipped，约 650s）
 
 ```powershell
 $env:NUMBA_CACHE_DIR = "F:\ADR_data\numba_cache"
