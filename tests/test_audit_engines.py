@@ -469,14 +469,16 @@ def test_validate_weights_file_cached_by_stamp(tmp_path, monkeypatch):
 
     monkeypatch.setattr(torch, "load", _fake_load)
     gsv_engine._WEIGHTS_CHECKED.clear()
+    def mine():   # 后台线程可能同时校验别的权重, 只断言本文件
+        return [c for c in calls if c[0] == str(p)]
 
     gsv_engine.validate_weights_file(str(p))
     gsv_engine.validate_weights_file(str(p))          # 指纹未变 → 缓存命中
-    assert len(calls) == 1 and calls[0][1] is True
+    assert len(mine()) == 1 and mine()[0][1] is True
 
     os.utime(p, (1_600_000_000, 1_600_000_000))       # 文件被换掉 → 重新校验
     gsv_engine.validate_weights_file(str(p))
-    assert len(calls) == 2
+    assert len(mine()) == 2
     gsv_engine._WEIGHTS_CHECKED.clear()
 
 

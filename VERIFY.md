@@ -6,7 +6,7 @@
 | # | 声明 | 验证步骤 | 预期结果 |
 | --- | --- | --- | --- |
 | 1 | 可安装、可自检 | `python -c "import adr; print(adr.__version__)"`；`adr doctor` | `1.3.1-beta.<N>`（`<N>` 以实测输出为准）；doctor 无 FAIL（警告可 `--fix` 清理） |
-| 2 | 测试套件全绿 | `python -m pytest --basetemp=<tmp> -p no:cacheprovider` | 实测基线 **1102 passed + 3 skipped**（ASR 用例默认跳过，`--run-asr` 开启） |
+| 2 | 测试套件全绿 | `python -m pytest --basetemp=<tmp> -p no:cacheprovider` | 实测基线 **1103 passed + 3 skipped**（ASR 用例默认跳过，`--run-asr` 开启） |
 | 3 | 桌面壳测试全绿 | `cd desktop/src-tauri; cargo test --locked` | **24 passed** |
 | 4 | 服务可启动 | `python -m adr.server` 后请求 `/api/adr/v1/health` | HTTP 200，含引擎阶段/就绪状态 |
 | 5 | 零样本克隆可用 | REPRODUCE §3 的 `Invoke-RestMethod /v1/audio/speech` | 产出 RIFF 头 wav（音色可任选 `GET /api/v3/voices` 中的档案） |

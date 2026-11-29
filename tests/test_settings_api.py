@@ -219,3 +219,25 @@ def test_reset_settings_requires_password_when_protected(client):
     assert client.delete("/api/adr/v1/settings").status_code == 403
     assert client.get("/api/adr/v1/settings").json()["security"]["protect_export"] is True
 
+
+def test_export_requires_password_when_protected(client, monkeypatch):
+    """开关打开时导出包本身也要验密码 (不只防降级, 防直接拿走含声纹的包)。"""
+    from adr.models import voice_library, voice_package
+    from adr.server import local_account
+
+    monkeypatch.setattr(voice_library, "list_voices", lambda: ["demo"])
+    monkeypatch.setattr(local_account, "verify_password", lambda p: p == "right")
+
+    def fake_export(name, path, progress=None):
+        with open(path, "wb") as fh:
+            fh.write(b"PK\x03\x04")
+
+    monkeypatch.setattr(voice_package, "export_voice", fake_export)
+    _turn_protect_on(client)
+
+    url = "/api/adr/v1/profiles/demo/export"
+    assert client.get(url).status_code == 403
+    assert client.get(url, headers={"x-adr-password": "bad"}).status_code == 403
+    r = client.get(url, headers={"x-adr-password": "right"})
+    assert r.status_code == 200 and r.content.startswith(b"PK")
+
