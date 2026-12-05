@@ -284,3 +284,20 @@ def test_seg_cache_put_same_key_no_double_count(monkeypatch):
     assert gsv_engine._SEG_CACHE["k"] == (pcm[:100], 32000)
     assert gsv_runtime._SEG_BYTES == 100
     assert len(gsv_engine._SEG_CACHE) == 1
+
+
+def test_seg_cache_zero_items_means_no_count_limit(monkeypatch):
+    """批次132: ADR_SEG_CACHE_MAX=0 是"不设条数上限", 不是禁用缓存。"""
+    monkeypatch.setenv("ADR_SEG_CACHE_MAX", "0")
+    monkeypatch.setenv("ADR_SEG_CACHE_MB", "1")
+    for i in range(5):
+        gsv_engine._seg_cache_put(f"k{i}", b"\x00\x00" * 8, 32000)
+    assert len(gsv_engine._SEG_CACHE) == 5
+
+
+def test_seg_cache_both_zero_disables_to_avoid_unbounded(monkeypatch):
+    """批次132: 两个上限都为 0 = 显式禁用 (否则等于无界增长)。"""
+    monkeypatch.setenv("ADR_SEG_CACHE_MAX", "0")
+    monkeypatch.setenv("ADR_SEG_CACHE_MB", "0")
+    gsv_engine._seg_cache_put("k", b"\x00\x00" * 8, 32000)
+    assert not gsv_engine._SEG_CACHE

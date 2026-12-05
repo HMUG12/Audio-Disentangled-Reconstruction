@@ -261,6 +261,9 @@ def _model_stats() -> dict:
 _STATS_TTL = 1.0
 _stats_cache_lock = threading.Lock()
 _stats_cache: dict = {"at": 0.0, "data": None}
+# 单飞标记: 缓存过期时只让一个线程真正采集 (GPU/磁盘/门禁 jsonl),
+# 其余并发轮询直接复用上一份快照 — 多页同开时不再重复 IO。
+_stats_collecting = False
 
 
 def _runtime_usage() -> dict:
@@ -324,12 +327,21 @@ def system_stats():
     # 普通 def (非 async): FastAPI 自动丢线程池执行 — GPU 查询/文件 IO
     # 慢时只占工作线程, 不再卡死事件循环 (曾导致全接口僵死, 实测踩坑)
     # 1s 缓存: 多页同时轮询/切页时不再反复做 GPU + 磁盘 + 门禁曲线 IO
+    global _stats_collecting
     now = time.time()
     with _stats_cache_lock:
         cached = _stats_cache["data"]
         if cached is not None and now - _stats_cache["at"] < _STATS_TTL:
             return cached
-    data = _collect_stats()
+        if _stats_collecting and cached is not None:
+            # 已有线程在采集: 直接给上一份快照, 不重复 GPU/磁盘/门禁 IO
+            return cached
+        _stats_collecting = True
+    try:
+        data = _collect_stats()
+    finally:
+        with _stats_cache_lock:
+            _stats_collecting = False
     with _stats_cache_lock:
         _stats_cache.update(at=time.time(), data=data)
     return data
@@ -413,6 +425,21 @@ def _is_python_pid(pid: int) -> bool:
         return False
 
 
+def _looks_like_train(pid: int) -> bool:
+    """F11: POSIX 上核对 /proc/<pid>/cmdline 仍是训练脚本, 防 PID 复用误杀。
+
+    Windows 已由 ``_is_python_pid`` 按镜像名过滤; Linux 的 ``killpg`` 无法撤销,
+    PID 复用后可能把无关进程组一起杀掉, 这里再核对一次脚本名。
+    """
+    if sys.platform == "win32":
+        return True
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    return b"gsv_finetune.py" in raw.replace(b"\x00", b" ")
+
+
 def _record_train_pid(proc: subprocess.Popen, exp: str) -> None:
     try:
         TRAIN_PID_FILE.write_text(
@@ -444,7 +471,7 @@ def reap_orphan_train() -> None:
         pid = int(meta.get("pid") or 0)
     except (OSError, ValueError, TypeError):
         return
-    if _pid_alive(pid) and _is_python_pid(pid):
+    if _pid_alive(pid) and _is_python_pid(pid) and _looks_like_train(pid):
         logger.warning("检测到上次遗留的训练进程 pid=%s, 正在回收", pid)
         try:
             if sys.platform == "win32":
@@ -1170,6 +1197,14 @@ async def train_start(body: TrainStartReq):
             _train["state"] = "idle"
             _train["stage"] = ""
             _train["started_at"] = 0.0
+            has_queue = bool(_train_queue)
+        # 启动失败不能让排队项永久滞留 (旧实现只把状态改回 idle, 队列要等
+        # 下一次训练收尾才会被拉起) — 立即接力下一项, 失败也由它自行收尾。
+        if has_queue:
+            try:
+                _drain_train_queue()
+            except Exception:
+                logger.warning("启动排队训练失败", exc_info=True)
         raise HTTPException(500, err)
     return {"state": "running", "exp": prep["exp"], "epochs": prep["epochs"],
             "recipe": prep["recipe"]}
@@ -1381,7 +1416,38 @@ async def train_upload(file: UploadFile = File(...),
 
 _profile_lock = threading.Lock()
 _profile_job: dict = {"state": "idle", "name": "", "message": "", "info": None,
-                      "started_at": 0.0}
+                      "started_at": 0.0,
+                      # 批次132: 每轮建档自增代号 — 超时判死后旧 worker 迟到
+                      # 收尾不得覆盖新一轮 (与训练/下载 run_id 同一模式)
+                      "run_id": 0}
+# 建档超时 (秒): 引擎卡死/长音频扫段无进展时不能让 working 永久占位
+# (占位期间所有新建档请求 409)。到点由请求/轮询侧判失败并作废旧 worker。
+_PROFILE_TIMEOUT = _parse_timeout(
+    os.environ.get("ADR_PROFILE_TIMEOUT"), 1800.0, "ADR_PROFILE_TIMEOUT")
+
+
+def _profile_mine_locked(run_id: int) -> bool:
+    """调用方须持 ``_profile_lock``: 当前建档任务是否仍属于该轮。"""
+    return _profile_job["run_id"] == run_id
+
+
+def _profile_expire_locked() -> None:
+    """调用方须持 ``_profile_lock``: working 超过 _PROFILE_TIMEOUT 判失败。
+
+    作废旧 worker 的方式是自增 run_id: 它之后写 message/终态都会被
+    ``_profile_mine_locked`` 拦下, 不会把新一轮改回 failed/done。
+    """
+    if _profile_job["state"] != "working":
+        return
+    started = float(_profile_job.get("started_at") or 0.0)
+    if started <= 0 or time.time() - started < _PROFILE_TIMEOUT:
+        return
+    logger.warning("建档任务超过 %.0fs 未完成, 已判失败 (迟到收尾将被忽略)",
+                   _PROFILE_TIMEOUT)
+    _profile_job.update(
+        state="failed", info=None,
+        message=f"建档超时 ({_PROFILE_TIMEOUT / 60:.0f} 分钟未完成), 请重试",
+        run_id=_profile_job["run_id"] + 1)
 
 
 class ProfileCreateReq(BaseModel):
@@ -1397,18 +1463,31 @@ class ProfileCreateReq(BaseModel):
 
 def _profile_worker(name: str, audio_path: str, prompt_text: str, style: str,
                     language: str = "zh", source: str = "",
-                    consent: dict | None = None) -> None:
+                    consent: dict | None = None,
+                    run_id: int | None = None) -> None:
     from adr.models import voice_library
+
+    # run_id=None: 兼容旧调用方 (测试/内部), 采用当前轮次; 指定轮次时先校验
+    # 是否已被超时/新任务取代 — 是则整个 worker 直接让位。
+    with _profile_lock:
+        if run_id is None:
+            run_id = _profile_job["run_id"]
+        elif not _profile_mine_locked(run_id):
+            return
+    current_run = int(run_id)
 
     def _prog(msg: str) -> None:
         with _profile_lock:
-            _profile_job["message"] = msg
+            if _profile_mine_locked(current_run):
+                _profile_job["message"] = msg
 
     try:
         vdir, info = voice_library.save_voice_auto(
             name, audio_path, prompt_text, progress=_prog, style=style,
             language=language, source=source, consent=consent)
         with _profile_lock:
+            if not _profile_mine_locked(current_run):
+                return   # 已超时判死/已开新一轮: 结果丢弃, 不覆盖状态
             _profile_job.update(state="done", info={**info, "path": str(vdir)},
                                 message=f"建档完成: {name}")
         # v1.3.x: 首个档案建好即补跑本机采样, 新用户不必等下次启动
@@ -1419,7 +1498,8 @@ def _profile_worker(name: str, audio_path: str, prompt_text: str, style: str,
         from adr.core.audit import text_fp
         logger.exception("控制台建档失败 (profile_fp=%s)", text_fp(name))
         with _profile_lock:
-            _profile_job.update(state="failed", message=str(e))
+            if _profile_mine_locked(current_run):
+                _profile_job.update(state="failed", message=str(e))
 
 
 @router.post("/profiles/create", summary="从录音新建音色档案 (后台扫段选优)")
@@ -1450,15 +1530,17 @@ async def profile_create(body: ProfileCreateReq):
     if name in voice_library.list_voices():
         raise HTTPException(409, f"已存在同名声音「{name}」, 请换一个名字")
     with _profile_lock:
+        _profile_expire_locked()   # 上一轮卡死超时 → 允许本次重新发起
         if _profile_job["state"] == "working":
             raise HTTPException(409, "已有建档任务在进行, 请稍候")
+        run_id = _profile_job["run_id"] + 1
         _profile_job.update(state="working", name=name, message="准备中…",
-                            info=None, started_at=time.time())
+                            info=None, started_at=time.time(), run_id=run_id)
     threading.Thread(target=_profile_worker,
                      args=(name, str(audio), body.prompt_text.strip(),
                            body.style.strip(),
                            (body.language or "zh").lower().strip(),
-                           decl, consent),
+                           decl, consent, run_id),
                      daemon=True).start()
     return {"state": "working", "name": name}
 
@@ -1466,6 +1548,7 @@ async def profile_create(body: ProfileCreateReq):
 @router.get("/profiles/create/status", summary="建档进度")
 async def profile_create_status():
     with _profile_lock:
+        _profile_expire_locked()   # 轮询侧同样纠正"永久 working"
         return {
             "state": _profile_job["state"],
             "name": _profile_job["name"],
@@ -1498,7 +1581,18 @@ async def models_list():
 
 _dl_lock = threading.Lock()
 _dl: dict = {"state": "idle", "proc": None, "name": "", "percent": None,
-             "exit_code": None, "started_at": 0.0, "logs": deque(maxlen=200)}
+             "exit_code": None, "started_at": 0.0, "logs": deque(maxlen=200),
+             # 批次132 修复: 每轮下载自增代号 — 取消后立刻重下时, 上一轮的
+             # reader/watchdog 迟到收尾不得覆盖新一轮的状态 (旧实现会把
+             # 正在下载的新任务误标成 failed, 且新 reader 因状态已变不再置 done)
+             "run_id": 0}
+
+
+def _dl_mine_locked(run_id: int) -> bool:
+    """调用方须持 ``_dl_lock``: 当前状态是否仍属于该轮下载。"""
+    return _dl["run_id"] == run_id
+
+
 _TQDM_RE = re.compile(r"(\d{1,3})%")
 # 批次100 (P2-05): 下载超时看门狗 — 镜像停滞/DNS 挂起时自动放弃,
 # 不再让「正在下载」永久占位 (ADR_MODEL_DL_TIMEOUT 秒, 默认 30 分钟)。
@@ -1506,7 +1600,7 @@ MODEL_DL_TIMEOUT = _parse_timeout(
     os.environ.get("ADR_MODEL_DL_TIMEOUT"), 1800.0, "ADR_MODEL_DL_TIMEOUT")
 
 
-def _dl_watchdog(proc: subprocess.Popen) -> None:
+def _dl_watchdog(proc: subprocess.Popen, run_id: int) -> None:
     """超过 MODEL_DL_TIMEOUT 仍未退出则整树终止并把状态落到 failed。"""
     try:
         proc.wait(timeout=MODEL_DL_TIMEOUT)
@@ -1516,8 +1610,8 @@ def _dl_watchdog(proc: subprocess.Popen) -> None:
     except Exception:
         return
     with _dl_lock:
-        if _dl["state"] != "downloading" or _dl["proc"] is not proc:
-            return  # 已被取消/已完成, 不覆盖终态
+        if _dl["state"] != "downloading" or not _dl_mine_locked(run_id):
+            return  # 已被取消/已完成/已换轮, 不覆盖终态
         _dl["state"] = "failed"
         _dl["exit_code"] = -1
         _dl["logs"].append(
@@ -1527,7 +1621,7 @@ def _dl_watchdog(proc: subprocess.Popen) -> None:
     _kill_tree(proc)
 
 
-def _dl_reader(proc: subprocess.Popen) -> None:
+def _dl_reader(proc: subprocess.Popen, run_id: int) -> None:
     rc = None
     try:
         for line in proc.stdout:
@@ -1535,6 +1629,8 @@ def _dl_reader(proc: subprocess.Popen) -> None:
             if not line:
                 continue
             with _dl_lock:
+                if not _dl_mine_locked(run_id):
+                    continue   # 旧一轮: 不污染新一轮的日志/进度
                 _dl["logs"].append(line)
                 m = _TQDM_RE.search(line)
                 if m:
@@ -1548,6 +1644,8 @@ def _dl_reader(proc: subprocess.Popen) -> None:
         except Exception:
             rc = None
     with _dl_lock:
+        if not _dl_mine_locked(run_id):
+            return   # 已被取消后重下: 新一轮自行收尾, 本线程只做管道回收
         _dl["exit_code"] = rc
         if _dl["state"] == "downloading":
             _dl["state"] = "done" if rc == 0 else "failed"
@@ -1581,11 +1679,13 @@ async def models_download(body: ModelDownloadReq):
                 start_new_session=True)  # 批次99 (P3-04): 与训练/门禁一致, POSIX 整组可杀
         except Exception as e:
             raise HTTPException(500, f"下载进程启动失败: {e}")
+        run_id = _dl["run_id"] + 1
         _dl.update(state="downloading", proc=proc, name=body.name,
-                   percent=None, exit_code=None, started_at=time.time())
+                   percent=None, exit_code=None, started_at=time.time(),
+                   run_id=run_id)
         _dl["logs"].clear()
-    threading.Thread(target=_dl_reader, args=(proc,), daemon=True).start()
-    threading.Thread(target=_dl_watchdog, args=(proc,), daemon=True).start()
+    threading.Thread(target=_dl_reader, args=(proc, run_id), daemon=True).start()
+    threading.Thread(target=_dl_watchdog, args=(proc, run_id), daemon=True).start()
     return {"state": "downloading", "name": body.name}
 
 
@@ -1660,9 +1760,15 @@ async def models_delete(name: str):
             raise HTTPException(409, "该模型正在下载, 请稍后再删")
     removed = 0
     for p in (target, target.with_suffix(target.suffix + ".part")):
-        if p.is_file():
+        if not p.is_file():
+            continue
+        try:
             p.unlink()
-            removed += 1
+        except OSError as e:
+            # Windows 下引擎/训练/杀软可能正持有句柄: 500 堆栈对用户无意义
+            raise HTTPException(
+                409, f"模型文件正被占用, 请先停止引擎或下载后重试: {e}")
+        removed += 1
     return {"state": "deleted" if removed else "absent", "name": name}
 
 

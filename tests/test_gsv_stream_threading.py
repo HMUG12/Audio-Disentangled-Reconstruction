@@ -154,6 +154,33 @@ def test_stalled_worker_marks_engine_for_rebuild(eng, monkeypatch):
     assert eng.is_ready is False
 
 
+def test_lazy_init_rebuilds_stalled_model(monkeypatch):
+    """批次132: 降级后下一次 _lazy_init 必须丢弃旧模型并重建。
+
+    旧实现把 _drop_stalled_model 放在 _lazy_init_inner, 而 _lazy_init 在
+    _tts 非空时直接返回 —— 流式/非流式超时后引擎永远停在降级态
+    (is_ready 恒 False, /readyz 恒 503, 看门狗 300s 后退出进程)。
+    """
+    e = GSVEngine()
+    e._tts = object()
+    e._stalled = True
+    e._loaded = {"t2s": ("a", 1, 1), "vits": ("b", 1, 1)}
+    e._degraded_since = time.monotonic()
+    rebuilt = []
+
+    def _inner():
+        rebuilt.append(True)
+        e._tts = object()
+        e._degraded_since = None
+
+    monkeypatch.setattr(e, "_lazy_init_inner", _inner)
+    e._lazy_init()
+
+    assert rebuilt == [True], "降级后必须重新走完整加载"
+    assert e._stalled is False
+    assert e._loaded == {"t2s": None, "vits": None}
+
+
 def test_module_is_ready_respects_stalled(monkeypatch):
     """批次88 (BUG-05): 模块级 is_ready 不再把降级引擎报成就绪。"""
 

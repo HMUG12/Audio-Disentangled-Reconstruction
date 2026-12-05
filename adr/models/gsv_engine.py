@@ -915,9 +915,22 @@ class GSVEngine:
             self._lock.release()
 
     def _lazy_init(self):
-        """F7: 加载期计时交给进程看门狗, 卡在 import/ensure_weights 也能重启恢复。"""
+        """F7: 加载期计时交给进程看门狗, 卡在 import/ensure_weights 也能重启恢复。
+
+        批次132 修复: 降级标记必须在本函数早退**之前**处理。旧实现把
+        ``_drop_stalled_model()`` 放在 ``_lazy_init_inner``, 而本函数在
+        ``_tts`` 非空时直接返回 —— 流式/非流式超时置位 ``_stalled`` 后
+        ``_tts`` 仍在, 重建路径永远走不到: ``is_ready`` 恒 False,
+        ``/readyz`` 恒 503, 看门狗 300s 后把整个进程退出 (连带杀掉训练)。
+        调用方均持 ``_lock``, 能执行到这里说明卡死 worker 已释放锁, 丢弃
+        旧模型不会与它争显存。
+        """
+        if self._stalled and self._drop_stalled_model():
+            logging.getLogger("adr").warning(
+                "[gsv] 上次合成 worker 超时未退出, 强制重建模型")
         if self._tts is not None:
             return
+        global _STAGE, _STAGE_ERROR
         _mark_loading_start("lazy")
         try:
             self._lazy_init_inner()
@@ -932,6 +945,11 @@ class GSVEngine:
             except Exception:
                 pass
             raise
+        else:
+            # 懒加载成功 = 引擎可用: 清掉上一轮预热失败留下的 stage,
+            # 否则 /health 会长期报 failed (doctor / 预热页据此误判)。
+            _STAGE = "ready"
+            _STAGE_ERROR = ""
         finally:
             _mark_loading_end("lazy")
 
@@ -2006,6 +2024,13 @@ def prewarm(default_profile: str | None = None) -> None:
                 log.info("[prewarm] kernel 预热完成, 首次合成即秒级")
         except Exception as e:
             log.warning("[prewarm] kernel 预热失败 (不影响功能): %s", e)
+            if not eng.is_ready:
+                # 上游 run() 超时会置降级位: 这时必须报 failed, 报 ready 会让
+                # /health 自相矛盾 (stage=ready / engine_ready=false), 桌面壳
+                # 也会据此提前放行到控制台。交给 failed 分支 + 看门狗收口。
+                _STAGE = "failed"
+                _STAGE_ERROR = _error_summary(e)
+                return
         _STAGE = "ready"
         # 空闲期后台 profile + policy (仅 ready 态调度, failed 不触发)
         _schedule_idle_profile()

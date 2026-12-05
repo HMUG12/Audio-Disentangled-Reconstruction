@@ -19,7 +19,8 @@ use crate::config::{
     adr_data_dir, reload_shell_config, shell_config, shell_settings_path, ShellSettings,
 };
 use crate::lifecycle::{
-    kill_current, prewarm_flow, proc_log, Phase, ServerState, PREWARM_ACTIVE,
+    kill_current, prewarm_flow, prewarm_flow_preacquired, proc_log, Phase,
+    ServerState, PREWARM_ACTIVE,
 };
 use crate::sidecar::{
     console_key_query, find_repo_root, launch_blocking, server_log_path,
@@ -344,7 +345,9 @@ pub(crate) fn retry_prewarm(app: AppHandle) -> Result<(), String> {
         let window = app.get_webview_window("main");
         navigate(&window, &app_page(&window, "prewarm.html"));
         std::thread::sleep(Duration::from_millis(600));
-        prewarm_flow(app);
+        // 标记已在上面 swap 置位: 用 preacquired 变体执行预热体, 避免被
+        // prewarm_flow 自身的判重挡掉 (批次132)。
+        prewarm_flow_preacquired(app);
     });
     Ok(())
 }
@@ -478,7 +481,14 @@ pub(crate) fn save_shell_settings(settings: ShellSettings) -> Result<(), String>
         std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let body = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    std::fs::write(&path, body).map_err(|e| format!("写入 shell.json 失败: {e}"))?;
+    // 批次132: 原子写 (同目录 .tmp + rename) — 直写时断电/崩溃会留下半截
+    // JSON, 下次启动 reload_shell_config 解析失败回落默认值 = 设置全丢。
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, body).map_err(|e| format!("写入 shell.json 失败: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("替换 shell.json 失败: {e}")
+    })?;
     reload_shell_config();
     proc_log("settings", &format!("shell.json 已保存: {}", path.display()));
     Ok(())
@@ -803,12 +813,6 @@ pub(crate) fn factory_reset(app: AppHandle) -> Result<(), String> {
         *state.base_url.lock().unwrap() = None;
         state.set_phase(Phase::Stopped);
     }
-    // 杀进程放后台 (taskkill 可能卡在驱动层), 先让 UI 状态即时归零
-    let h = app.clone();
-    std::thread::spawn(move || {
-        let state: State<ServerState> = h.state();
-        kill_current(&state);
-    });
 
     // 首启标记 + 设置文件; 条款标记与本地账号保留 (避免重复同意/丢失账号)
     if let Some(p) = setup_flag_path() {
@@ -825,8 +829,25 @@ pub(crate) fn factory_reset(app: AppHandle) -> Result<(), String> {
     }
     let window = app.get_webview_window("main");
     navigate(&window, &app_page(&window, "prewarm.html"));
-    // 重新走一遍预热流程 (它会先等首启完成, 再拉起引擎)
+    // 重新走一遍预热流程 (它会先等首启完成, 再拉起引擎)。
+    // 批次132: 杀进程与起流程必须在**同一条**后台线程里按序执行 —
+    // 旧实现 kill 线程与新预热线程并发, kill 可能晚于新 sidecar 写 pid
+    // 而把它杀掉; 且旧预热流程结束后 PrewarmFlag 会清掉新流程的标记。
     let h = app.clone();
-    std::thread::spawn(move || prewarm_flow(h));
+    std::thread::spawn(move || {
+        {
+            let state: State<ServerState> = h.state();
+            kill_current(&state);
+        }
+        // 旧流程轮询到 base_url 变化后会自行退出 (500ms 粒度), 最多等 10s;
+        // 等不到也由 prewarm_flow 的 swap 判重兜底 (不会双拉 sidecar)。
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while PREWARM_ACTIVE.load(Ordering::Relaxed)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        prewarm_flow(h);
+    });
     Ok(())
 }

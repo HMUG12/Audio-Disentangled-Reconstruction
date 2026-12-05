@@ -61,6 +61,17 @@ def test_get_at_capacity_does_not_delete(tc):
     assert tc._total_bytes == 6
 
 
+def test_put_skips_entry_over_single_entry_cap(tc, monkeypatch):
+    """批次132: 单条超过 ADR_TTS_CACHE_ENTRY_MB 不缓存 (仍正常返回), 小条目照常。"""
+    monkeypatch.setenv("ADR_TTS_CACHE_ENTRY_MB", "1")
+    big = b"x" * (1024 * 1024 + 1)
+    tc.put("big", big, "bin")
+    assert tc.get("big") is None
+    assert not (tc._dir() / _disk(tc, "big", "bin")).exists()
+    tc.put("small", b"ok", "bin")
+    assert tc.get("small") == b"ok"
+
+
 def test_rescan_after_restart_counts_once(tc):
     """重启后扫描只发生一次, 后续 get 不再重扫/删盘。"""
     tc.put("k1", b"one", "bin")

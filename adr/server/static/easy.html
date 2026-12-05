@@ -468,7 +468,7 @@ async function pollEngine() {
   } catch (e) { /* 服务尚未就绪: 静默, 不打扰新手 */ }
 }
 pollEngine();
-setInterval(pollEngine, 15000);
+setInterval(() => { if (!document.hidden) pollEngine(); }, 15000);
 
 /* ---- 步骤切换 ---- */
 let step = 1;

@@ -64,6 +64,10 @@ def _iso_train(tmp_path, monkeypatch):
         return real_kill_tree(p, graceful)
 
     monkeypatch.setattr(console, "_kill_tree", safe_kill_tree)
+    # 训练收尾会起真实后台预热 (联网下载底模/ASR)。单测里必须替换为 no-op:
+    # 残留的预热线程会把 gsv_engine._LOADING 长期置真, 后续用例的
+    # /api/v2/tts 全被 503 engine_loading 打中 (且测试机会真的联网下载)。
+    monkeypatch.setattr("adr.models.gsv_engine.prewarm", lambda *a, **k: None)
     yield
     rd = console._train.get("reader")
     rid = max(console._train["run_id"], saved["run_id"]) + 1
@@ -562,6 +566,107 @@ def test_cancel_model_download(client, monkeypatch):
     finally:
         with console._dl_lock:
             console._dl.update(state="idle", proc=None, name="")
+
+
+def _save_dl() -> dict:
+    return {**console._dl, "logs": deque(console._dl["logs"], maxlen=200)}
+
+
+def _restore_dl(saved: dict) -> None:
+    with console._dl_lock:
+        console._dl.clear()
+        console._dl.update(saved)
+
+
+def test_stale_download_reader_does_not_touch_new_run():
+    """批次132: 取消后立刻重下, 旧 reader 迟到收尾不得覆盖新一轮状态/日志。"""
+    saved = _save_dl()
+    try:
+        with console._dl_lock:
+            console._dl.update(state="downloading", proc=object(), name="new",
+                               percent=66, exit_code=None, run_id=2)
+            console._dl["logs"].clear()
+        # run_id=1 的旧 reader 在取消后才结束, 返回码非 0
+        console._dl_reader(FakeProc(lines=[" 10% [old]\n"], rc=1), 1)
+        with console._dl_lock:
+            assert console._dl["state"] == "downloading"
+            assert console._dl["exit_code"] is None
+            assert console._dl["percent"] == 66
+            assert list(console._dl["logs"]) == []
+    finally:
+        _restore_dl(saved)
+
+
+def test_download_reader_finishes_own_run():
+    """批次132: 本轮 reader 正常收尾仍要把 downloading 落到 done。"""
+    saved = _save_dl()
+    try:
+        with console._dl_lock:
+            console._dl.update(state="downloading", proc=object(), name="x",
+                               percent=99, exit_code=None, run_id=5)
+            console._dl["logs"].clear()
+        console._dl_reader(FakeProc(lines=["100% done\n"], rc=0), 5)
+        with console._dl_lock:
+            assert console._dl["state"] == "done"
+            assert console._dl["exit_code"] == 0
+            assert console._dl["percent"] == 100
+            assert "100% done" in list(console._dl["logs"])
+    finally:
+        _restore_dl(saved)
+
+
+def test_profile_job_timeout_ignores_stale_worker(monkeypatch):
+    """批次132: 建档超时判失败后, 旧 worker 迟到收尾不得覆盖状态。"""
+    saved = {**console._profile_job}
+    monkeypatch.setattr(console, "_PROFILE_TIMEOUT", 0.01)
+    try:
+        with console._profile_lock:
+            console._profile_job.update(state="working", name="old",
+                                        message="准备中…", info=None,
+                                        started_at=time.time() - 1, run_id=1)
+            console._profile_expire_locked()
+            assert console._profile_job["state"] == "failed"
+            assert console._profile_job["run_id"] == 2
+        # run_id=1 的旧 worker 在判死后才收尾: 必须整轮让位
+        console._profile_worker("old", "a.wav", "t", "", run_id=1)
+        with console._profile_lock:
+            assert console._profile_job["state"] == "failed"
+            assert console._profile_job["run_id"] == 2
+    finally:
+        with console._profile_lock:
+            console._profile_job.clear()
+            console._profile_job.update(saved)
+
+
+def test_system_stats_single_flight(monkeypatch):
+    """批次132: 缓存过期时只允许一个线程真实采集, 其余复用旧快照。"""
+    saved = {**console._stats_cache}
+    calls = []
+
+    def fake_collect():
+        calls.append(1)
+        time.sleep(0.2)
+        return {"ok": len(calls)}
+
+    monkeypatch.setattr(console, "_collect_stats", fake_collect)
+    try:
+        with console._stats_cache_lock:
+            console._stats_cache.update(at=0.0, data={"ok": 0})
+            console._stats_collecting = False
+        out = []
+        threads = [threading.Thread(
+            target=lambda: out.append(console.system_stats())) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5)
+        assert len(calls) == 1, "并发请求只应触发一次真实采集"
+        assert len(out) == 4
+    finally:
+        with console._stats_cache_lock:
+            console._stats_cache.clear()
+            console._stats_cache.update(saved)
+            console._stats_collecting = False
 
 
 # ─── 批次100 (P2-01): 子进程环境过滤 — 服务端凭据不进训练/下载子进程 ───

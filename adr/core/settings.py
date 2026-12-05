@@ -113,6 +113,8 @@ ENV_REGISTRY: dict[str, str] = {
     "ADR_TTS_CACHE_DIR": "settings",
     "ADR_TTS_CACHE_MAX": "settings",
     "ADR_TTS_CACHE_MB": "settings",
+    # 单条缓存体积上限 (默认 64MB; 0 = 不限制)
+    "ADR_TTS_CACHE_ENTRY_MB": "settings",
     "ADR_TTS_CACHE_TTL_DAYS": "settings",
     "ADR_SEG_CACHE": "settings",
     "ADR_SEG_CACHE_MAX": "settings",
@@ -144,6 +146,8 @@ ENV_REGISTRY: dict[str, str] = {
     "ADR_S2_NUM_WORKERS": "training",
     "ADR_TRAIN_TIMEOUT": "console",
     "ADR_MODEL_DL_TIMEOUT": "console",
+    # 建档任务超时 (秒): 超过判失败, 释放 working 占位并作废旧 worker
+    "ADR_PROFILE_TIMEOUT": "console",
     # 训练结束后等待门禁进程补完末尾轮次的上限 (秒)
     "ADR_GATE_DRAIN_TIMEOUT": "console",
     # --- 声音安全 / 条款 ---
@@ -297,6 +301,20 @@ def tts_cache_max_bytes() -> int:
             or DEFAULT_TTS_CACHE_MAX_BYTES
     except ValueError:
         return DEFAULT_TTS_CACHE_MAX_BYTES
+
+
+def tts_cache_entry_max_bytes() -> int:
+    """ADR_TTS_CACHE_ENTRY_MB — 单条缓存体积上限 (默认 64MB; 0 = 不限制)。
+
+    总上限 (ADR_TTS_CACHE_MB) 只约束 LRU 总量: 单条可达 256MB, 首次磁盘
+    命中时 get() 会整块读入内存, 与响应体叠加形成内存峰值。这里给单条独立
+    上限, 超限结果不缓存 (音频仍正常返回)。
+    """
+    try:
+        mb = int(os.environ.get("ADR_TTS_CACHE_ENTRY_MB", 64))
+    except ValueError:
+        mb = 64
+    return max(0, mb) * 1024 * 1024
 
 
 def tts_cache_ttl_days() -> int:

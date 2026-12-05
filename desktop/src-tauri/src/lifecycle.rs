@@ -245,8 +245,18 @@ impl Drop for PrewarmFlag {
 }
 
 pub(crate) fn prewarm_flow(app: AppHandle) {
-    // 批次102: 标记预热流程在跑 (登录前移后与 enter_launcher 互斥导航)。
-    PREWARM_ACTIVE.store(true, Ordering::Relaxed);
+    // 批次132: swap 判重 — 出厂重置 / 重试 / 启动 hook 并发时只能有一条预热
+    // 流程。旧实现无条件 store(true), 双流程会抢同一端口, 且旧流程退出时
+    // PrewarmFlag 会把新流程的标记清成 false (重入保护失效)。
+    if PREWARM_ACTIVE.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    prewarm_flow_preacquired(app);
+}
+
+/// 预热体: 调用方**已**置位 `PREWARM_ACTIVE`, 退出 (含 panic) 由 RAII 复位。
+/// retry_prewarm 用它避免 "先 swap 再调用 prewarm_flow 被自己的守卫挡掉"。
+pub(crate) fn prewarm_flow_preacquired(app: AppHandle) {
     let _flag = PrewarmFlag;
     prewarm_flow_inner(app);
 }

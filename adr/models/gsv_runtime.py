@@ -70,7 +70,9 @@ def _seg_cache_put(key: str, pcm: bytes, sr: int):
     global _SEG_BYTES
     max_items = settings.seg_cache_max_items()
     max_bytes = settings.seg_cache_max_bytes()
-    if max_items <= 0 or max_bytes <= 0:
+    # 0 = 该维度"不设上限" (见 settings.seg_cache_max_* 文档), 不是"禁用缓存"。
+    # 两者都为 0 等于完全无界, 显式按禁用处理, 防内存无界增长。
+    if max_items <= 0 and max_bytes <= 0:
         return
     with _SEG_LOCK:
         # 批次85 (#26): 同 key 覆盖必须先回减旧值字节, 否则 _SEG_BYTES 虚高,
@@ -80,9 +82,11 @@ def _seg_cache_put(key: str, pcm: bytes, sr: int):
             _SEG_BYTES -= len(old[0])
         _SEG_CACHE[key] = (pcm, sr)
         _SEG_BYTES += len(pcm)
-        # 双上限逐出 (条数/字节); 单段超上限时把自己弹空, 自然不缓存
-        while _SEG_CACHE and (len(_SEG_CACHE) > max_items
-                              or _SEG_BYTES > max_bytes):
+        # 双上限逐出 (条数/字节); 单段超上限时把自己弹空, 自然不缓存。
+        # 0 维度的判断必须跳过, 否则 len(...) > 0 会立刻清空整张缓存。
+        while _SEG_CACHE and (
+                (max_items > 0 and len(_SEG_CACHE) > max_items)
+                or (max_bytes > 0 and _SEG_BYTES > max_bytes)):
             _, (old_pcm, _) = _SEG_CACHE.popitem(last=False)
             _SEG_BYTES -= len(old_pcm)
 

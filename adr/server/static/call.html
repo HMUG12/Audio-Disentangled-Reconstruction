@@ -611,7 +611,7 @@ applyBackLink();
 loadProfiles().then(renderCode);
 renderCode();
 pollEngine();
-setInterval(pollEngine, 4000);
+setInterval(() => { if (!document.hidden) pollEngine(); }, 4000);
 </script>
 <script src="/app-shell.js"></script>
 </body>

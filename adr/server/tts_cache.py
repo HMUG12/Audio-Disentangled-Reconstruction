@@ -7,7 +7,9 @@
 - key: 请求参数指纹 (sha1)。批次88 (API-02): seed 入 key — 与段缓存
   (``_seg_cache_key``) 语义对齐; 显式 seed 可复现、不同 seed 不再互相
   命中。默认 seed=-1 的播报场景 key 不变, 同文本仍复用同一次合成。
-- 上限: 32 条 / 256MB (ADR_TTS_CACHE_MAX / ADR_TTS_CACHE_MB 可调)
+- 上限: 32 条 / 256MB (ADR_TTS_CACHE_MAX / ADR_TTS_CACHE_MB 可调);
+  单条 64MB (ADR_TTS_CACHE_ENTRY_MB, 0 = 不限制) — 防首次磁盘命中把
+  巨型条目整块读入内存
 - 开关: ADR_TTS_CACHE=0 关闭 (默认开)
 - 流式响应不缓存 (分块字节契约, 复用价值低)
 
@@ -76,6 +78,11 @@ def _max_entries() -> int:
 
 def _max_bytes() -> int:
     return settings.tts_cache_max_bytes()
+
+
+def _entry_max_bytes() -> int:
+    """单条上限 (ADR_TTS_CACHE_ENTRY_MB, 默认 64MB; 0 = 不限制)。"""
+    return settings.tts_cache_entry_max_bytes()
 
 
 def _max_age_sec() -> float:
@@ -166,6 +173,7 @@ def _load_disk_once() -> None:
             statted.append((st.st_mtime, st.st_size, p))
         statted.sort(key=lambda t: t[0], reverse=True)
         max_b, max_n = _max_bytes(), _max_entries()
+        entry_cap = _entry_max_bytes()
         # S11: 合成音频含用户文本语音, 盘上缓存按 TTL 过期 (默认 7 天, 0=不过期)
         ttl = _max_age_sec()
         now = time.time()
@@ -173,6 +181,10 @@ def _load_disk_once() -> None:
         with _lock:
             for mtime, size, p in statted:
                 if ttl > 0 and now - mtime > ttl:
+                    doomed.append(p)
+                    continue
+                if entry_cap and size > entry_cap:
+                    # 旧版本写入的巨型条目: 直接清掉, 不回填内存 (防读盘峰值)
                     doomed.append(p)
                     continue
                 key = p.stem[len(_PREFIX):]   # 批次69: 去掉版本前缀得到缓存键
@@ -227,7 +239,12 @@ def put(key: str, data: bytes, ext: str = "bin") -> None:
     global _total_bytes
     if not enabled() or not data:
         return
-    if len(data) > _max_bytes():  # 单条超上限: 不缓存, 免逐出死循环
+    entry_cap = _entry_max_bytes()
+    if entry_cap and len(data) > entry_cap:
+        # 单条超独立上限: 不缓存 (音频仍正常返回), 避免首次磁盘命中
+        # read_bytes() 把巨型条目整块读入内存形成峰值。
+        return
+    if len(data) > _max_bytes():  # 单条超总上限: 不缓存, 免逐出死循环
         return
     _load_disk_once()
     # 批次79 (#5): 落盘 IO (write/replace/getsize) 全在锁外。同 key 并发写用
