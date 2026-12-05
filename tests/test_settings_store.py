@@ -60,6 +60,12 @@ def test_partial_update_deep_merge(tmp_path):
     assert ss.get_settings() == out
 
 
+def test_spring_theme_is_accepted(tmp_path):
+    """春节主题是临时配色, 设置页保存时必须能通过校验。"""
+    out = ss.update_settings({"ui": {"theme": "spring"}})
+    assert out["ui"]["theme"] == "spring"
+
+
 @pytest.mark.parametrize("patch,field", [
     ({"synth": {"top_k": 0}}, "synth.top_k"),
     ({"synth": {"top_k": 101}}, "synth.top_k"),

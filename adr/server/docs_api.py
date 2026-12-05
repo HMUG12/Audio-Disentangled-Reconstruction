@@ -98,6 +98,18 @@ DOC_CATALOG: dict[str, DocEntry] = {
             "en": "docs/en/device-requirements.md",
         },
     ),
+    "settings": DocEntry(
+        title={"zh": "设置教程（新手版）", "en": "Settings Tutorial (Beginner)"},
+        group={"zh": "入门", "en": "Getting started"},
+        desc={
+            "zh": "逐个讲清设置里的按钮、开关和输入框，以及怎么配置",
+            "en": "Every button, switch and field in Settings, explained for beginners",
+        },
+        paths={
+            "zh": "docs/settings-tutorial.md",
+            "en": "docs/en/settings-tutorial.md",
+        },
+    ),
     "api": DocEntry(
         title={"zh": "TTS API 规范", "en": "TTS API Spec"},
         group={"zh": "开发", "en": "Developers"},

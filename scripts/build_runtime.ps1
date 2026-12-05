@@ -346,8 +346,8 @@ if ($LASTEXITCODE -ge 8) { throw "robocopy configs failed ($LASTEXITCODE)" }
 # 构建脚本 (build_*.ps1 等) 一并随包: 体积可忽略, 排障时可用。
 robocopy (Join-Path $RepoRoot "scripts") (Join-Path $OutDir "scripts") /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy scripts failed ($LASTEXITCODE)" }
-# 内置文档中心 (/api/adr/v1/docs) 的白名单 = README.md + 下列 12 个路径
-# (6 篇中文 + 6 篇英文译文, 与 adr/server/docs_api.py 的 DOC_CATALOG 一一对应)。
+# 内置文档中心 (/api/adr/v1/docs) 的白名单 = README.md + 下列 14 个路径
+# (7 篇中文 + 7 篇英文译文, 与 adr/server/docs_api.py 的 DOC_CATALOG 一一对应)。
 # 不随包 = 装完文档中心空、/check 还会误报"已是最新"(2026-11-14 深审 A1)。
 # 只拷白名单, 不整目录拷: docs/ 里还有 m*-plan / audit / 路线图等内部材料,
 # 整目录随包等于把内部计划发到用户磁盘上 (与 docs_api "内部材料不进白名单" 的口径矛盾)。
@@ -358,12 +358,14 @@ $docFiles = @(
     "tts-api-spec.md",
     "neko.md",
     "device-requirements.md",
+    "settings-tutorial.md",
     "en\quickstart.md",
     "en\guide.md",
     "en\troubleshooting.md",
     "en\tts-api-spec.md",
     "en\neko.md",
-    "en\device-requirements.md"
+    "en\device-requirements.md",
+    "en\settings-tutorial.md"
 )
 # 先清空 docs: OutDir 跨次构建复用, 只拷不删会把上一版遗留的文档 (实测
 # release-notes-v1.2.0.md 等 4 个旧文件) 一起带进安装包 — 用户直接看到

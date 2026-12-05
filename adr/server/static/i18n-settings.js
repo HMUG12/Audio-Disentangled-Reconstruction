@@ -99,6 +99,7 @@ const I18N_DICT = {
   "settings.ui_theme_switch": ["切换主题", "Switch theme"],
   "settings.theme_default": ["默认（浅蓝）", "Default (light blue)"],
   "settings.theme_classic": ["经典（原配色）", "Classic (original palette)"],
+  "settings.theme_spring": ["春节（中国红）", "Spring Festival (Chinese red)"],
   "settings.ui_lang": ["语言", "Language"],
   "settings.ui_lang_hint": [
     "读取 localStorage 的 adr_lang，与各控制台页共用。切换后本页与其它页面立即生效。",

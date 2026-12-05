@@ -139,7 +139,7 @@ _VALIDATORS: dict[str, dict[str, Callable[[Any], Any]]] = {
         "language": _v_choice("voice.language", ("zh", "en")),
     },
     "ui": {
-        "theme": _v_choice("ui.theme", ("default", "classic")),
+        "theme": _v_choice("ui.theme", ("default", "classic", "spring")),
         "lang": _v_choice("ui.lang", ("zh", "en")),
         "motion": _v_bool("ui.motion"),
         "onboarding_done": _v_bool("ui.onboarding_done"),

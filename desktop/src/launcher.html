@@ -677,6 +677,8 @@
   .st-hint a:hover { color: var(--brand); }
   .st-inline { display: flex; gap: 16px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .st-inline label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  /* 春节选项只在节日窗口显示; label 的 flex 会盖掉 UA 的 [hidden], 这里显式兜底 */
+  #st-theme-spring[hidden] { display: none; }
   .st-adv { margin-top: 14px; border: 1px dashed var(--tag-line); border-radius: 10px;
     padding: 10px 14px 6px; }
   .st-adv summary { font-size: 12px; color: var(--tag-txt); cursor: pointer; user-select: none; }
@@ -946,6 +948,7 @@
                 <span class="st-inline">
                   <label><input type="radio" name="st-theme" value="default"> 浅蓝（默认）</label>
                   <label><input type="radio" name="st-theme" value="classic"> 经典绿</label>
+                  <label id="st-theme-spring" hidden><input type="radio" name="st-theme" value="spring"> 春节</label>
                 </span>
               </div>
               <div class="st-row">
@@ -2028,7 +2031,7 @@ async function pollEngine() {
   pollDash(phase);
 }
 pollEngine();
-setInterval(pollEngine, 1200);          // 引擎状态 1.2s 一轮
+setInterval(() => { if (!document.hidden) pollEngine(); }, 1200);  // 引擎状态 1.2s 一轮, 后台/托盘不轮询
 setInterval(() => { if (!document.hidden) pollDash(curPhase); }, 600);  // 链路/资源 600ms 一轮, 合成反应更及时
 setInterval(() => {                      // 两次轮询之间也推进链路节拍 (繁忙时)
   if (!document.hidden && dashLastStats) renderChain(dashLastStats);
@@ -2247,6 +2250,11 @@ async function openSettings(section) {
       theme = sv.ui.theme || theme;
       lang = sv.ui.lang || lang;
     }
+    // 春节选项只在除夕前 3 天 ~ 元宵节期间出现; 窗口外的 spring 回落到默认
+    const springOn = !!(window.adrTheme && adrTheme.springActive && adrTheme.springActive());
+    const springRow = $st("st-theme-spring");
+    if (springRow) springRow.hidden = !springOn;
+    if (!springOn && theme === "spring") theme = "default";
     document.querySelectorAll('input[name="st-theme"]').forEach(b => { b.checked = b.value === theme; });
     document.querySelectorAll('input[name="st-lang"]').forEach(b => { b.checked = b.value === lang; });
     $st("st-protect-settings").checked = !!cfg.protect_settings;
@@ -2327,7 +2335,9 @@ async function saveSettings() {
     const theme = document.querySelector('input[name="st-theme"]:checked')?.value || "default";
     const lang = document.querySelector('input[name="st-lang"]:checked')?.value || "zh";
     try {
-      localStorage.setItem("adr.theme", theme);
+      // 走 adrTheme.set: 同步 data-theme, 并让春节窗口内“手动选择”不被下次自动切换覆盖
+      if (window.adrTheme) adrTheme.set(theme);
+      else localStorage.setItem("adr.theme", theme);
       localStorage.setItem("adr_lang", lang);
     } catch (_) { /* 隐私模式等禁用存储时忽略 */ }
     if (stLanUrl) {
@@ -2419,7 +2429,7 @@ $st("st-reset").addEventListener("click", async () => {
   if (offlineTimer) { clearTimeout(offlineTimer); offlineTimer = null; }
   offlineNotified = true;
   try {
-    ["adr.theme", "adr_lang", "adr_api_key"].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+    ["adr.theme", "adr.theme.prev", "adr.spring.optout", "adr_lang", "adr_api_key"].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
     // 下一次进入预热页直接显示首启向导 (factory_reset 已清 setup 标记)
     try { sessionStorage.setItem("adr.bootView", "setup"); } catch (_) {}
     await inv("factory_reset");

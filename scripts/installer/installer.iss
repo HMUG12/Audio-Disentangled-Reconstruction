@@ -99,6 +99,7 @@ Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\docs\quickstart.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\neko.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\device-requirements.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\settings-tutorial.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\assets\neko\*"; DestDir: "{app}\docs\assets\neko"; Flags: ignoreversion
 Source: "..\..\docs\guide.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\demos.md"; DestDir: "{app}\docs"; Flags: ignoreversion

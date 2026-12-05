@@ -39,7 +39,7 @@ tests/
 *.md
 !README.md
 
-# ---- 文档中心白名单 (adr/server/docs_api.py 提供 6 篇中英双语 = 12 个文件) ----
+# ---- 文档中心白名单 (adr/server/docs_api.py 提供 7 篇中英双语 = 14 个文件) ----
 # 与 docs_api.DOC_CATALOG 一一对应; m*-plan / audit / 路线图等内部材料仍裁掉。
 !docs/
 docs/**
@@ -49,6 +49,7 @@ docs/**
 !docs/tts-api-spec.md
 !docs/neko.md
 !docs/device-requirements.md
+!docs/settings-tutorial.md
 !docs/en/
 !docs/en/quickstart.md
 !docs/en/guide.md
@@ -56,6 +57,7 @@ docs/**
 !docs/en/tts-api-spec.md
 !docs/en/neko.md
 !docs/en/device-requirements.md
+!docs/en/settings-tutorial.md
 
 # ---- 脚本与杂项 (scripts/ 只需 .py 与 patches/, PowerShell 脚本不进镜像) ----
 *.ps1

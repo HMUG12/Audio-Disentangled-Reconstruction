@@ -130,6 +130,16 @@ def test_search_fuzzy_english_and_chinese(client):
     assert blank["suggestions"] == list(SUGGEST_SLUGS)
 
 
+def test_search_finds_settings_tutorial(client):
+    """新手教程必须能被常见关键词搜到 (设置/麦克风/端口/密钥)。"""
+    body = client.get("/api/adr/v1/docs/search", params={"q": "设置"}).json()
+    assert body["results"] and body["results"][0]["slug"] == "settings"
+    for q in ("麦克风", "端口", "API Key"):
+        slugs = {r["slug"] for r in
+                 client.get("/api/adr/v1/docs/search", params={"q": q}).json()["results"]}
+        assert "settings" in slugs, q
+
+
 def test_search_no_match_returns_empty_not_error(client):
     body = client.get("/api/adr/v1/docs/search", params={"q": "zzzzzz"}).json()
     assert body["results"] == []

@@ -514,7 +514,9 @@ function syncSwitches() {
 
 function updateUiValues() {
   const theme = window.adrTheme ? adrTheme.get() : "default";
-  $("uiTheme").textContent = I.t(theme === "classic" ? "settings.theme_classic" : "settings.theme_default");
+  const key = theme === "spring" ? "settings.theme_spring"
+    : theme === "classic" ? "settings.theme_classic" : "settings.theme_default";
+  $("uiTheme").textContent = I.t(key);
   $("uiLang").textContent = I.t(I.lang === "en" ? "settings.lang_en" : "settings.lang_zh");
 }
 

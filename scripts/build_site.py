@@ -76,6 +76,13 @@ DOCS: tuple[Doc, ...] = (
         "docs/device-requirements.md",
     ),
     Doc(
+        "settings", "入门", "Getting started",
+        "设置教程（新手版）", "Settings Tutorial",
+        "逐个讲清设置里的按钮、开关和输入框，以及怎么配置",
+        "Every setting button, switch and field explained for beginners",
+        "docs/settings-tutorial.md", "docs/en/settings-tutorial.md",
+    ),
+    Doc(
         "neko", "指南", "Guides",
         "与 N.E.K.O 对接", "N.E.K.O Integration",
         "在 N.E.K.O 里接入 ADR 的分步说明",

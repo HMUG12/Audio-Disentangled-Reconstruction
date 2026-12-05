@@ -23,7 +23,9 @@
 const I18N_COMMON = {
   "common.theme_default": ["主题：默认", "Theme: Default"],
   "common.theme_classic": ["主题：经典", "Theme: Classic"],
-  "common.theme_title": ["切换配色主题（默认 / 经典）", "Switch color theme (Default / Classic)"],
+  "common.theme_spring": ["主题：春节", "Theme: Spring Festival"],
+  "common.theme_title": ["切换配色主题（默认 / 经典 / 春节）",
+    "Switch color theme (Default / Classic / Spring Festival)"],
 };
 const I = (() => {
   let lang = "zh", page = "", dict = {};
