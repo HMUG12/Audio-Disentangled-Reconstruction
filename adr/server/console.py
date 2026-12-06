@@ -50,7 +50,8 @@ OUTPUT_DIR = REPO / "output"
 UPLOAD_DIR = OUTPUT_DIR / "uploads"
 # F11: 训练进程登记 — sidecar 崩溃后由下一进程据此回收孤儿训练
 TRAIN_PID_FILE = OUTPUT_DIR / "train.pid"
-# 2h 兜底; 批次66: 真正生效 (reader 线程起看门狗定时强杀), 可用环境变量放宽
+# 2h 无进展兜底; 批次66: 真正生效 (reader 线程看门狗超时强杀), 可用环境变量放宽。
+# 2026-12-06: 从「训练总时长」改为「连续无新输出时长」— 合法长训练不再被误杀。
 def _parse_timeout(raw: str | None, default: float = 7200.0,
                    label: str = "ADR_TRAIN_TIMEOUT") -> float:
     """批次66: 非法/非正/非有限值回落默认并告警, 不让坏环境变量拖垮导入或秒杀训练。"""
@@ -327,11 +328,19 @@ def system_stats():
     # 普通 def (非 async): FastAPI 自动丢线程池执行 — GPU 查询/文件 IO
     # 慢时只占工作线程, 不再卡死事件循环 (曾导致全接口僵死, 实测踩坑)
     # 1s 缓存: 多页同时轮询/切页时不再反复做 GPU + 磁盘 + 门禁曲线 IO
+    # 2026-12-05: 合成/训练忙时 TTL 1s→4s — 采集线程 (mem_get_info/磁盘扫描)
+    # 与推理线程抢 GIL, 启动器每秒轮询会加重负载抖动 (实测 /health 负载下
+    # 最大 2052ms, 掉线误报根源之一); 忙时 4s 一采, 空闲恢复 1s 细粒度。
     global _stats_collecting
     now = time.time()
+    try:
+        from adr.models import gsv_engine as _g
+        ttl = 4.0 if (_g.synth_busy() or _g.is_loading()) else _STATS_TTL
+    except Exception:
+        ttl = _STATS_TTL
     with _stats_cache_lock:
         cached = _stats_cache["data"]
-        if cached is not None and now - _stats_cache["at"] < _STATS_TTL:
+        if cached is not None and now - _stats_cache["at"] < ttl:
             return cached
         if _stats_collecting and cached is not None:
             # 已有线程在采集: 直接给上一份快照, 不重复 GPU/磁盘/门禁 IO
@@ -374,6 +383,52 @@ _train: dict = {
 # 训练等待队列 (内存, 重启清空) — 单卡单训练串行, 忙碌时入队而非 409
 _train_queue: list[dict] = []
 _train_queue_seq = 0
+# 2026-12-06: 排队训练遇引擎占用时延时重试 (秒), 以及「已有计时器」标记。
+_QUEUE_RETRY_DELAY = 8.0
+_queue_retry_armed = False
+
+
+# 2026-12-06: 训练状态持久化 — 桌面壳的重启/重置/更新/重试预热守卫不依赖
+# HTTP 也能判断「正在训练」。训练期间 CPU/门禁 IO 可能把服务饿住, 壳侧 2s
+# 查询超时后会 fail-open, 直接把 sidecar 和训练一起杀掉 (实测事故)。
+def _train_state_file() -> Path:
+    return OUTPUT_DIR / "train_state.json"
+
+
+def _train_state_doc_locked() -> dict:
+    """调用方须持 _train_lock。"""
+    proc = _train.get("proc")
+    return {
+        "state": _train["state"],
+        "exp": _train["exp"],
+        "stage": _train.get("stage", ""),
+        "run_id": _train["run_id"],
+        "started_at": _train["started_at"],
+        "exit_code": _train["exit_code"],
+        "pid": proc.pid if proc is not None else 0,
+        "log_file": _train.get("log_file", ""),
+        "interrupted": bool(_train.get("interrupted", False)),
+        "note": _train.get("note", ""),
+        "updated_at": time.time(),
+    }
+
+
+def _write_train_state(doc: dict) -> None:
+    """原子写 (临时文件 + os.replace), 避免壳读到半截 JSON。"""
+    path = _train_state_file()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        logger.warning("写入训练状态文件失败", exc_info=True)
+
+
+def _save_train_state() -> None:
+    with _train_lock:
+        doc = _train_state_doc_locked()
+    _write_train_state(doc)
 
 
 def _pid_alive(pid: int) -> bool:
@@ -461,16 +516,18 @@ def _clear_train_pid(pid: int | None = None) -> None:
     TRAIN_PID_FILE.unlink(missing_ok=True)
 
 
-def reap_orphan_train() -> None:
+def reap_orphan_train() -> bool:
     """F11: 启动时回收上次 sidecar 崩溃遗留的训练进程 (独立进程组不会随父退出)。
 
     只处理"进程仍存活且镜像仍是 python"的登记, 降低 PID 复用误杀风险。
+    返回是否真的回收了一个存活的训练进程 (供异常中断提示说明)。
     """
     try:
         meta = json.loads(TRAIN_PID_FILE.read_text(encoding="utf-8"))
         pid = int(meta.get("pid") or 0)
     except (OSError, ValueError, TypeError):
-        return
+        return False
+    killed = False
     if _pid_alive(pid) and _is_python_pid(pid) and _looks_like_train(pid):
         logger.warning("检测到上次遗留的训练进程 pid=%s, 正在回收", pid)
         try:
@@ -479,9 +536,50 @@ def reap_orphan_train() -> None:
                                capture_output=True, timeout=15)
             else:
                 os.killpg(os.getpgid(pid), signal.SIGKILL)
+            killed = True
         except Exception:
             logger.warning("回收遗留训练进程失败 pid=%s", pid, exc_info=True)
     _clear_train_pid()
+    return killed
+
+
+def recover_train_state(killed_orphan: bool = False) -> None:
+    """启动时恢复上次训练状态: 上次停在 running/starting = 异常退出。
+
+    壳/sidecar 在训练期间崩溃、被强杀或断电时, reader 收尾代码不会执行,
+    状态文件会停在 running/starting。``reap_orphan_train`` 已先回收可能残留
+    的训练进程; 这里把状态标成 failed 并在日志里留下可读说明, 前端训练页
+    显示「上次训练异常中断」并提示查看日志后重试。
+    """
+    try:
+        doc = json.loads(_train_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return
+    if str(doc.get("state") or "") not in ("running", "starting"):
+        return
+    exp = str(doc.get("exp") or "")
+    stage_at_exit = str(doc.get("stage") or "")
+    log_file = str(doc.get("log_file") or "")
+    note = ("上次训练异常中断（引擎或应用在训练期间退出），未完成的进度已丢失；"
+            "请查看日志后重试")
+    with _train_lock:
+        _train.update(state="failed", exp=exp, recipe="", epochs=0,
+                      started_at=float(doc.get("started_at") or 0.0),
+                      exit_code=None, early_stop=False,
+                      stage="上次训练异常中断", proc=None, gate=None,
+                      interrupted=True, note=note, bind_voice="",
+                      degraded=None, audio_warning="", resume_round=0)
+        _train["logs"].clear()
+        _train["logs"].append(f"[recover] {note}")
+        if stage_at_exit:
+            _train["logs"].append(f"[recover] 中断时所在阶段: {stage_at_exit}")
+        if killed_orphan:
+            _train["logs"].append("[recover] 已回收上次遗留的训练进程, 显存已释放")
+        if log_file:
+            _train["logs"].append(f"[recover] 本轮完整日志: {log_file}")
+    logger.warning("上次训练异常中断: exp=%s state=%s (已标记 failed)",
+                   exp, doc.get("state"))
+    _save_train_state()
 
 
 def _gate_entries(exp: str) -> list[dict]:
@@ -526,6 +624,9 @@ def _train_snapshot() -> dict:
             "queue_depth": len(_train_queue),
             # 每轮训练的完整日志文件 (本地磁盘, 方便复盘; 前端可提示路径)
             "log_file": _train.get("log_file", ""),
+            # 上次训练异常中断 (壳/sidecar 崩溃) — 前端提示一次后回执清除
+            "interrupted": bool(_train.get("interrupted", False)),
+            "note": _train.get("note", ""),
         }
     entries = _gate_entries(snap["exp"]) if snap["exp"] else []
     base = next((e for e in entries if e.get("kind") == "zero_shot"), None)
@@ -685,19 +786,50 @@ def _child_env(extra: dict | None = None) -> dict:
     return e
 
 
-def _release_engine_for_train() -> None:
+def _release_engine_for_train() -> str | None:
     """训练前释放常驻推理引擎, 避免 6/7 训练 OOM (F6)。
 
-    只在引擎已就绪且没有合成在跑时释放; 释放失败不影响训练 (只记日志),
-    训练结束后下一次合成会自动懒加载。
+    返回 None = 显存已让给训练 (或引擎本就未加载); 返回中文原因 = 现在不能
+    安全开始训练 (有合成在跑 / 引擎无法释放), 调用方必须中止本轮。
+
+    2026-12-06: 旧实现在有合成在跑时「保持现状照常训练」, 结果训练子进程与
+    常驻推理模型同时驻留显存, 8GB 卡上双 OOM; 现在改为明确拒绝并回传原因。
     """
     try:
         from adr.models import gsv_engine
-        if gsv_engine.is_ready() and gsv_engine.synth_busy() == 0:
+        busy, queued = gsv_engine.synth_busy(), gsv_engine.queue_depth()
+        if busy > 0 or queued > 0:
+            return (f"当前有 {busy} 个合成任务正在运行、{queued} 个排队, "
+                    "请等合成结束后再开始训练")
+        if gsv_engine.is_ready():
             gsv_engine.reset_engine("train")
             logger.info("训练前已释放推理引擎显存")
+        elif gsv_engine.is_loading():
+            # 预热中: 显存即将被推理模型占用, 现在起训练会与加载竞态 (双 OOM)
+            return "推理引擎正在加载中, 请等预热完成后再开始训练"
+    except Exception as e:
+        logger.warning("训练前释放引擎失败", exc_info=True)
+        return (f"无法释放推理引擎显存 ({type(e).__name__}: {e}), "
+                "请等合成结束后再开始训练")
+    return None
+
+
+def _train_hold_on() -> None:
+    """训练占用门闩置位: 训练期间引擎拒绝懒加载重建 (显存已让给训练)。"""
+    try:
+        from adr.models import gsv_engine
+        gsv_engine.set_train_hold(True)
     except Exception:
-        logger.warning("训练前释放引擎失败 (继续训练)", exc_info=True)
+        logger.warning("train_hold 置位失败 (训练继续)", exc_info=True)
+
+
+def _train_hold_off() -> None:
+    """训练占用门闩清除: 训练收尾/启动失败后恢复合成路径。"""
+    try:
+        from adr.models import gsv_engine
+        gsv_engine.set_train_hold(False)
+    except Exception:
+        logger.warning("train_hold 清除失败", exc_info=True)
 
 
 _ASR_TEXT_RE = re.compile(r"\|[A-Za-z]{2,3}\|")
@@ -743,25 +875,44 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
     def _mine() -> bool:  # 调用方须持 _train_lock
         return _train["run_id"] == run_id
 
-    def _on_timeout() -> None:
-        if proc.poll() is None:
+    # 2026-12-06: 看门狗从「总时长硬超时」改为「无进展超时」— 旧实现不管训练
+    # 是否还在推进, 一到 2h 就整树强杀, 合法的大轮次训练会被误杀。现在每读到
+    # 一行 stdout 就刷新活动时间, 只有连续 TRAIN_TIMEOUT 秒没有任何新输出才
+    # 判定卡死强杀 (仍整树杀, 孙进程不放管道 reader 才能 EOF)。
+    last_activity = [time.monotonic()]
+    stop_watchdog = threading.Event()
+
+    def _watchdog() -> None:
+        interval = max(0.05, min(30.0, TRAIN_TIMEOUT / 4))
+        while not stop_watchdog.wait(interval):
+            if proc.poll() is not None:
+                return
+            idle = time.monotonic() - last_activity[0]
+            if idle < TRAIN_TIMEOUT:
+                continue
+            if proc.poll() is not None:  # 收尾竞态: 不碰已退出的进程
+                return
             try:
                 _kill_tree(proc)  # 整树杀, 孙进程不放管道 reader 才能 EOF
-                msg = f"[timeout] 训练超过 {TRAIN_TIMEOUT:.0f}s 未结束, 已强杀"
+                msg = (f"[timeout] 训练连续 {TRAIN_TIMEOUT:.0f}s 无新输出 "
+                       f"(疑似卡死), 已强杀")
             except Exception as e:
                 logger.warning("训练超时强杀失败", exc_info=True)
-                msg = f"[timeout] 训练超过 {TRAIN_TIMEOUT:.0f}s 未结束, 强杀失败: {e}"
+                msg = (f"[timeout] 训练连续 {TRAIN_TIMEOUT:.0f}s 无新输出 "
+                       f"(疑似卡死), 强杀失败: {e}")
             with _train_lock:
                 if _mine():
                     _train["logs"].append(msg)
+            return
 
-    watchdog = threading.Timer(TRAIN_TIMEOUT, _on_timeout)
-    watchdog.daemon = True
+    watchdog = threading.Thread(target=_watchdog, daemon=True,
+                                name="adr-train-watchdog")
     watchdog.start()
     rc = None
     read_err = ""
     try:
         for line in proc.stdout:
+            last_activity[0] = time.monotonic()  # 有任何输出就算有进展
             line = line.rstrip()
             if not line:
                 continue
@@ -795,9 +946,12 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
         except Exception:
             rc = None
     finally:
-        watchdog.cancel()
-        watchdog.join()  # 批次66: 已触发时等它写完 [timeout] 日志再收尾
+        stop_watchdog.set()
+        watchdog.join()  # 已触发时等它写完 [timeout] 日志再收尾
         _clear_train_pid(proc.pid)  # F11: 正常收尾后清登记
+        # 2026-12-06: 门闩不再在这里清除 — 门禁收尾 (最长 GATE_DRAIN_TIMEOUT)
+        # 与排队接力期间若放行合成, 抢进来的合成会让下一轮排队训练启动失败。
+        # 门闩保持到「确定没有新一轮训练」后统一清除 (见下方预热之前)。
         if log_fh is not None:
             try:
                 log_fh.write(f"\n# 训练结束: exit={rc}\n")
@@ -853,10 +1007,17 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
                     "(建议 ≥1 分钟, 减少背景音乐/静音) 后重试")
             else:
                 _train["state"] = "done" if rc == 0 else "failed"
+                if rc != 0:
+                    detail = f"exit={rc}" if rc is not None else "无退出码, 进程异常结束"
+                    _train["logs"].append(
+                        f"[fail] 训练进程异常退出（{detail}），已释放显存；"
+                        "请查看上方日志定位原因后重试")
         if read_err:
             _train["logs"].append(f"[abort] 日志读取异常: {read_err}")
         _train["gate"] = None
         exp, bind_voice = _train["exp"], _train.get("bind_voice")
+    # 收尾状态落盘: 壳侧据此判定「不再占用」, 下次启动也能识别异常中断
+    _save_train_state()
     # 批次50: 退化门收尾 — 训练成功且有绑定档案时, 用门禁最优 sim 结算
     # (与 history[-1].sim 比对, 退化 Δ<-0.05 置标记; voice_library.finalize_bind_sim)
     if rc == 0 and bind_voice:
@@ -888,6 +1049,11 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
     # voices[0] 再换权就会多一次整模型重载 (实测显存 2.8GB → 3.8GB)。
     with _train_lock:
         busy = _train["state"] in ("running", "starting") or bool(_train_queue)
+        hold_is_current = _mine()
+    # 2026-12-06: 门闩保持到门禁收尾与排队接力结束, 确认没有新一轮训练后
+    # 再统一清除; 清掉之后预热才能走 _lazy_init (否则被门闩挡住)。
+    if hold_is_current and not busy:
+        _train_hold_off()
     if not busy:
         try:
             from adr.models import gsv_engine as _gsv
@@ -1054,9 +1220,17 @@ def _spawn_train(prep: dict) -> str | None:
     成功返回 None, 失败返回错误文案 (已回滚门禁)。
     """
     exp = prep["exp"]
-    # F6: 训练与合成都吃显存, 训练前主动释放常驻引擎 (空闲才释放;
-    # 有合成在跑就保持现状, 由调度器排队, 不粗暴打断用户请求)
-    _release_engine_for_train()
+    # 2026-12-05: 训练占用门闩 — 置位期间引擎拒绝懒加载重建, 防止训练中途
+    # 来的合成请求把整套模型拉回显存与训练子进程争抢 (双 OOM)。训练收尾/
+    # 启动失败路径都会清除 (见 _train_hold_off)。
+    # 2026-12-06: 先置门闩再释放引擎 — 两步之间进来的合成请求会被门闩挡住,
+    # 而不是抢先把模型重新拉回显存。
+    _train_hold_on()
+    # F6: 训练与合成都吃显存, 训练前主动释放常驻引擎; 有合成在跑 / 释放失败
+    # 时中止本轮 (调用方回传错误并清门闩), 不再照常训练。
+    err = _release_engine_for_train()
+    if err:
+        return err
 
     # 质量门禁: CPU 打分, 与训练并行, sim≥0.80 写 STOP 早停
     gate_proc = None
@@ -1120,7 +1294,8 @@ def _spawn_train(prep: dict) -> str | None:
                       stage="准备中", bind_voice=prep["bind_voice"],
                       degraded=None, run_id=run_id, reader=reader,
                       audio_warning="", resume_round=prep.get("resume_round", 0),
-                      log_file=str(run_log) if run_log else "")
+                      log_file=str(run_log) if run_log else "",
+                      interrupted=False, note="")
         _train["logs"].clear()
         # S4/S6: 不把上传音频绝对路径/音色名写进日志环, 只留可判定的启动标记
         _train["logs"].append("[CMD] gsv_finetune.py 已启动 (音频/音色参数已脱敏)")
@@ -1131,6 +1306,7 @@ def _spawn_train(prep: dict) -> str | None:
         if gate_err:
             _train["logs"].append(gate_err)
     _record_train_pid(proc, exp)  # F11: 供下次启动回收孤儿
+    _save_train_state()           # 壳侧守卫据此在 HTTP 不可达时仍能拦截中断
     reader.start()
     return None
 
@@ -1153,16 +1329,62 @@ def _drain_train_queue() -> None:
             _train["exp"] = item["exp"]
             _train["stage"] = "排队启动中"
             _train["started_at"] = time.time()
+            _train["interrupted"] = False
+            _train["note"] = ""
             _train["logs"].clear()
             _train["logs"].append(f"[queue] 开始排队任务: {item['exp']}")
+        _save_train_state()
         err = _spawn_train(item["_prep"])
         if err is None:
             return
+        # 2026-12-06: 引擎仍被合成/预热占用时不能丢队列 — 放回队首并延时重试,
+        # 否则门禁 drain 期间抢进来的合成会让排队训练直接消失。
+        retryable = ("合成" in err) or ("加载中" in err)
+        tries = item.get("_retry", 0) + 1
+        if retryable and tries <= 15:
+            item["_retry"] = tries
+            _requeue_train_after_busy(item, err)
+            continue
         with _train_lock:
             _train["state"] = "failed"
             _train["exit_code"] = None
             _train["logs"].append(f"[queue] {err}")
+        _save_train_state()
+        _train_hold_off()   # 启动失败: 恢复合成路径, 不留门闩
         logger.warning("排队训练启动失败: %s", err)
+
+
+def _requeue_train_after_busy(item: dict, err: str) -> None:
+    """排队训练遇到引擎占用: 放回队首并安排一次延时重试 (同一时刻只留一个计时器)。
+
+    门闩此时保持置位 — 训练仍待启动, 不应再放合成进来抢显存; 已抢进来的
+    合成结束后重试即可成功。
+    """
+    global _queue_retry_armed
+    with _train_lock:
+        _train_queue.insert(0, item)
+        if _train["state"] == "starting":
+            _train["state"] = "idle"
+        _train["stage"] = "等待合成结束"
+        _train["logs"].append(f"[queue] 暂缓启动（{err}），稍后自动重试")
+        already = _queue_retry_armed
+        _queue_retry_armed = True
+    _save_train_state()
+    if already:
+        return
+
+    def _retry() -> None:
+        global _queue_retry_armed
+        with _train_lock:
+            _queue_retry_armed = False
+        try:
+            _drain_train_queue()
+        except Exception:
+            logger.warning("排队训练重试失败", exc_info=True)
+
+    timer = threading.Timer(_QUEUE_RETRY_DELAY, _retry)
+    timer.daemon = True
+    timer.start()
 
 
 @router.post("/train/start", summary="启动声音克隆微调 (忙碌时入队)")
@@ -1170,6 +1392,17 @@ async def train_start(body: TrainStartReq):
     prep = _prepare_train(body)   # 无锁: 音频/脚本/档案校验
     global _train_queue_seq
     with _train_lock:
+        # 2026-12-06: 合成与训练共用显存 — 有合成在跑/排队时直接拒绝 (而不是
+        # 照常起训练), 否则两份模型同时驻留, 8GB 卡上双 OOM。
+        try:
+            from adr.models import gsv_engine as _ge
+            synth_busy, synth_queued = _ge.synth_busy(), _ge.queue_depth()
+        except Exception:
+            synth_busy = synth_queued = 0
+        if synth_busy or synth_queued:
+            raise HTTPException(
+                409, f"当前有 {synth_busy} 个合成任务正在运行、"
+                     f"{synth_queued} 个排队, 请等合成结束后再开始训练")
         if _train_busy_locked():
             if not _train_queueable_locked():
                 raise HTTPException(409, "已有训练在进行, 请先停止或等待完成")
@@ -1186,6 +1419,9 @@ async def train_start(body: TrainStartReq):
         _train["state"] = "starting"
         _train["stage"] = "准备中"
         _train["started_at"] = time.time()
+        _train["interrupted"] = False
+        _train["note"] = ""
+    _save_train_state()  # 此刻崩溃也能在下次启动识别为异常中断
 
     try:
         err = await asyncio.to_thread(_spawn_train, prep)
@@ -1198,14 +1434,18 @@ async def train_start(body: TrainStartReq):
             _train["stage"] = ""
             _train["started_at"] = 0.0
             has_queue = bool(_train_queue)
+        _save_train_state()
         # 启动失败不能让排队项永久滞留 (旧实现只把状态改回 idle, 队列要等
         # 下一次训练收尾才会被拉起) — 立即接力下一项, 失败也由它自行收尾。
+        _train_hold_off()   # _spawn_train 已置门闩: 失败路径必须恢复合成
         if has_queue:
             try:
                 _drain_train_queue()
             except Exception:
                 logger.warning("启动排队训练失败", exc_info=True)
-        raise HTTPException(500, err)
+        # 合成占用/引擎释放失败是「现在不行」的业务状态, 用 409 让前端按提示展示
+        code = 409 if err.startswith(("当前有", "无法释放", "推理引擎正在加载")) else 500
+        raise HTTPException(code, err)
     return {"state": "running", "exp": prep["exp"], "epochs": prep["epochs"],
             "recipe": prep["recipe"]}
 
@@ -1228,6 +1468,18 @@ def train_status():
     return _train_snapshot()
 
 
+@router.post("/train/interrupted/ack", summary="确认「上次训练异常中断」提示")
+def train_interrupted_ack():
+    """前端提示过异常中断后回执, 避免每次打开控制台都重复弹。"""
+    with _train_lock:
+        if not _train.get("interrupted"):
+            return {"state": "ok", "interrupted": False}
+        _train["interrupted"] = False
+        _train["note"] = ""
+    _save_train_state()
+    return {"state": "ok", "interrupted": False}
+
+
 @router.post("/train/stop", summary="停止训练 (含门禁)")
 async def train_stop():
     with _train_lock:
@@ -1237,12 +1489,14 @@ async def train_stop():
         run_id = _train["run_id"]
         prev = _train["state"]
         _train["state"] = "stopped"  # 先置位, reader 收尾时不会改写成 failed
+    _save_train_state()
     # 批次66: 确认进程真退出才报 stopped; 等待丢线程池, 不卡事件循环
     await asyncio.to_thread(_stop_proc, proc)
     if proc.poll() is None:
         with _train_lock:
             if _train["run_id"] == run_id and _train["state"] == "stopped":
                 _train["state"] = prev
+        _save_train_state()
         raise HTTPException(500, "停止训练失败: 进程仍在运行")
     return {"state": "stopped"}
 
@@ -1324,6 +1578,15 @@ def _doctor_engine_check() -> dict:
     return {"id": "engine", "name": "引擎运行状态", "status": "info",
             "detail": f"未加载 (stage={stage}); 首次合成会触发加载",
             "fixable": False, "hint": None}
+
+
+@router.get("/system/gpus", summary="列出本机 NVIDIA 显卡 (设置页显卡选择)")
+async def system_gpus():
+    """只读: 返回 index/名称/显存/算力/轮子支持级别, 供启动器设置选择。"""
+    from adr.core.device import list_cuda_devices
+
+    gpus = await asyncio.to_thread(list_cuda_devices)
+    return {"gpus": gpus}
 
 
 @router.get("/system/doctor", summary="一键环境自检 (fix=true 自动修复可修项)")

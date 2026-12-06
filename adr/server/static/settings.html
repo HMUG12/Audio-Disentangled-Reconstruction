@@ -163,6 +163,7 @@
   <section class="card">
     <h2 data-i18n="settings.sec_synth">合成默认值</h2>
     <p class="desc" data-i18n="settings.sec_synth_desc">新打开的合成页面会默认带上这些参数。</p>
+    <div id="synthWarn" hidden style="margin:10px 0 4px;padding:10px 12px;border-radius:9px;font-size:12.5px;line-height:1.6;background:rgba(183,119,31,.12);border:1px solid rgba(183,119,31,.35);color:var(--amber,#b7791f);white-space:pre-wrap"></div>
 
     <div class="srow">
       <div class="meta">
@@ -515,6 +516,7 @@ function syncSwitches() {
 function updateUiValues() {
   const theme = window.adrTheme ? adrTheme.get() : "default";
   const key = theme === "spring" ? "settings.theme_spring"
+    : theme === "green" ? "settings.theme_green"
     : theme === "classic" ? "settings.theme_classic" : "settings.theme_default";
   $("uiTheme").textContent = I.t(key);
   $("uiLang").textContent = I.t(I.lang === "en" ? "settings.lang_en" : "settings.lang_zh");
@@ -534,6 +536,30 @@ function renderMeta() {
 function renderAbout() {
   $("aboutVersion").textContent = about.ok && about.version ? about.version : I.t("settings.version_unknown");
   $("aboutService").textContent = about.ok && about.service ? about.service : I.t("settings.version_unknown");
+}
+
+/* 合成参数配置检查: 过低/过高的值容易导致语气异常、重复或听不清 */
+function synthWarnings() {
+  const w = [];
+  const n = k => parseFloat($("f_" + k).value);
+  const topk = n("top_k"), topp = n("top_p"), temp = n("temperature");
+  const speed = n("speed_factor"), rep = n("repetition_penalty");
+  if (isFinite(topk) && topk < 5) w.push("候选数量 top_k 过低（<5），合成容易不稳定");
+  if (isFinite(topp) && topp < 0.5) w.push("核采样 top_p 过低（<0.5），语气会明显发紧");
+  if (isFinite(temp) && temp < 0.5) w.push("随机度 temperature 过低（<0.5），可能平淡或重复");
+  if (isFinite(speed) && (speed < 0.7 || speed > 1.5)) {
+    w.push("语速倍率超出 0.7–1.5，可能拖沓或听不清");
+  }
+  if (isFinite(rep) && rep > 1.8) w.push("重复惩罚 >1.8，容易生硬");
+  return w;
+}
+function refreshSynthWarnings() {
+  const box = $("synthWarn");
+  if (!box) return;
+  const w = synthWarnings();
+  if (!w.length) { box.hidden = true; box.textContent = ""; return; }
+  box.hidden = false;
+  box.textContent = "配置检查：" + w.join("；");
 }
 
 function fill(d) {
@@ -560,6 +586,7 @@ function fill(d) {
   meta = { schema: d.schema_version, updated: d.updated_at || null, loaded: true };
   renderMeta();
   updateUiValues();
+  refreshSynthWarnings();
 }
 
 function collect() {
@@ -618,6 +645,10 @@ async function loadAbout() {
 
 /* ---- 保存 / 恢复默认 ---- */
 async function save() {
+  const warns = synthWarnings();
+  if (warns.length && !confirm(
+    "检测到 " + warns.length + " 项可能影响合成效果的设置：\n\n"
+    + warns.join("\n") + "\n\n仍要保存吗？")) return;
   let payload;
   try {
     payload = collect();
@@ -670,6 +701,13 @@ async function reset() {
 
 /* ---- 事件 ---- */
 $("save").onclick = save;
+["f_top_k", "f_top_p", "f_temperature", "f_speed_factor", "f_repetition_penalty"]
+  .forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", refreshSynthWarnings);
+    el.addEventListener("change", refreshSynthWarnings);
+  });
 $("reset").onclick = reset;
 $("f_motion").onchange = syncSwitches;
 $("f_onboarding").onchange = syncSwitches;

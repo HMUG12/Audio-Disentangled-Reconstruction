@@ -60,8 +60,10 @@ class ASR:
 
         device = self.config.device
         if device == "auto":
-            import torch
-            device = "cuda" if torch.cuda.is_available() else "cpu"
+            # 以「轮子能否真正执行 kernel」为准: Pascal 旧卡配新轮子时
+            # is_available() 仍为 True, 但加载 CUDA 模型会在首个 kernel 崩溃。
+            from adr.core.device import cuda_callable
+            device = "cuda" if cuda_callable() else "cpu"
 
         compute_type = self.config.compute_type
         if compute_type == "auto":

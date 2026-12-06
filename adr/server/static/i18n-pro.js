@@ -33,6 +33,8 @@ const I18N_DICT = {
   "pro.stage_kernel": ["③ 预热计算内核…", "③ Warming up compute kernels…"],
   "pro.stage_failed": ["预热失败 (首次合成时重试)", "Warm-up failed (retries on first synthesis)"],
   "pro.eng_not_loaded": ["未加载", "Not loaded"],
+  "pro.eng_train_hold": ["训练占用引擎", "Engine reserved for training"],
+  "pro.eng_train_hold_sub": ["合成暂停（第 {n}/{total} 轮），训练结束后自动恢复", "Synthesis paused (round {n}/{total}); resumes after training"],
   "pro.eng_synth_queue": ["合成中 · 排队 {q}", "Synthesizing · queue {q}"],
   "pro.eng_synth": ["合成中", "Synthesizing"],
   "pro.eng_queue": ["排队 {q}", "Queued: {q}"],

@@ -753,8 +753,8 @@ class ASRCallback(Callback):
             return None
         try:
             from faster_whisper import WhisperModel
-            import torch
-            device = "cpu" if force_cpu else ("cuda" if torch.cuda.is_available() else "cpu")
+            from adr.core.device import cuda_callable
+            device = "cpu" if force_cpu else ("cuda" if cuda_callable() else "cpu")
             compute_type = "float16" if device == "cuda" else "int8"
             model = WhisperModel(size, device=device, compute_type=compute_type)
             self._asr_caches[size] = model

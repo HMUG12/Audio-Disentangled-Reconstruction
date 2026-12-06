@@ -29,6 +29,7 @@ from pydantic import BaseModel
 
 from adr.core import settings
 from adr.core.exceptions import (
+    EngineLoadingError,
     ProfileInvalidError,
     ProfileNotFoundError,
     SynthesisParamsError,
@@ -124,6 +125,9 @@ def _resolve_profile(request: Request, req: dict):
         except (ProfileInvalidError, ProfileNotFoundError) as e:
             # 批次35: code 增量字段 (既有 message 逐字保留, wire 兼容)
             return json_error(400, str(e), error_code(e))
+        # 请求级热换优先: 只有"本次没显式传、用了档案绑定"的权重才做缺失拦截,
+        # 否则用户已指定别的权重, 档案缺文件不应阻断。
+        _explicit = {k: req.get(k) for k in ("t2s_weights", "vits_weights")}
         req.update(SynthesisService.profile_fill(
             meta,
             ref_audio_path=req.get("ref_audio_path"),
@@ -131,6 +135,18 @@ def _resolve_profile(request: Request, req: dict):
             t2s_weights=req.get("t2s_weights"),
             vits_weights=req.get("vits_weights"),
         ))
+        # 批次: 档案引用的权重文件在换机/清理后缺失时, 在入口给出可读 400 —
+        # 此前要到引擎深处才抛 "weights file not found", 响应是英文原文 + 全堆栈。
+        for _wk in ("t2s_weights", "vits_weights"):
+            if _explicit.get(_wk) or not req.get(_wk):
+                continue
+            if meta.get(f"{_wk}_missing"):
+                _wname = Path(str(req[_wk])).name
+                return json_error(
+                    400,
+                    f"音色档案「{profile}」的模型文件不存在: {_wname} — "
+                    f"请重新训练该音色, 或恢复/重新导入对应的权重文件",
+                    error_code(ProfileInvalidError("missing weights")))
         # 批次53: 语言未显式传入 (None) 时按档案语种兜底 — 参考音频是档案语种,
         # 合成文本默认同语种最稳; 显式传入 (含 easy 面板 auto/en/...) 不覆盖。
         if req.get("text_lang") is None:
@@ -231,6 +247,43 @@ def _encode_and_cache(cache_key: str, audio, sr: int, media_type: str) -> bytes:
     data = buf.getvalue()
     tts_cache.put(cache_key, data, ext=media_type)
     return data
+
+
+# 同键在途合成合并表 (事件循环内使用, 无需加锁)。
+# 键 = tts_cache.make_key(req): 文本/参考/权重/采样/seed 全同 → 同一产物。
+_INFLIGHT: dict[str, asyncio.Future] = {}
+
+
+async def _single_flight(cache_key: str, compute):
+    """单飞: 相同请求同时到达时只让第一个真正合成, 其余等待复用同一结果。
+
+    缓存只解决"先后到达"; 并发同时到达时, 5 个同参请求会各自排进引擎,
+    第 1 个占槽合成, 其余在 55s 准入超时后全部 EngineStalledError。
+    这里等待者直接复用 owner 的结果/异常, 不额外占引擎槽。
+    """
+    fut = _INFLIGHT.get(cache_key)
+    if fut is not None:
+        # shield: 等待者自身被取消时不连带取消 owner 的 future (否则其余等待者全挂)
+        kind, payload = await asyncio.shield(fut)
+        if kind == "ok":
+            return payload
+        raise payload
+    fut = asyncio.get_running_loop().create_future()
+    _INFLIGHT[cache_key] = fut
+    try:
+        result = await compute()
+    except BaseException as e:   # 含 CancelledError: 先唤醒等待者再继续抛
+        if not fut.done():
+            # 用 result 而非 set_exception: 无人等待时不会触发
+            # "Future exception was never retrieved" 告警
+            fut.set_result(("err", e))
+        raise
+    else:
+        if not fut.done():
+            fut.set_result(("ok", result))
+        return result
+    finally:
+        _INFLIGHT.pop(cache_key, None)
 
 
 def _stream_generator(engine, req: dict, media_type: str):
@@ -358,24 +411,29 @@ async def tts_handle(req: dict, request: Request) -> Response:
                             media_type=SynthesisService.content_type(media_type))
         if engine_busy(engine):   # 批次66: 缓存命中不占引擎, 故放在命中之后
             return _busy_response()
-        audio, sr = await asyncio.to_thread(
-            SynthesisService.synthesize_once,
-            engine, req["text"], req["ref_audio_path"],
-            prompt_text=req.get("prompt_text") or "",
-            text_lang=req.get("text_lang") or "zh",
-            prompt_lang=req.get("prompt_lang") or "zh",
-            speed_factor=req.get("speed_factor", 1.0),
-            seed=req.get("seed", -1),
-            t2s_weights=req.get("t2s_weights"),
-            vits_weights=req.get("vits_weights"),
-            split_method=req.get("text_split_method"),
-            top_k=req.get("top_k", 15),
-            top_p=req.get("top_p", 1.0),
-            temperature=req.get("temperature", 1.0),
-            fragment_interval=req.get("fragment_interval"),
-        )
-        data = await asyncio.to_thread(
-            _encode_and_cache, cache_key, audio, sr, media_type)
+
+        async def _compute() -> bytes:
+            audio, sr = await asyncio.to_thread(
+                SynthesisService.synthesize_once,
+                engine, req["text"], req["ref_audio_path"],
+                prompt_text=req.get("prompt_text") or "",
+                text_lang=req.get("text_lang") or "zh",
+                prompt_lang=req.get("prompt_lang") or "zh",
+                speed_factor=req.get("speed_factor", 1.0),
+                seed=req.get("seed", -1),
+                t2s_weights=req.get("t2s_weights"),
+                vits_weights=req.get("vits_weights"),
+                split_method=req.get("text_split_method"),
+                top_k=req.get("top_k", 15),
+                top_p=req.get("top_p", 1.0),
+                temperature=req.get("temperature", 1.0),
+                fragment_interval=req.get("fragment_interval"),
+            )
+            return await asyncio.to_thread(
+                _encode_and_cache, cache_key, audio, sr, media_type)
+
+        # 并发同参请求合并: 只合成一次, 其余等待复用 (避免引擎槽排队 55s 准入超时)
+        data = await _single_flight(cache_key, _compute)
         return Response(data,
                         media_type=SynthesisService.content_type(media_type))
     except Exception as e:
@@ -386,6 +444,13 @@ async def tts_handle(req: dict, request: Request) -> Response:
             # 批次74: 英文依赖缺失 (无外网机器 nltk 补下载失败) — 503 可定位
             logger.warning("tts rejected: nltk data missing (%s)", e)
             return json_error(503, NLTK_MISSING_MESSAGE, NLTK_MISSING)
+        if isinstance(e, EngineLoadingError):
+            # 2026-12-06: 引擎预热 / 训练占用显存时, 不再笼统回 "tts failed"。
+            # 引擎已给出可读原因 (如"声音克隆训练进行中…"), 原样透传给界面,
+            # 客户端按 503 + Retry-After 重试即可。
+            logger.warning("tts rejected: %s", e)
+            return json_error(503, str(e), ENGINE_LOADING,
+                              extra={"Exception": _wire_exc(e)})
         # 批次84 (#12): 不再一律 400 — 依赖缺失/设备/模型类 → 503, 其余内部故障
         # → 500; 引擎深处抛的 ValueError/TypeError (请求数据问题) 仍是 400。
         # 服务端留堆栈, wire 字段 (message / Exception / code) 逐字不变。

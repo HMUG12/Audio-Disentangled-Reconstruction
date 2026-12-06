@@ -73,9 +73,11 @@ def _measure_rtf_mem(
     """
     from adr.models import gsv_engine
     import torch
+    from adr.core.device import cuda_callable
 
     eng = gsv_engine.get_gsv_engine()
-    is_cuda = torch.cuda.is_available()
+    # 与引擎实际设备同口径: 驱动可见但轮子不含该架构时按 CPU 测 (不读 CUDA 峰值)
+    is_cuda = cuda_callable()
 
     # warmup: 首次合成付 JIT 编译, 不计入统计
     try:

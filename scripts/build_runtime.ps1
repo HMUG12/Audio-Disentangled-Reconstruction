@@ -16,7 +16,7 @@
 #   redist\               VC++ 2015-2022 x64 (批次71: PBS Python 的 CRT 依赖,
 #                         installer.iss [Run] 静默安装)
 #
-# Variants (双包拍板, 内部批次计划 G 节):
+# Variants (三包拍板: CPU / GPU cu130 / GPU cu126 旧卡):
 #   CPU (default): torch 2.10.0 from PyPI (Windows PyPI wheels are CPU builds)
 #   GPU (-AllowCuda): torch 2.10.0+cu130 from download.pytorch.org/whl/cu130
 #                     (+ nvidia_* CUDA 库 ~2.5GB); smoke 断言 cuda 可用
@@ -90,12 +90,19 @@ function Exit-NativeStep {
 
 Step "0/7 prepare directories"
 New-Item -ItemType Directory -Force -Path $OutDir, $DlDir, $PipCache | Out-Null
-# 批次73: 包型标记 — 桌面壳据此判断"CPU 包 / GPU 包", 与显卡存在性互校后
-# 在启动器顶部提示换包。安装器 Source: {#RuntimeDir}\* → {app}\runtime,
-# 故该文件最终落在 <安装目录>\runtime\BUILD_VARIANT.txt。
-$variantTag = if ($AllowCuda) { "gpu" } else { "cpu" }
+# 包型标记 — 桌面壳/更新器据此选择对应安装包。三包口径:
+#   cpu / gpu(cu130) / gpu-cu126(旧卡). 安装器 Source: {#RuntimeDir}\* →
+#   {app}\runtime, 故该文件最终落在 <安装目录>\runtime\BUILD_VARIANT.txt。
+# 换包型时安装器按此标记清掉旧 python 树, 避免 cu130/cu126 的 CUDA DLL 混装。
+$variantTag = if (-not $AllowCuda) {
+    "cpu"
+} elseif ($CudaChannel -eq "cu130") {
+    "gpu"
+} else {
+    "gpu-$CudaChannel"
+}
 Set-Content -Path (Join-Path $OutDir "BUILD_VARIANT.txt") -Value $variantTag -Encoding ASCII
-# 壳侧只认 cpu/gpu; CUDA 通道另存一份, 供排障区分 cu126 旧卡包与 cu130 新卡包
+# CUDA 通道另存一份, 供排障与更新器识别 (老版本 gpu 标记 + cu126 通道也认)
 if ($AllowCuda) {
     Set-Content -Path (Join-Path $OutDir "CUDA_CHANNEL.txt") -Value $CudaChannel -Encoding ASCII
 }
@@ -184,6 +191,10 @@ fastapi==0.129.0
 uvicorn[standard]==0.41.0
 python-multipart==0.0.24
 faster-whisper==1.2.1
+# PyAV 19 移除了 av.open(metadata_errors=...)，而 faster-whisper 1.2.1 仍无条件
+# 传该参数 → 训练 2/7 ASR 直接 TypeError: unexpected keyword argument。
+# 钉 18.x（18.1.1 提供 cp311-abi3 轮子，Python 3.13 可用），禁止解析到 19。
+av==18.1.1
 # batch76: tools/asr/fasterwhisper_asr.py does a top-level "from
 # tools.asr.funasr_asr import only_asr" and funasr_asr.py does a top-level
 # "from funasr import AutoModel" -- without funasr the training step 2/7 (ASR)

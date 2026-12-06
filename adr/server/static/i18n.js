@@ -22,10 +22,11 @@
 /* 跨页公共键 (common.*): 主题切换按钮文案 — 与 theme.js LABELS 同键同文案 */
 const I18N_COMMON = {
   "common.theme_default": ["主题：默认", "Theme: Default"],
+  "common.theme_green": ["主题：经典绿", "Theme: Classic Green"],
   "common.theme_classic": ["主题：经典", "Theme: Classic"],
   "common.theme_spring": ["主题：春节", "Theme: Spring Festival"],
-  "common.theme_title": ["切换配色主题（默认 / 经典 / 春节）",
-    "Switch color theme (Default / Classic / Spring Festival)"],
+  "common.theme_title": ["切换配色主题（默认 / 经典绿 / 经典 / 春节）",
+    "Switch color theme (Default / Green / Classic / Spring Festival)"],
 };
 const I = (() => {
   let lang = "zh", page = "", dict = {};
@@ -86,6 +87,36 @@ const I = (() => {
     if (opts && opts.onSwitch) changeCbs.push(opts.onSwitch);
   }
   return { init, t, apply, setLang, get lang() { return lang; } };
+})();
+
+/* 语言即时同步 (双通道, 修复"中英切换不能立即切换"):
+   1) 开机对齐 — 启动器「外观与语言」把语言写进服务端 settings.json (ui.lang);
+      控制台页打开时拉取并对齐, 不再要求用户先进设置页点一次切换。
+   2) 跨页即时 — 同源已打开的页面 (设置页 ↔ 控制台) 通过 storage 事件
+      立刻跟随切换, 不再需要"保存后刷新一次"。 */
+try {
+  window.addEventListener("storage", function (e) {
+    if (e.key === "adr_lang" && (e.newValue === "zh" || e.newValue === "en")
+        && e.newValue !== I.lang) I.setLang(e.newValue);
+  });
+} catch (_) { /* 极老 WebView 无 addEventListener 时忽略 */ }
+(function bootSyncLang() {
+  function apiKey() {
+    try {
+      return sessionStorage.getItem("adr_api_key")
+        || new URLSearchParams(location.search).get("api_key") || "";
+    } catch (_) { return ""; }
+  }
+  try {
+    var k = apiKey();
+    fetch("/api/adr/v1/settings", k ? { headers: { "X-API-Key": k } } : {})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) {
+        var l = s && s.ui && s.ui.lang;
+        if ((l === "zh" || l === "en") && l !== I.lang) I.setLang(l);
+      })
+      .catch(function () { /* 引擎未就绪/无权限: 保持本页语言判定 */ });
+  } catch (_) {}
 })();
 
 /* 批次106 (审计 R5-FE-01): shell_origin 查询参数归一 — 只放行 tauri 壳地址与

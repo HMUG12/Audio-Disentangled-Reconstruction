@@ -10,8 +10,8 @@ const I18N_DICT = {
   ],
   "settings.back": ["← 返回启动器", "← Back to launcher"],
   "settings.lead": [
-    "这些值只是控制台页面的默认参数，不会改变外部 API 调用方的行为。改完点保存。",
-    "These values are console defaults only — they never change what external API callers get. Click Save when you are done."
+    "这些值只是控制台页面的默认参数，不会改变外部 API 调用方的行为。只影响之后新发起的合成，不改变正在进行的任务。改完点保存。",
+    "These values are console defaults only — they never change what external API callers get. They apply to new synthesis requests only, never to tasks already running. Click Save when you are done."
   ],
 
   "settings.sec_synth": ["合成默认值", "Synthesis defaults"],
@@ -98,6 +98,7 @@ const I18N_DICT = {
   ],
   "settings.ui_theme_switch": ["切换主题", "Switch theme"],
   "settings.theme_default": ["默认（浅蓝）", "Default (light blue)"],
+  "settings.theme_green": ["经典绿（森林绿）", "Classic green (forest)"],
   "settings.theme_classic": ["经典（原配色）", "Classic (original palette)"],
   "settings.theme_spring": ["春节（中国红）", "Spring Festival (Chinese red)"],
   "settings.ui_lang": ["语言", "Language"],

@@ -9,8 +9,9 @@
 //! - 24h 缓存: 启动器每次打开都查一次会把官网打成热点, 也没有意义
 //!
 //! 包型互提示: `build_runtime.ps1` 在 runtime 根写 `BUILD_VARIANT.txt`
-//! (cpu/gpu), 壳读它 + 探测 NVIDIA 驱动服务, 不匹配时启动器顶部横幅提示换包
-//! (GPU 包装到无 N 卡机器 = 起不来; CPU 包装到有 N 卡机器 = 白白慢 10 倍)。
+//! (cpu / gpu / gpu-cu126), 壳读它 + 探测 NVIDIA 驱动服务, 不匹配时启动器
+//! 顶部横幅提示换包 (GPU 包装到无 N 卡机器 = 起不来; CPU 包装到有 N 卡机器
+//! = 白白慢 10 倍)。三包按变体精确选包, 不交叉回退 (详见 `pick_package`)。
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -42,7 +43,7 @@ const MAX_DOWNLOAD_BYTES: u64 = 8 << 30;
 /// 不让整份清单解析失败。
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct UpdatePackage {
-    /// "cpu" | "gpu"
+    /// "cpu" | "gpu" (cu130) | "gpu-cu126" (旧卡包)
     #[serde(default)]
     pub variant: String,
     /// 安装包文件名 (落盘名, 仅取 basename 防目录穿越)
@@ -113,12 +114,22 @@ pub fn version_gt(a: &str, b: &str) -> bool {
     false
 }
 
-/// 按包型挑包; 找不到该变体时退回第一个有 url 的包 (官网只发单包时也能用)。
+/// 按包型挑包。三包口径 (`cpu` / `gpu` / `gpu-cu126`) 必须精确匹配 —
+/// 不能再"找不到就退回第一个", 否则 GPU 旧卡机器会拿到 cu130 包 (装完仍然
+/// 调不动老卡)。只有清单里仅有一个包时 (官网只发单包) 才回退到它。
 pub fn pick_package<'a>(m: &'a UpdateManifest, variant: &str) -> Option<&'a UpdatePackage> {
-    m.packages
+    if let Some(p) = m
+        .packages
         .iter()
         .find(|p| p.variant == variant && !p.url.is_empty())
-        .or_else(|| m.packages.iter().find(|p| !p.url.is_empty()))
+    {
+        return Some(p);
+    }
+    let mut usable = m.packages.iter().filter(|p| !p.url.is_empty());
+    match (usable.next(), usable.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
+    }
 }
 
 /// 文件名清洗: 只取 basename, 去掉 Windows 非法字符 (清单由人维护, 不可信)。
@@ -152,9 +163,10 @@ pub fn file_name_from_url(url: &str) -> String {
 }
 
 /// 包型互提示判定 (纯函数): 返回 "" / "gpu_pkg_no_gpu" / "cpu_pkg_has_gpu"。
+/// cu126 旧卡包同样是 GPU 包 (无 N 卡时一样起不来), 与新卡包同口径。
 pub fn hint_kind(variant: &str, has_nvidia: bool) -> &'static str {
     match (variant, has_nvidia) {
-        ("gpu", false) => "gpu_pkg_no_gpu",
+        ("gpu", false) | ("gpu-cu126", false) => "gpu_pkg_no_gpu",
         ("cpu", true) => "cpu_pkg_has_gpu",
         _ => "",
     }
@@ -253,12 +265,17 @@ fn cache_path() -> PathBuf {
 
 /// 当前包型: `<exe目录>/runtime/BUILD_VARIANT.txt` (缺失 → "unknown" 不提示;
 /// 旧版本安装包没有该文件, 宁可不提示也别误报)。
-/// 开发调试可用 ADR_BUILD_VARIANT=cpu|gpu 覆盖。
+/// 三包口径: `cpu` / `gpu` (cu130) / `gpu-cu126` (旧卡包)。
+/// 兼容老包: 批次 73 的 GPU 包只写 `gpu` + `CUDA_CHANNEL.txt`, 这里读通道补判。
+/// 开发调试可用 ADR_BUILD_VARIANT=cpu|gpu|gpu-cu126 覆盖。
 pub fn package_variant() -> String {
     if let Ok(v) = std::env::var("ADR_BUILD_VARIANT") {
-        let v = v.trim().to_ascii_lowercase();
-        if v == "cpu" || v == "gpu" {
-            return v;
+        let v = v.trim().to_ascii_lowercase().replace('_', "-");
+        match v.as_str() {
+            "cpu" => return "cpu".into(),
+            "gpu" => return "gpu".into(),
+            "gpu-cu126" => return "gpu-cu126".into(),
+            _ => {}
         }
     }
     let exe_dir = std::env::current_exe()
@@ -267,11 +284,21 @@ pub fn package_variant() -> String {
     let Some(dir) = exe_dir else {
         return "unknown".into();
     };
-    let txt = std::fs::read_to_string(dir.join("runtime").join("BUILD_VARIANT.txt"))
-        .unwrap_or_default();
+    let runtime = dir.join("runtime");
+    let txt = std::fs::read_to_string(runtime.join("BUILD_VARIANT.txt")).unwrap_or_default();
     match txt.trim().to_ascii_lowercase().as_str() {
         "cpu" => "cpu".into(),
-        "gpu" => "gpu".into(),
+        "gpu-cu126" => "gpu-cu126".into(),
+        "gpu" => {
+            // 老包只有 `gpu`: 看通道文件区分 cu130 / cu126
+            let ch = std::fs::read_to_string(runtime.join("CUDA_CHANNEL.txt"))
+                .unwrap_or_default();
+            if ch.trim().eq_ignore_ascii_case("cu126") {
+                "gpu-cu126".into()
+            } else {
+                "gpu".into()
+            }
+        }
         _ => "unknown".into(),
     }
 }
@@ -366,8 +393,10 @@ fn parse_manifest(body: &str) -> Result<UpdateManifest, String> {
 }
 
 /// 备用包地址 (包型提示「去下载另一包」用, 只读缓存不联网)。
+/// 提示只会在「GPU 包无 N 卡」与「CPU 包有 N 卡」两种情况下出现,
+/// 所以非 CPU 包一律指向 cpu, CPU 包指向默认的 cu130 GPU 包。
 fn other_variant_url(variant: &str) -> String {
-    let want = if variant == "gpu" { "cpu" } else { "gpu" };
+    let want = if variant == "cpu" { "gpu" } else { "cpu" };
     let url = read_cache()
         .and_then(|c| parse_manifest(&c.manifest).ok())
         // 未验签的缓存不给任何地址 (批次76 #3)
@@ -669,6 +698,11 @@ fn spawn_installer(_path: &str) -> Result<(), String> {
 /// 该目录内 → 重算 SHA256 与清单一致 → 才允许执行。
 #[tauri::command]
 pub fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    // 2026-12-06: 安装器会覆盖程序文件并让壳退出 — 训练/合成在跑时先拒绝,
+    // 否则安装过程会直接打断训练 (数据目录里的权重/曲线可能只写了一半)。
+    if let Some(reason) = crate::commands::interrupt_guard(&app) {
+        return Err(reason);
+    }
     let (m, _) = fetch_verified_manifest(false)?;
     let variant = package_variant();
     let pkg = pick_package(&m, &variant)
@@ -762,27 +796,63 @@ mod tests {
     }
 
     #[test]
-    fn pick_package_prefers_variant_then_first() {
+    fn pick_package_requires_exact_variant() {
         let m = UpdateManifest {
             version: "1.4.0".into(),
             notes: String::new(),
             packages: vec![
                 UpdatePackage { variant: "cpu".into(), url: "u-cpu".into(), ..Default::default() },
                 UpdatePackage { variant: "gpu".into(), url: "u-gpu".into(), ..Default::default() },
+                UpdatePackage {
+                    variant: "gpu-cu126".into(),
+                    url: "u-old".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
         assert_eq!(pick_package(&m, "gpu").unwrap().url, "u-gpu");
+        assert_eq!(pick_package(&m, "gpu-cu126").unwrap().url, "u-old");
         assert_eq!(pick_package(&m, "cpu").unwrap().url, "u-cpu");
-        // 未知变体 → 第一个有 url 的包
-        assert_eq!(pick_package(&m, "unknown").unwrap().url, "u-cpu");
+        // 变体缺失时不得乱退回别的包 (三包并存时)
+        assert!(pick_package(&m, "unknown").is_none());
+        assert!(pick_package(&m, "gpu-cu128").is_none());
+    }
+
+    #[test]
+    fn pick_package_falls_back_only_for_single_package_manifest() {
+        let m = UpdateManifest {
+            version: "1.4.0".into(),
+            notes: String::new(),
+            packages: vec![UpdatePackage {
+                variant: "gpu".into(),
+                url: "u-gpu".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        // 官网只发单包: 任何包型都拿这唯一的包
+        assert_eq!(pick_package(&m, "cpu").unwrap().url, "u-gpu");
+        assert_eq!(pick_package(&m, "gpu-cu126").unwrap().url, "u-gpu");
+        // 无 url 的包不参与回退
+        let empty = UpdateManifest {
+            version: "1.4.0".into(),
+            packages: vec![
+                UpdatePackage { variant: "gpu".into(), url: String::new(), ..Default::default() },
+                UpdatePackage { variant: "cpu".into(), url: String::new(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        assert!(pick_package(&empty, "cpu").is_none());
     }
 
     #[test]
     fn hint_kind_matrix() {
         assert_eq!(hint_kind("gpu", false), "gpu_pkg_no_gpu");
+        assert_eq!(hint_kind("gpu-cu126", false), "gpu_pkg_no_gpu");
         assert_eq!(hint_kind("cpu", true), "cpu_pkg_has_gpu");
         assert_eq!(hint_kind("gpu", true), "");
+        assert_eq!(hint_kind("gpu-cu126", true), "");
         assert_eq!(hint_kind("cpu", false), "");
         assert_eq!(hint_kind("unknown", true), "");
     }

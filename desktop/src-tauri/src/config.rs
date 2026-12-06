@@ -50,6 +50,8 @@ pub(crate) struct ShellSettings {
     /// ADR_TTS_DEVICE — 推理设备走向 (批次49 低配预设): auto/cuda/cpu;
     /// auto/空 = 不注入 (后端按可用性探测)
     pub(crate) device: Option<String>,
+    /// CUDA_VISIBLE_DEVICES — 多显卡时选哪张物理卡 (0/1/...); None = 不注入
+    pub(crate) gpu_index: Option<u16>,
     /// ADR_TORCH_THREADS — torch CPU 线程上限 (批次49 低配预设);
     /// 0/None = 不注入 (PyTorch 自按物理核)
     pub(crate) torch_threads: Option<u16>,
@@ -148,6 +150,12 @@ pub(crate) fn env_overrides(c: &ShellSettings, auto_compat: bool) -> Vec<(String
     if let Some(d) = c.device.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         if d == "cpu" || d == "cuda" {
             v.push(("ADR_TTS_DEVICE".into(), d.into()));
+        }
+    }
+    // 多显卡选择: 只有走 GPU 时才有意义; 注入后 torch 只看到这一张卡。
+    if let Some(idx) = c.gpu_index {
+        if c.device.as_deref() != Some("cpu") {
+            v.push(("CUDA_VISIBLE_DEVICES".into(), idx.to_string()));
         }
     }
     if let Some(n) = c.torch_threads.filter(|n| *n > 0) {

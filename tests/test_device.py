@@ -101,6 +101,27 @@ def test_arch_table_and_precision_gates():
     assert (6, 1) in GPU_ARCHS and (12, 0) in GPU_ARCHS
 
 
+def test_arch_tag_accepts_arch_specific_suffix():
+    """新版轮子可能带 sm_90a / sm_120a 后缀, 解析时按主算力对账。"""
+    from adr.core.device import _arch_cc, wheel_support
+
+    assert _arch_cc("sm_90a") == (9, 0)
+    assert _arch_cc("sm_120a") == (12, 0)
+    assert _arch_cc("compute_90") == (9, 0)
+    assert _arch_cc("sm_61") == (6, 1)
+    assert wheel_support((9, 0), ["sm_90a", "compute_90"]) == "native"
+    assert wheel_support((12, 0), ["sm_120a"]) == "native"
+
+
+def test_maxwell_arch_table():
+    """Maxwell 走 cu126 通道, 且不会被误标成 Pascal。"""
+    from adr.core.device import describe_arch
+
+    assert describe_arch((5, 2))["name"] == "Maxwell"
+    assert describe_arch((5, 2))["channel"] == "cu126"
+    assert describe_arch((6, 0))["name"] == "Maxwell"
+
+
 def test_setup_device_cuda_fallback_when_unavailable(monkeypatch, caplog):
     """请求 cuda 但 torch.cuda.is_available()=False → warning + 回退 cpu (批次41b)。"""
     import logging

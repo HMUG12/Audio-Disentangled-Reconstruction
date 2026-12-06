@@ -28,6 +28,20 @@ def test_runtime_pins_modelscope():
     assert '"modelscope=="' in src
 
 
+def test_runtime_pins_pyav_below_19():
+    """PyAV 19 移除 av.open(metadata_errors=...)，faster-whisper 1.2.1 仍传它。
+
+    背景 (2026-12 用户报障): 训练 2/7 ASR 每条片段都报
+    ``TypeError: open() got an unexpected keyword argument 'metadata_errors'``。
+    根因是 pip 解析到 av 19.0.2；钉 18.x 才能让 transcribe 正常解码。
+    Windows runtime 与 Linux 容器必须同时钉住。
+    """
+    runtime_src = BUILD_RUNTIME.read_text(encoding="utf-8")
+    assert "av==18.1.1" in runtime_src
+    docker_src = (REPO / "docker" / "requirements-linux.txt").read_text(encoding="utf-8")
+    assert "av==18.1.1" in docker_src
+
+
 def test_gsv_asr_scripts_hard_import_modelscope():
     """事实锁定: 两个 ASR 脚本顶层 import modelscope — 证明它不是可选依赖。"""
     for rel in ("tools/asr/fasterwhisper_asr.py", "tools/asr/funasr_asr.py"):

@@ -4,15 +4,19 @@
 ; setups. Provides: license agreement page + Simplified Chinese UI + LZMA2.
 ;
 ; Build order (from repo root):
-;   1. powershell -File scripts\build_runtime.ps1 [-AllowCuda]   (runtime payload)
+;   1. powershell -File scripts\build_runtime.ps1 [-AllowCuda [-CudaChannel cu126]]
 ;   2. npx -y @tauri-apps/cli@2 build --no-bundle   (in desktop/src-tauri)
-;   3. ISCC.exe scripts\installer\installer.iss          (CPU 包)
-;      ISCC.exe /DGPU_BUILD scripts\installer\installer.iss  (GPU 包, cu130 runtime)
+;   3. ISCC.exe scripts\installer\installer.iss                          (CPU 包)
+;      ISCC.exe /DGPU_BUILD scripts\installer\installer.iss              (GPU 包, cu130)
+;      ISCC.exe /DGPU_BUILD /DLEGACY_GPU_BUILD scripts\installer\installer.iss
+;                                                                        (GPU 旧卡包, cu126)
 ; Output: desktop/src-tauri/target/release/bundle/inno/
-;   ADR-Studio-<ver>-x64-setup.exe        (CPU 包)
-;   ADR-Studio-<ver>-x64-gpu-setup.exe    (GPU 包)
+;   ADR-Studio-<ver>-x64-setup.exe            (CPU 包)
+;   ADR-Studio-<ver>-x64-gpu-setup.exe        (GPU 包, cu130)
+;   ADR-Studio-<ver>-x64-gpu-cu126-setup.exe  (GPU 旧卡包, cu126)
 ;
-; 双包共用同一 AppId: GPU 包装在 CPU 包上 = 原地升级 runtime, 不产生双份安装。
+; 三个包共用同一 AppId: 任意包装在另一包上 = 原地切换 runtime, 不产生双份安装;
+; 安装器按 runtime\BUILD_VARIANT.txt 判断换包并清理旧 python 树 (CPU/gpu/gpu-cu126)。
 
 #define MyAppName "ADR Studio"
 #define MyAppVersion "1.3.2"
@@ -20,8 +24,8 @@
 #define MyAppPublisher "未知之致"
 #define MyAppExe "adr-desktop.exe"
 #define ReleaseDir "..\..\desktop\src-tauri\target\release"
-; runtime 载荷目录按变体隔离 (build_runtime.ps1 产出 runtime-cpu / runtime-gpu),
-; GPU 包构建由 build_installer.ps1 传 /DRUNTIME_DIR_NAME="runtime-gpu"
+; runtime 载荷目录按变体隔离 (build_runtime.ps1 产出 runtime-cpu / runtime-gpu /
+; runtime-gpu-cu126)。GPU 旧卡包由 build_installer.ps1 -LegacyGpu 传入。
 #ifndef RUNTIME_DIR_NAME
 #define RUNTIME_DIR_NAME "runtime-cpu"
 #endif
@@ -36,27 +40,43 @@
 #define RuntimeDir "..\..\build\" + RUNTIME_DIR_NAME
 #endif
 
-; GPU 变体: ISCC /DGPU_BUILD → 文件名带 -gpu 后缀 (runtime 内容由
-; build_runtime.ps1 -AllowCuda 产出, 本脚本只负责命名区分)
+; 包型: 三选一, 文件名/显示名/变体标记必须一致。
+;   CPU        : 无 /D 参数
+;   GPU (cu130): /DGPU_BUILD
+;   GPU 旧卡    : /DGPU_BUILD /DLEGACY_GPU_BUILD  (cu126, Pascal/Volta/Maxwell)
 #ifdef GPU_BUILD
-#define VariantSuffix "-gpu"
+  #ifdef LEGACY_GPU_BUILD
+    #define VariantSuffix "-gpu-cu126"
+    #define VariantName "gpu-cu126"
+    #define VariantShort "GPU cu126"
+    #define VariantTitle "GPU 版 · cu126 旧卡包"
+    #define VariantDesc1 "适配 Pascal 老卡（P106/P104/P102、GTX 10 系、MX150/250/350）与 Volta/Maxwell。"
+    #define VariantDesc2 "RTX 20 及更新的 N 卡也能用，但建议选 cu130 GPU 包以获得更好的驱动兼容。"
+  #else
+    #define VariantSuffix "-gpu"
+    #define VariantName "gpu"
+    #define VariantShort "GPU cu130"
+    #define VariantTitle "GPU 版 · cu130"
+    #define VariantDesc1 "适配 Turing 及更新的 NVIDIA 显卡：RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等。"
+    #define VariantDesc2 "P106/GTX 10 等 Pascal 老卡请改用 cu126 旧卡包，否则会自动回退 CPU。"
+  #endif
 #else
-#define VariantSuffix ""
-#endif
-; 批次76 (#20): 本次安装包的 runtime 变体, 与 build_runtime.ps1 写进
-; BUILD_VARIANT.txt 的内容逐字对应 (cpu/gpu)。安装时拿它与已装版本比对,
-; 不一致即清掉整棵 runtime\python (见 [InstallDelete] + VariantChanged)。
-#ifdef GPU_BUILD
-#define VariantName "gpu"
-#else
-#define VariantName "cpu"
+  #define VariantSuffix ""
+  #define VariantName "cpu"
+  #define VariantShort "CPU"
+  #define VariantTitle "CPU 版"
+  #define VariantDesc1 "不包含 CUDA 运行时，任何 Windows 电脑都能安装。"
+  #define VariantDesc2 "即使有 NVIDIA 显卡也走 CPU 推理（较慢）；需要 GPU 加速请改装 GPU 包。"
 #endif
 
 [Setup]
 AppId={{6E1F3C7A-59B2-4A8D-9C43-D2F0A1B65E42}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+; 包型写进卸载列表/安装向导标题, 用户一眼能看出装的是 CPU / GPU / GPU 旧卡包
+AppVerName={#MyAppName} {#MyAppVersion} - {#VariantShort}
 VersionInfoVersion={#MyAppVersionNumeric}
+VersionInfoDescription={#MyAppName} {#MyAppVersion} ({#VariantShort})
 AppPublisher={#MyAppPublisher}
 ; Per-user install (no UAC), mirrors previous NSIS currentUser mode
 DefaultDirName={localappdata}\Programs\ADR Studio
@@ -82,6 +102,10 @@ AppMutex=ADR-Studio-Running
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
+
+[Messages]
+; SetupWindowTitle 是消息项 (不是 [Setup] 指令): 标题栏写明包型
+SetupWindowTitle={#MyAppName} {#MyAppVersion} - {#VariantTitle} 安装程序
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; \
@@ -114,11 +138,11 @@ Source: "{#RuntimeDir}\*"; DestDir: "{app}\runtime"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
-; 批次76 (#20): 双变体共用同一 AppId (原地升级), 换包型 (GPU↔CPU) 时必须
-; 先清整棵 python 树 — 否则旧 CUDA torch 的 nvidia_* 目录 / 旧 CPU 轮的
-; DLL 与新包混装, BUILD_VARIANT.txt 标着 gpu 实际却是 CPU torch, 推理或
+; 三个包共用同一 AppId (原地升级), 换包型 (CPU ↔ GPU cu130 ↔ GPU cu126) 时
+; 必须先清整棵 python 树 — 否则旧 CUDA torch 的 nvidia_* 目录 / 另一通道的
+; DLL 与新包混装, BUILD_VARIANT.txt 标着 gpu 实际却是另一套 torch, 推理或
 ; 训练随机崩。Check=VariantChanged: 首次安装 (无 python 树) 与同变体升级
-; 都不删, 避免每次升级无谓重写 2GB。用户数据 (runtime\data、GSV 权重)
+; 都不删, 避免每次升级无谓重写 ~4GB。用户数据 (runtime\data、GSV 权重)
 ; 不在 python 树内, 不受影响。
 Type: filesandordirs; Name: "{app}\runtime\python"; Check: VariantChanged
 
@@ -164,6 +188,20 @@ Filename: "{app}\{#MyAppExe}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; \
     Flags: nowait postinstall
 
 [Code]
+// ---------------------------------------------------------------------------
+// 安装向导首页: 明确写出这是三包中的哪一个、适配哪些显卡
+// ---------------------------------------------------------------------------
+procedure InitializeWizard();
+begin
+  WizardForm.WelcomeLabel1.Caption := '欢迎安装 {#MyAppName} {#MyAppVersion}';
+  WizardForm.WelcomeLabel2.Caption :=
+    '{#VariantTitle}' + #13#10#13#10 +
+    '{#VariantDesc1}' + #13#10 +
+    '{#VariantDesc2}' + #13#10#13#10 +
+    '三个安装包（CPU / GPU cu130 / GPU cu126）共用同一安装位置，可原地切换；' + #13#10 +
+    '声音档案与已下载模型会保留。';
+end;
+
 // ---------------------------------------------------------------------------
 // 批次76 (#20): 包型切换清理判定 — [InstallDelete] 的 Check 函数
 // ---------------------------------------------------------------------------

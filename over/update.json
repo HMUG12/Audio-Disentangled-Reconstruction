@@ -1,0 +1,28 @@
+{
+  "version": "1.3.2",
+  "notes": "1. 训练或合成进行中，重启引擎 / 恢复初始 / 安装更新 / 重试预热 / 托盘退出一律拦截并说明原因，避免训练进度丢失\n2. 训练异常退出（进程崩溃 / 被强杀 / 断电）后，下次启动自动回收遗留进程并提示一次\n3. 排队训练遇到合成占用时自动延时重试，不再丢失队列\n4. 文档中心七篇文档中英双语补齐，内置文档离线可读\n5. 修复同名重训质量曲线污染、停止训练后遗留子进程、重置后误报离线等问题",
+  "packages": [
+    {
+      "variant": "cpu",
+      "name": "ADR-Studio-1.3.2-x64-setup.exe",
+      "url": "https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-x64-setup.exe",
+      "sha256": "2efb3820a1db4f56718e06e76d9b94aa58a6c5e2ed7994763a4202bac10a932d",
+      "size": 464488566
+    },
+    {
+      "variant": "gpu",
+      "name": "ADR-Studio-1.3.2-x64-gpu-setup.exe",
+      "url": "https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-x64-gpu-setup.exe",
+      "sha256": "e63bbcd82528b22ad235504fb8327cd0d1f318101e153dbbcf5f28cd548e0d54",
+      "size": 2002690360
+    },
+    {
+      "variant": "gpu-cu126",
+      "name": "ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe",
+      "url": "https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe",
+      "sha256": "116948b42a40b8f5df12c9d0fdf2e68cca89feeea3ba446e686945f097dfec24",
+      "size": 2026472109
+    }
+  ],
+  "signature": "04b6ec02e88d63374c93c710873d8fcce0d5d0cf878b79b3ef3eec973cf4b18168af4e60ed97ad1e814e631417da4be3915d39584e7f2ff4d6513bb364421001"
+}

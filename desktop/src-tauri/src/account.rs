@@ -244,11 +244,8 @@ fn verify(username: &str, password: &str) -> bool {
 /// username 一律返回真实账号名 (未创建文件时 = 默认账号名), 前端据此预填。
 #[tauri::command]
 pub fn account_info() -> serde_json::Value {
-    // 「记住我」: 令牌有效则直接恢复登录态 (每次启动最多验一次)
-    let auto = !LOGGED_IN.load(Ordering::Relaxed) && session_valid();
-    if auto {
-        LOGGED_IN.store(true, Ordering::Relaxed);
-    }
+    // 「记住我」: 令牌有效则直接恢复登录态 (启动期已恢复过则直接复用)
+    let auto = !LOGGED_IN.load(Ordering::Relaxed) && try_auto_login();
     let acc = load_account();
     serde_json::json!({
         "username": acc.as_ref().map(|a| a.username.clone()).unwrap_or_else(|| DEFAULT_USER.to_string()),
@@ -372,6 +369,23 @@ pub fn account_reset() -> Result<(), String> {
 /// 当前登录态 (壳侧命令用, 非前端)。
 pub fn logged_in() -> bool {
     LOGGED_IN.load(Ordering::Relaxed)
+}
+
+/// 启动时由壳主动恢复「记住我」登录态。
+///
+/// 旧实现只在 prewarm 页 JS 调 `account_info` 时才验免密令牌；一旦页面脚本
+/// 因条款/首启命令异常没有执行到那一步，`prewarm_flow` 会一直等 `logged_in()`
+/// → 表现就是「开了免密，重启反而拉不起来」。这里把恢复提前到 Rust 启动期，
+/// 不依赖前端。
+pub(crate) fn try_auto_login() -> bool {
+    if LOGGED_IN.load(Ordering::Relaxed) {
+        return true;
+    }
+    if session_valid() {
+        LOGGED_IN.store(true, Ordering::Relaxed);
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]

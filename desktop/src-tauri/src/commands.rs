@@ -100,12 +100,16 @@ pub(crate) async fn launch_console(
     result
 }
 
-/// 控制台热通道健康探测: 最多 3 次 (1.2s 超时 + 0.5s 间隔, 约 5s 上限)。
+/// 控制台热通道健康探测: 最多 3 次 (4s 超时 + 0.5s 间隔, 约 13s 上限)。
 ///
 /// 旧实现只探一次 2s: Python 服务在长任务 (模型预热/合成/训练收尾) 里短暂
 /// 饥饿一次就判死, 于是走 `launch_blocking` — 杀掉**仍在工作**的引擎再重启,
 /// 界面停在加载页数十秒甚至几分钟, 表现为"进控制台动不动卡死"。
 /// 多次重试把偶发抖动与真正挂死区分开。
+///
+/// 2026-12-05 实测 (dev 引擎, 合成压测 1020 次探针): /health 负载下最大
+/// 2052ms — 2s 超时会在真实合成中误杀活跃引擎, 提到 4s。引擎真死时
+/// (进程退出) connection refused 立即失败, 冷启动不会被这 3 次重试拖慢。
 fn probe_console_health(base: &str) -> Option<(bool, bool)> {
     for i in 0..3 {
         if i > 0 {
@@ -116,6 +120,156 @@ fn probe_console_health(base: &str) -> Option<(bool, bool)> {
         }
     }
     None
+}
+
+/// 轻量 JSON GET (可选 X-API-Key, 超时按秒)。查询失败/非 JSON → None。
+fn get_json(url: &str, key: &str, timeout_secs: u64) -> Option<serde_json::Value> {
+    let mut req = ureq::get(url).timeout(Duration::from_secs(timeout_secs));
+    if !key.is_empty() {
+        req = req.set("X-API-Key", key);
+    }
+    let body = req.call().ok()?.into_string().ok()?;
+    serde_json::from_str(&body).ok()
+}
+
+/// shell.json / 环境变量里的首个 API key (与 Python 侧一致: 逗号分隔取第一个非空)。
+/// 便携版首次启动 shell.json 可能还没有 key, 但 sidecar 会继承壳进程的
+/// ADR_TTS_API_KEY — 不读 env 会让守卫全部 401, 守卫等于失效。
+fn api_key() -> String {
+    let raw = shell_config()
+        .api_key
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("ADR_TTS_API_KEY").ok())
+        .unwrap_or_default();
+    raw.split(',')
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// 本地训练状态文件 (与 Python `console.py` 的 OUTPUT_DIR 同源)。
+/// 便携版: `<exe 旁>/runtime/output/train_state.json`;
+/// 开发态: `<仓库根>/output/train_state.json`。
+fn train_state_file() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(base) = exe.parent() {
+            let runtime = base.join("runtime");
+            if runtime.join("python").join("python.exe").is_file() {
+                return Some(runtime.join("output").join("train_state.json"));
+            }
+        }
+    }
+    find_repo_root().map(|r| r.join("output").join("train_state.json"))
+}
+
+/// 读本地训练状态 (Python 每次状态变更原子写入)。文件缺失/损坏 → None。
+fn local_train_state() -> Option<String> {
+    let body = std::fs::read_to_string(train_state_file()?).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&body).ok()?;
+    v.get("state")?.as_str().map(str::to_string)
+}
+
+/// 本地状态显示正在训练 → Some(中文原因)。
+///
+/// 2026-12-06 实测事故: 训练收尾/门禁打分把 CPU 打满时, `/train/status` 与
+/// `/health` 的 2s 查询都可能超时, 旧守卫据此 fail-open, 重启直接杀掉 sidecar
+/// 和训练。状态文件是同步小文件读取, 不受服务负载影响, 作为第一判据。
+fn local_train_reason() -> Option<String> {
+    match local_train_state().as_deref() {
+        Some("running") | Some("starting") => {
+            Some("当前正在训练, 请先在控制台停止训练或等待完成".into())
+        }
+        _ => None,
+    }
+}
+
+/// 训练进行中 (含排队)? (2026-12-06)
+///
+/// 训练期间引擎按设计未就绪 (`reset_engine("train")` 把显存让给训练), 但控制台
+/// 本身可用 — 专业台训练页能看进度/日志并停止训练。没有这个判断时
+/// `enter_console` 会卡在 `navigate_when_engine_ready` 最多 150s 后弹回预热页,
+/// 训练多久就进不去控制台多久。
+///
+/// 只认 running/starting/排队; 查询失败重试一次, 仍失败才按"没训练"处理 —
+/// 长任务把服务饿住时误判"空闲"会让控制台走冷启动, 直接杀掉训练进程树。
+fn train_active(base: &str) -> bool {
+    if let Some(s) = local_train_state() {
+        if s == "running" || s == "starting" {
+            return true;
+        }
+    }
+    let url = format!("{}/api/adr/v1/train/status", base.trim_end_matches('/'));
+    let key = api_key();
+    for i in 0..2 {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(600));
+        }
+        if let Some(v) = get_json(&url, &key, 3) {
+            let state = v.get("state").and_then(|s| s.as_str()).unwrap_or("");
+            let queued = v.get("queue_depth").and_then(|n| n.as_u64()).unwrap_or(0);
+            return state == "running" || state == "starting" || queued > 0;
+        }
+    }
+    false
+}
+
+/// 中断性操作前的占用检查 (2026-12-06)。
+///
+/// 重启/恢复初始/重试预热/安装更新都会杀 sidecar 或退出壳 — 正在跑的训练与
+/// 合成会直接丢进度。返回 Some(中文原因) 表示应当拒绝; 服务不可达时返回
+/// None (进程已经不在, 不存在可打断的活)。
+pub(crate) fn busy_reason(base: &str) -> Option<String> {
+    // 1) 本地训练状态文件优先 (同步小文件, 不受服务负载影响)。
+    if let Some(reason) = local_train_reason() {
+        return Some(reason);
+    }
+    let key = api_key();
+    // 2) HTTP 兜底: 老版本 sidecar 不写状态文件; 队列信息只在内存里。
+    // 同步 Tauri 命令跑在主线程: 单次 2s 上限, 正常空闲/进程已死时毫秒级返回,
+    // 只有服务活着但被长任务饿住才会走到满超时 (宁可慢一点也不能误杀训练)。
+    let train_url = format!("{}/api/adr/v1/train/status", base.trim_end_matches('/'));
+    if let Some(v) = get_json(&train_url, &key, 2) {
+        let state = v.get("state").and_then(|s| s.as_str()).unwrap_or("");
+        let queued = v.get("queue_depth").and_then(|n| n.as_u64()).unwrap_or(0);
+        if state == "running" || state == "starting" {
+            return Some("当前正在训练, 请先在控制台停止训练或等待完成".into());
+        }
+        if queued > 0 {
+            return Some(format!("当前有 {queued} 个训练任务排队, 请先取消或等待完成"));
+        }
+    }
+    // 3) 合成占用: 合成期间服务正常响应, 重试一次避免瞬时超时误放行。
+    let health_url = format!("{}/api/adr/v1/health", base.trim_end_matches('/'));
+    for i in 0..2 {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if let Some(v) = get_json(&health_url, "", 2) {
+            let busy = v.get("synth_busy").and_then(|n| n.as_u64()).unwrap_or(0);
+            let queued = v.get("queue_depth").and_then(|n| n.as_u64()).unwrap_or(0);
+            if busy > 0 || queued > 0 {
+                return Some(format!(
+                    "当前有 {busy} 个合成任务正在运行、{queued} 个排队, 请等合成结束后再操作"
+                ));
+            }
+            break;
+        }
+    }
+    None
+}
+
+/// 中断性操作的统一守卫: 有训练/合成 → Some(中文原因)。
+///
+/// base_url 为空 (如刚 factory_reset / 服务未启动) 时仍然检查本地训练状态
+/// 文件 — 训练期间被清 base_url 也不能放行重启/重置。
+pub(crate) fn interrupt_guard(app: &AppHandle) -> Option<String> {
+    let state: State<ServerState> = app.state();
+    let base = state.base_url.lock().unwrap().clone();
+    match base {
+        Some(b) if !b.trim().is_empty() => busy_reason(&b),
+        _ => local_train_reason(),
+    }
 }
 
 /// 进入控制台: pro/easy/call 优先走热通道 (服务常驻且 expose 一致 → 直接导航,
@@ -156,9 +310,37 @@ pub(crate) async fn enter_console(
         if pid != 0 && expose_same {
             // 探测放阻塞线程池, 不在 async runtime 上同步阻塞
             let b = base.clone();
-            let probe = tauri::async_runtime::spawn_blocking(move || probe_console_health(&b))
+            let mut probe = tauri::async_runtime::spawn_blocking(move || probe_console_health(&b))
                 .await
                 .unwrap_or(None);
+            let mut training_hint = false;
+            if probe.is_none() {
+                // 2026-12-06: 3 次 4s 都失败 ≠ 真死 — 训练收尾 (CPU 门禁打分打满
+                // 一个核) / 大合成能把 /health 饿到十几秒。再做一次长探活; 引擎
+                // 真死时 connection refused 立即返回, 这发不会拖慢冷启动。
+                let b2 = base.clone();
+                probe = tauri::async_runtime::spawn_blocking(move || {
+                    crate::lifecycle::engine_ready_state_timeout(
+                        &b2, Duration::from_secs(15))
+                })
+                .await
+                .unwrap_or(None);
+                if probe.is_some() {
+                    proc_log("console", &format!("{base} 短探活超时, 长探活恢复 → 热通道进入"));
+                }
+            }
+            if probe.is_none() {
+                // 探活全失败时最后确认训练状态: 训练/排队中宁可直接导航进控制台
+                // (页面会自行轮询), 也不能冷启动 — launch_blocking 会整树杀进程。
+                let tb = base.clone();
+                training_hint = tauri::async_runtime::spawn_blocking(move || train_active(&tb))
+                    .await
+                    .unwrap_or(false);
+                if training_hint {
+                    proc_log("console", "训练/排队中且 /health 无响应 → 直接进入 (不杀进程)");
+                    probe = Some((false, false));
+                }
+            }
             if let Some((engine_ready, _)) = probe {
                 let sop = shell_origin_param(&app.get_webview_window("main"));
                 let tab_q = match (&mode[..], tab.as_deref()) {
@@ -176,10 +358,21 @@ pub(crate) async fn enter_console(
                 // 预热线程把阶段置为 loading 之间有短暂空窗 (engine_loading
                 // 仍为 false), 直接进控制台就是"引擎未加载"。failed 阶段也走
                 // 同一入口: 轮询立即看到 failed → 退回预热页并弹报警横幅。
-                if !engine_ready {
-                    crate::lifecycle::navigate_when_engine_ready(
-                        app.clone(), base.clone(), nav_url);
-                    return Ok(target);
+                if !engine_ready && !training_hint {
+                    // 训练占用引擎 ≠ 控制台不可用: 训练页要看进度/停止训练,
+                    // 合成页会提示"训练占用引擎, 暂不可合成"。直接放行, 不再
+                    // 让用户卡在预热页等训练结束。
+                    let tb = base.clone();
+                    let training = tauri::async_runtime::spawn_blocking(move || train_active(&tb))
+                        .await
+                        .unwrap_or(false);
+                    if training {
+                        proc_log("console", "训练进行中, 引擎未就绪但控制台可用 → 直接进入");
+                    } else {
+                        crate::lifecycle::navigate_when_engine_ready(
+                            app.clone(), base.clone(), nav_url);
+                        return Ok(target);
+                    }
                 }
                 let window = app.get_webview_window("main");
                 navigate(&window, &nav_url);
@@ -187,7 +380,7 @@ pub(crate) async fn enter_console(
             }
             proc_log(
                 "console",
-                &format!("{base} 连续 3 次 /health 无响应 (pid={pid}), 判定不可用 → 冷启动"),
+                &format!("{base} 短/长探活均无响应 (pid={pid}), 判定不可用 → 冷启动"),
             );
         } else {
             proc_log(
@@ -216,12 +409,22 @@ pub(crate) fn on_launcher_ready(app: AppHandle) {
     }
 }
 
-/// 引擎当前状态 (launcher 顶栏显示): 未启动 / 加载中 / 已预热。
-/// 批次37: 按 Phase 状态机映射, 输出形状不变 (前端零改动)。
+/// 启动器顶栏引擎状态: 未启动 / 加载中 / 已预热。
 ///
 /// 2026-11-28: 仅看壳状态机不够 — 训练会重置 Python 侧引擎 (`engine_reset`),
 /// 但壳仍停在 Ready, 界面报"正常"而引擎实际未加载。这里在 Ready 时补一次
 /// `/health` 探测: 服务不可达 → stopped; 可达但 engine_ready=false → loading。
+///
+/// 2026-12-05 掉线误报修复: 合成压测实测 /health 负载下最大 2052ms (GIL/
+/// CUDA 争用), 旧实现单次 1.5s 超时就把 phase 打成 "stopped" → 启动器弹
+/// 「引擎已离线」。现在:
+///   - 探测超时 1.5s → 3s;
+///   - **连续失败 ≥3 次**才报 stopped (约 4.5s+ 持续不可达), 单次抖动保持
+///     原状态; 任一次成功即清零。引擎真死 (connection refused) 也是秒级
+///     失败, 3 轮 ≈ 4.5s, 与前端 5s 掉线防抖节奏一致, 不会拖慢真实掉线的
+///     提示。
+static HEALTH_FAILS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 #[tauri::command]
 pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
     let (phase, base) = {
@@ -235,6 +438,7 @@ pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
         (phase, base)
     };
     if phase != "ready" {
+        HEALTH_FAILS.store(0, Ordering::Relaxed);
         return serde_json::json!({ "phase": phase });
     }
     let Some(base) = base else {
@@ -242,7 +446,7 @@ pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
     };
     let url = format!("{}/api/adr/v1/health", base.trim_end_matches('/'));
     let probe: Option<bool> = tauri::async_runtime::spawn_blocking(move || {
-        let resp = ureq::get(&url).timeout(Duration::from_millis(1500)).call().ok()?;
+        let resp = ureq::get(&url).timeout(Duration::from_millis(3000)).call().ok()?;
         let body = resp.into_string().unwrap_or_default();
         // 老版本 /health 没有 engine_ready 字段 → 视为就绪 (保持原行为)
         Some(
@@ -255,9 +459,20 @@ pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
     .await
     .unwrap_or(None);
     let phase = match probe {
-        Some(true) => "ready",
-        Some(false) => "loading", // 服务在, 引擎被重置/预热中
-        None => "stopped",        // 服务不可达: 比"正常"更接近事实
+        Some(true) => {
+            HEALTH_FAILS.store(0, Ordering::Relaxed);
+            "ready"
+        }
+        Some(false) => {
+            HEALTH_FAILS.store(0, Ordering::Relaxed);
+            "loading" // 服务在, 引擎被重置/预热中
+        }
+        None => {
+            // 2026-12-05: 连续 3 次探测失败才判 stopped; 前两次保持 ready,
+            // 消掉合成/训练负载下偶发的探活抖动 (实测最大 2052ms)。
+            let fails = HEALTH_FAILS.fetch_add(1, Ordering::Relaxed) + 1;
+            if fails >= 3 { "stopped" } else { "ready" }
+        }
     };
     serde_json::json!({ "phase": phase })
 }
@@ -331,6 +546,10 @@ pub(crate) fn skip_prewarm(app: AppHandle) {
 /// 预热页「重试」: 杀现服务重新走完整预热流程。
 #[tauri::command]
 pub(crate) fn retry_prewarm(app: AppHandle) -> Result<(), String> {
+    // 2026-12-06: 重试 = 杀现服务重起 — 训练/合成在跑时拒绝, 否则直接丢进度。
+    if let Some(reason) = interrupt_guard(&app) {
+        return Err(reason);
+    }
     // 重入保护: 预热流程可能持续数分钟, 连点两次会并发起两个 sidecar
     // 抢同一端口 (端口冲突的典型来源之一)。
     if PREWARM_ACTIVE.swap(true, Ordering::Relaxed) {
@@ -360,6 +579,10 @@ pub(crate) fn retry_prewarm(app: AppHandle) -> Result<(), String> {
 /// 收到 "dev" 后退回 retry_prewarm (只重启 sidecar), 保证开发实例可用。
 #[tauri::command]
 pub(crate) fn restart_app(app: AppHandle) -> Result<String, String> {
+    // 2026-12-06: 重启会杀 sidecar / 退出壳 — 训练或合成在跑时拒绝。
+    if let Some(reason) = interrupt_guard(&app) {
+        return Err(reason);
+    }
     if cfg!(debug_assertions) {
         return Ok("dev".into());
     }
@@ -808,6 +1031,11 @@ fn env_check_blocking() -> serde_json::Value {
 /// P0: 恢复初始状态 — 清空设置与引导标记, 保留模型 / 声音档案 / 训练产物 / 日志。
 #[tauri::command]
 pub(crate) fn factory_reset(app: AppHandle) -> Result<(), String> {
+    // 2026-12-06: 恢复初始会杀 sidecar 并清空状态 — 训练/合成在跑时拒绝。
+    // 必须放在清 base_url 之前, 否则守卫自己查不到服务。
+    if let Some(reason) = interrupt_guard(&app) {
+        return Err(reason);
+    }
     {
         let state: State<ServerState> = app.state();
         *state.base_url.lock().unwrap() = None;

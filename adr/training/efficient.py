@@ -307,8 +307,9 @@ def dequantize_4bit(model: nn.Module) -> nn.Module:
 # 显存统计
 # ============================================================
 def get_memory_stats(device: Optional[torch.device] = None) -> dict:
-    """获取 GPU 显存使用统计。"""
-    if not torch.cuda.is_available():
+    """获取 GPU 显存使用统计 (轮子不含该卡算力时按不可用处理)。"""
+    from adr.core.device import cuda_callable
+    if not cuda_callable():
         return {"cuda_available": False}
 
     if device is None:

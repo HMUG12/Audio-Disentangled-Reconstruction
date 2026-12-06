@@ -35,6 +35,10 @@
 ## 非 NVIDIA 用户的现实路径
 
 - **有 NVIDIA 卡 (哪怕 4GB)**: 全功能。`adr check` 会显示 `全功能 (NVIDIA CUDA)`。
+  唯一例外是**轮子通道**：P106/P104/GTX 10/MX150-350 等 Pascal(sm_61) 需要 cu126
+  旧卡包；官网默认 cu130 包不含 sm_61，会自动回退 CPU（`adr check` 会写明显原因）。
+  发布时提供三种安装包：CPU / `-gpu`(cu130) / `-gpu-cu126`(旧卡)，选包建议见
+  [快速开始](quickstart.md) 与 [设备要求](device-requirements.md)。
 - **只有 AMD/Intel 卡**: 本机做 CPU 推理 + 门禁评分 (已实测可用); 训练用任意 NVIDIA 机器跑完把音色档案拷回 (档案=权重+ref, 可迁移), 或用云 GPU。
 - 一键脚本在无 NVIDIA 环境跑到训练步会**明确 abort** 并提示 `--skip-to s2` 断点续跑方案 (数据准备产物已缓存, 不重做)。
 

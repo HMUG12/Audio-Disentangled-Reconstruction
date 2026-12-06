@@ -1,7 +1,7 @@
 """设备管理 + 显存自适应 (RVC 范式)。
 
 核心思想: 根据用户显存自动调整关键参数,
-4G / 6G / 8G 三档配置,用户无需关心细节。
+2G / 3G / 4G / 6G / 8G / 12G+ 档位, 用户无需关心细节。
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from typing import Literal, Optional
 
@@ -19,6 +20,30 @@ import torch
 # ===== RVC 范式: 显存档位参数 =====
 # 参考 RVC configs/config.py 的设计
 VRAM_PRESETS = {
+    # MX150/MX250/MX350 等 2GB 笔记本卡: 只求能跑, 参数压到最低
+    "2gb": {
+        "x_pad": 1,
+        "x_query": 4,
+        "x_center": 24,
+        "x_max": 28,
+        "batch_size": 1,
+        "max_mel_frames": 320,
+        "precision": "fp16",
+        "use_gradient_checkpointing": True,
+        "use_flash_attn": False,
+    },
+    # MX450/MX550 等 3GB 卡
+    "3gb": {
+        "x_pad": 1,
+        "x_query": 4,
+        "x_center": 28,
+        "x_max": 32,
+        "batch_size": 1,
+        "max_mel_frames": 384,
+        "precision": "fp16",
+        "use_gradient_checkpointing": True,
+        "use_flash_attn": False,
+    },
     "4gb": {
         "x_pad": 1,
         "x_query": 5,
@@ -73,14 +98,24 @@ VRAM_PRESETS = {
 # DeviceConfig 前探测并回退 CPU。下表只描述「卡」的能力与所需轮子, 实际
 # 支持情况一律与 torch.cuda.get_arch_list() 对账, 不假设某个轮子含某个架构。
 GPU_ARCHS: dict[tuple[int, int], dict] = {
+    # Maxwell (5.x/6.0): 仅 cu126 旧卡通道覆盖; 5.x 的 fp16 不可用
+    (5, 0): {"name": "Maxwell", "cards": "GTX 750 / 850M",
+             "channel": "cu126", "torch_range": "2.6 ~ 2.10",
+             "bf16": False, "fp16": False, "flash_attn": False},
+    (5, 2): {"name": "Maxwell", "cards": "GTX 900 系 / GTX 750 Ti",
+             "channel": "cu126", "torch_range": "2.6 ~ 2.10",
+             "bf16": False, "fp16": False, "flash_attn": False},
+    (6, 0): {"name": "Maxwell", "cards": "GTX 750 Ti / Titan X (Maxwell)",
+             "channel": "cu126", "torch_range": "2.6 ~ 2.10",
+             "bf16": False, "fp16": True, "flash_attn": False},
     # Pascal: P106/P104/P102 (矿卡系) 与 GTX 10 系同为 sm_61
-    (6, 1): {"name": "Pascal", "cards": "P106/P104/P102, GTX 10 系, Titan Xp",
+    (6, 1): {"name": "Pascal", "cards": "P106/P104/P102, GTX 10 系, MX150/MX250/MX350, Titan Xp",
              "channel": "cu126", "torch_range": "2.6 ~ 2.10",
              "bf16": False, "fp16": True, "flash_attn": False},
     (7, 0): {"name": "Volta", "cards": "V100 / Titan V",
              "channel": "cu126", "torch_range": "2.6 ~ 2.10",
              "bf16": False, "fp16": True, "flash_attn": False},
-    (7, 5): {"name": "Turing", "cards": "RTX 20 系 / GTX 16 系 / T4",
+    (7, 5): {"name": "Turing", "cards": "RTX 20 系 / GTX 16 系 / T4 / MX450 / MX550",
              "channel": "cu130", "torch_range": "2.1 ~ 2.10",
              "bf16": False, "fp16": True, "flash_attn": False},
     (8, 0): {"name": "Ampere", "cards": "A100 / A30 / RTX 30 系",
@@ -106,7 +141,8 @@ GPU_ARCHS: dict[tuple[int, int], dict] = {
               "bf16": True, "fp16": True, "flash_attn": True},
 }
 
-_ARCH_TAG = re.compile(r"^(sm|compute)_(\d+)$")
+# 允许架构限定后缀 (sm_90a / sm_120a): 新版轮子会带 'a' 变体, 解析时按主算力对账
+_ARCH_TAG = re.compile(r"^(sm|compute)_(\d+)(?:a|f)?$")
 
 
 @dataclass
@@ -115,7 +151,7 @@ class DeviceConfig:
     device: str = "cpu"              # cpu / cuda / mps
     gpu_name: str = ""
     gpu_vram_gb: float = 0.0
-    vram_preset: str = "default"     # 4gb/6gb/8gb/12gb+/default
+    vram_preset: str = "default"     # 2gb/3gb/4gb/6gb/8gb/12gb+/default
     is_half: bool = False            # FP16
     precision: Literal["fp32", "fp16", "bf16"] = "fp32"
 
@@ -210,7 +246,11 @@ def describe_arch(cc: tuple[int, int]) -> dict:
         return GPU_ARCHS[(8, 9)] if cc[1] >= 9 else GPU_ARCHS[(8, 6)]
     if major == 7:
         return GPU_ARCHS[(7, 5)] if cc[1] >= 5 else GPU_ARCHS[(7, 0)]
-    return GPU_ARCHS[(6, 1)]
+    if major == 6:
+        return GPU_ARCHS[(6, 1)] if cc[1] >= 1 else GPU_ARCHS[(6, 0)]
+    if major == 5:
+        return GPU_ARCHS[(5, 2)] if cc[1] >= 2 else GPU_ARCHS[(5, 0)]
+    return GPU_ARCHS[(5, 0)]
 
 
 def wheel_support(cc: tuple[int, int], arch_list) -> str:
@@ -336,21 +376,155 @@ def probe_gpu_compat(index: int = 0, with_driver: bool = False) -> dict:
         why = (f"{info['name']} 本身在轮子支持范围内, 但 torch CUDA 初始化失败 "
                f"(驱动 {info['driver'] or '?'} 过旧或不可用)")
     else:
-        why = (f"{info['name']} 算力 sm_{cc[0]}{cc[1]} ({meta['name']}) 不在本轮子"
+        why = (f"{info['name']} 算力 sm_{cc[0]}{cc[1]} ({meta['name']}) 不在当前轮子"
                f"编译架构内 (torch {info['torch']} / CUDA {info['cuda']}: {sms})")
     info["reason"] = (f"{why}; 该卡需 CUDA {meta['channel']} 轮子 "
-                      f"(torch {meta['torch_range']}), 当前回退 CPU")
+                      f"(torch {meta['torch_range']}), 当前回退 CPU (可继续 CPU 推理)")
+    if "MX" in str(info.get("name") or "").upper():
+        info["reason"] += ("（MX 系列：Pascal 版 MX150/250/350 需安装 cu126 旧卡 "
+                           "GPU 包；Turing 版 MX450/550 可直接用当前 GPU 包）")
     info["bf16"] = False
     info["flash_attn"] = False
     return info
 
 
+_CALLABLE_LOCK = threading.Lock()
+_CALLABLE_CACHE: dict[int, bool] = {}
+
+
 def cuda_callable() -> bool:
-    """当前轮子能否真正执行 kernel (探测异常时保守回退 is_available)。"""
+    """当前轮子能否真正执行 kernel (探测异常时保守回退 is_available)。
+
+    结果按进程缓存: 设备/轮子在进程生命周期内不变, 而本函数在 /system/stats
+    每秒轮询、每次合成初始化里都会调用, 重复探测会白耗 CPU。
+    先看 ``is_available()``: 驱动/CUDA 明确不可用时立即返回 (不读缓存),
+    保证 CPU 包、驱动掉线以及测试里的 monkeypatch 仍按实时状态走。
+    """
     try:
-        return bool(probe_gpu_compat().get("usable"))
+        if not torch.cuda.is_available():
+            return False
+        with _CALLABLE_LOCK:
+            hit = _CALLABLE_CACHE.get(0)
+        if hit is None:
+            hit = bool(probe_gpu_compat().get("usable"))
+            with _CALLABLE_LOCK:
+                _CALLABLE_CACHE[0] = hit
+        return hit
     except Exception:
-        return bool(torch.cuda.is_available())
+        try:
+            return bool(torch.cuda.is_available())
+        except Exception:
+            return False
+
+
+def _arch_list() -> list[str]:
+    try:
+        return [str(a) for a in torch.cuda.get_arch_list()]
+    except Exception:
+        return []
+
+
+def _device_row(idx: int, name: str, cc: Optional[tuple[int, int]],
+                vram_gb: float, arch_list: list[str]) -> dict:
+    meta = describe_arch(cc) if cc else {}
+    support = "unsupported"
+    if cc:
+        try:
+            support = wheel_support(cc, arch_list)
+        except Exception:
+            support = "unsupported"
+    return {
+        "index": idx,
+        "name": name or f"GPU {idx}",
+        "vram_gb": round(float(vram_gb or 0), 1),
+        "cc": f"{cc[0]}.{cc[1]}" if cc else "",
+        "arch": meta.get("name", ""),
+        "support": support,
+        "reason": "",
+    }
+
+
+def _list_devices_from_smi(arch_list: list[str]) -> list[dict]:
+    """nvidia-smi 枚举: 物理序号, 不受 CUDA_VISIBLE_DEVICES 过滤。"""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return []
+    out: list[dict] = []
+    try:
+        kw = {}
+        if os.name == "nt":
+            kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        r = subprocess.run(
+            [exe, "--query-gpu=index,name,compute_cap,memory.total",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5, **kw)
+        for line in (r.stdout or "").strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 2:
+                continue
+            try:
+                idx = int(parts[0])
+            except ValueError:
+                continue
+            cc = None
+            if len(parts) > 2 and parts[2].count(".") == 1:
+                try:
+                    a, b = parts[2].split(".")
+                    cc = (int(a), int(b))
+                except ValueError:
+                    cc = None
+            # memory.total 单位 MiB → 十进制 GB (与 torch total_memory/1e9 一致)
+            vram = 0.0
+            if len(parts) > 3 and parts[3]:
+                try:
+                    vram = float(parts[3]) * 1048576 / 1e9
+                except ValueError:
+                    vram = 0.0
+            out.append(_device_row(idx, parts[1], cc, vram, arch_list))
+    except Exception:
+        pass
+    return out
+
+
+def _list_devices_from_torch() -> list[dict]:
+    """torch 枚举兜底 (nvidia-smi 缺失时); 序号是 CUDA_VISIBLE_DEVICES 过滤后的逻辑序号。"""
+    out: list[dict] = []
+    if not torch.cuda.is_available():
+        return out
+    try:
+        n = torch.cuda.device_count()
+    except Exception:
+        return out
+    for i in range(n):
+        try:
+            info = probe_gpu_compat(i, with_driver=True)
+        except Exception:
+            continue
+        out.append({
+            "index": i,
+            "name": info.get("name") or f"GPU {i}",
+            "vram_gb": round(float(info.get("vram_gb") or 0), 1),
+            "cc": info.get("cc") or "",
+            "arch": info.get("arch") or "",
+            "support": info.get("support") or "",
+            "reason": info.get("reason") or "",
+        })
+    return out
+
+
+def list_cuda_devices() -> list[dict]:
+    """列出本机 NVIDIA 显卡 (供设置页选择)。
+
+    优先走 nvidia-smi: 它返回**物理序号**, 不受引擎进程的 CUDA_VISIBLE_DEVICES
+    过滤 — 否则用户在设置里选完 1 号卡后, 引擎只看得到 1 号卡, 下拉列表会丢掉
+    其余卡, 再也切不回去。nvidia-smi 不可用时退回 torch 枚举。
+    支持级别只取决于「算力 + 当前轮子架构」, 不需要 CUDA 初始化。
+    """
+    arch_list = _arch_list()
+    out = _list_devices_from_smi(arch_list)
+    if out:
+        return out
+    return _list_devices_from_torch()
 
 
 def _cc_of(info: dict) -> Optional[tuple[int, int]]:
@@ -415,8 +589,11 @@ def detect_device() -> DeviceConfig:
         preset = "6gb"
     elif preset_vram >= 4:
         preset = "4gb"
+    elif preset_vram >= 3:
+        preset = "3gb"
     else:
-        preset = "default"
+        # MX150/MX250/MX350 等 2GB 卡（或显存读取偏低）统一走最省档
+        preset = "2gb"
 
     # 应用 preset (bf16/flash-attn 再按算力收口)
     preset_params = VRAM_PRESETS.get(preset, VRAM_PRESETS["8gb"])

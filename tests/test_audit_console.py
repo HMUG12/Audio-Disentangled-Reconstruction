@@ -159,6 +159,20 @@ def test_train_timeout_kills_hung_process(monkeypatch):
     assert any("[timeout]" in ln for ln in console._train["logs"])
 
 
+def test_timeout_is_idle_not_total(monkeypatch):
+    """2026-12-06: 看门狗看「连续无新输出」而不是总时长 — 持续输出的长训练禁杀。"""
+    monkeypatch.setattr(console, "TRAIN_TIMEOUT", 1.0)
+    code = "import time\nfor i in range(20):\n print(i, flush=True); time.sleep(0.1)"
+    proc = subprocess.Popen([sys.executable, "-u", "-c", code],
+                            stdout=subprocess.PIPE, text=True)
+    console._train.update(state="running", proc=proc, run_id=21)
+    t0 = time.time()
+    console._train_reader(proc, None, run_id=21)
+    assert time.time() - t0 > 1.5        # 总时长确实超过 TRAIN_TIMEOUT
+    assert console._train["state"] == "done"
+    assert not any("[timeout]" in ln for ln in console._train["logs"])
+
+
 # ─── #15: 门禁启动失败可见 / 日志句柄关闭 / 回滚收割 ───
 
 def _fake_popen(monkeypatch, gate_fail=False, train_fail=False, seen=None):
@@ -463,6 +477,38 @@ def test_timeout_env_valid_returns_value():
     assert console._parse_timeout(None) == 7200.0
 
 
+# ─── 2026-12-06: 合成占用时拒绝开训 / 引擎释放失败中止 ───
+
+def test_start_rejected_while_synth_busy(client, tmp_path, monkeypatch):
+    """训练与合成共用显存: 有合成在跑/排队时必须 409, 不能照常开训。"""
+    from adr.models import gsv_engine
+    monkeypatch.setattr(gsv_engine, "synth_busy", lambda: 1)
+    monkeypatch.setattr(gsv_engine, "queue_depth", lambda: 2)
+    r = client.post("/api/adr/v1/train/start",
+                    json={"audio_path": _audio(tmp_path), "gate_on": False})
+    assert r.status_code == 409
+    assert "合成" in r.json()["detail"]
+    assert console._train["state"] == "idle"
+
+
+def test_start_aborts_when_engine_cannot_release(client, tmp_path, monkeypatch):
+    """引擎已就绪但释放失败时必须中止训练 (否则双份模型抢显存)。"""
+    from adr.models import gsv_engine
+    monkeypatch.setattr(gsv_engine, "synth_busy", lambda: 0)
+    monkeypatch.setattr(gsv_engine, "queue_depth", lambda: 0)
+    monkeypatch.setattr(gsv_engine, "is_ready", lambda: True)
+
+    def boom(_why):
+        raise RuntimeError("stalled")
+
+    monkeypatch.setattr(gsv_engine, "reset_engine", boom)
+    r = client.post("/api/adr/v1/train/start",
+                    json={"audio_path": _audio(tmp_path), "gate_on": False})
+    assert r.status_code == 409
+    assert "无法释放" in r.json()["detail"]
+    assert console._train["state"] == "idle"
+
+
 # ─── 批次66: minor — timeout 日志写在 kill 之后 ───
 
 def test_timeout_log_after_kill_success(monkeypatch):
@@ -683,3 +729,39 @@ def test_child_env_strips_service_credentials(monkeypatch):
     assert env["EXTRA"] == "42"
     assert "127.0.0.1" in env["NO_PROXY"]
 
+
+# ─── 2026-12-06: 训练异常退出恢复 (train_state.json) ───
+
+def test_recover_train_state_marks_interrupted():
+    f = console._train_state_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({
+        "state": "running", "exp": "e01", "stage": "训练中 (epoch 3)",
+        "started_at": 123.0, "log_file": "train.log",
+    }, ensure_ascii=False), encoding="utf-8")
+    console.recover_train_state(killed_orphan=True)
+    snap = console._train_snapshot()
+    assert snap["state"] == "failed"
+    assert snap["interrupted"] is True
+    assert "异常中断" in snap["stage"]
+    assert any("回收" in ln for ln in snap["log_tail"])
+    saved = json.loads(f.read_text(encoding="utf-8"))
+    assert saved["state"] == "failed"
+
+
+def test_recover_train_state_ignores_finished():
+    f = console._train_state_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"state": "done"}), encoding="utf-8")
+    console.recover_train_state()
+    assert console._train_snapshot()["state"] == "idle"
+
+
+def test_interrupted_ack_clears_flag(client):
+    console._train["state"] = "failed"
+    console._train["interrupted"] = True
+    console._train["note"] = "上次训练异常中断"
+    r = client.post("/api/adr/v1/train/interrupted/ack")
+    assert r.status_code == 200
+    assert r.json()["interrupted"] is False
+    assert console._train["interrupted"] is False

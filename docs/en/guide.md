@@ -10,7 +10,15 @@ If you just want to hear something quickly, read [Quick Start](quickstart.md) fi
 
 ### What happens after installation
 
-The Windows installers come in two variants: **CPU** and **GPU (CUDA)**. They share the same AppId, so you can upgrade or switch variants in place without losing voices or base models.
+The Windows installers come in three variants. They share the same AppId, so you can upgrade or switch variants in place without losing voices or base models; the installer removes the previous runtime tree so CUDA libraries from different channels never mix.
+
+| Package | File name | Targets |
+| --- | --- | --- |
+| CPU | `ADR-Studio-1.3.2-x64-setup.exe` | No NVIDIA GPU; runs on any Windows PC |
+| GPU (cu130) | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | Turing and newer: RTX 20/30/40/50, GTX 16, T4, A10, A100, H100 |
+| GPU legacy (cu126) | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | Pascal/Volta/Maxwell: GTX 10 series, MX150/250/350, P106/P104/P102, V100 |
+
+The first wizard page states the package variant and the GPUs it targets. See [Quick Start](quickstart.md) for selection guidance.
 
 On the very first launch you will see:
 
@@ -137,7 +145,11 @@ Training is in **Pro → Voice cloning**.
 
 Stop cancels both training and the quality gate. Outputs go to `output/`; logs go to the data folder's `logs/`.
 
+> While training or synthesis is running, the desktop shell **blocks** **Restart engine / Factory reset / Install update / Retry prewarm** — these actions end the training process and lose progress. Stop training in the console or wait for synthesis to finish first.
+
 Common failure causes: out of VRAM, recording too short or silent, disk full, a second training run already active (HTTP 409), or missing training scripts in an incomplete installation. See [Troubleshooting](troubleshooting.md).
+
+If a training process crashes, is killed, or the PC loses power, the next start marks the unfinished run as “interrupted”, shows a one-time notice, and reaps any leftover process. Existing profiles and weights are unaffected; check the logs as prompted and train again.
 
 ---
 
@@ -291,7 +303,7 @@ Close ADR before copying; training or synthesis may be writing files.
 
 ### Moving to a new computer
 
-1. Install the same version (CPU or GPU as appropriate).
+1. Install the same version (CPU / GPU cu130 / GPU cu126 as appropriate).
 2. Launch once, accept the terms, complete the account step, and let prewarm finish.
 3. Close ADR. Copy `data/voices/` from the old machine into the new data folder, or import each `.adrvoice` package.
 4. Start ADR again. Profiles appear in the voice list and in `/api/adr/v1/profiles`.
@@ -306,9 +318,9 @@ Notes:
 
 ## 9. Documentation center
 
-- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / User guide / Troubleshooting / TTS API reference / Connecting N.E.K.O / Device requirements) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
-- All user-facing documents are bundled and readable offline; when online, **Check for updates** compares them with the official repository.
-- All six documents ship in Chinese and English; the language switch works both in the offline drawer and the online docs center (English is read from `docs/en/…`).
+- Open it from the **Docs** button in any console, the Docs card on the index page, or **Docs** in the desktop launcher's left rail. The launcher opens an **in-window drawer** (Quick start / User guide / Troubleshooting / Settings tutorial / TTS API reference / Connecting N.E.K.O / Device requirements) that renders local Markdown directly — no system app, fully offline; enter any console for the full docs center.
+- All seven user-facing documents are bundled and readable offline; when online, **Check for updates** compares them with the official repository.
+- All seven documents ship in Chinese and English; the language switch works both in the offline drawer and the online docs center (English is read from `docs/en/…`).
 - Search is fuzzy and accepts everyday phrasing (“no sound”, “won't install”, “OOM”, “401”) and maps it to the right document.
 - If the installation package is missing `docs/`, the center explicitly reports that no bundled documents were found rather than pretending everything is up to date.
 

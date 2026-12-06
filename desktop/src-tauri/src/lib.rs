@@ -74,7 +74,18 @@ pub fn run() {
     #[cfg(windows)]
     {
         let already = create_app_mutex();
-        if already && !cfg!(debug_assertions) && system::activate_existing_window() {
+        if already && !cfg!(debug_assertions) {
+            // 已存在实例 → 一律退出, 绝不再拉第二个服务进程。
+            // 旧逻辑只在"激活窗口成功"时退出: 另一壳尚在 setup (窗口未建) 时
+            // 激活会失败, 于是继续启动第二个 uvicorn, 两个服务抢 9881 报
+            // [Errno 10048], 用户表现就是"一启动引擎就掉线"。这里短暂重试
+            // 激活后无条件返回 (重试只是尽量把窗口带到前台, 不决定是否退出)。
+            for _ in 0..15 {
+                if system::activate_existing_window() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
             return;
         }
     }
@@ -91,6 +102,9 @@ pub fn run() {
 
             // 设置中心: 启动即加载 shell.json (数据目录推导/日志路径/后续注入全依赖)
             reload_shell_config();
+            // 免密登录必须在预热线程启动前恢复: 否则 prewarm_flow 会一直等
+            // logged_in()，页面脚本异常时表现为「重启拉不起来」。
+            account::try_auto_login();
 
             windows::create_main_window(app)?;
             windows::create_tray(app)?;

@@ -19,6 +19,7 @@ ships a portable Python runtime, an offline documentation center, and three brow
 | [TTS API 规范](docs/tts-api-spec.md) | 四套协议面、请求字段、流式格式、错误码、鉴权 |
 | [与 N.E.K.O 对接](docs/neko.md) | 在 N.E.K.O 里接入 ADR 的分步说明 |
 | [设备适配与最低要求](docs/device-requirements.md) | 支持的系统、显卡档位、最低 / 推荐配置 |
+| [设置教程（新手版）](docs/settings-tutorial.md) | 逐个讲清设置里的按钮、开关和输入框 |
 | [故障排查](docs/troubleshooting.md) | 安装、引擎、显存、无声、训练中断、401 等 |
 
 ## 项目定位与关键能力
@@ -65,7 +66,7 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 
 - 入口：各控制台右上角「文档」、索引页的「文档中心」卡片，或桌面启动器左栏「使用文档」
 - 离线可读：随安装包携带离线用户文档，中英双语，断网可读；联网时可「检查更新」与官方仓库逐篇比对
-- 中英双语：快速开始、使用指南、TTS API 规范、故障排查、与 N.E.K.O 对接、设备适配与最低要求
+- 中英双语：快速开始、使用指南、TTS API 规范、故障排查、与 N.E.K.O 对接、设备适配与最低要求、设置教程
   均提供中英两版，切换 English 不会回落中文
 - 模糊搜索：拼写近似、中文短句按字符覆盖率兜底；无结果时推荐排障与使用指南。范围只收录
   用户文档 / API 规范，内部计划、审计材料与过期说明不在白名单
@@ -94,8 +95,16 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
 ### 方式一：Windows 安装包
 
 1. 从 [GitHub Releases](https://github.com/HMUG12/Audio-Disentangled-Reconstruction/releases)
-   下载安装包：CPU 版用于无独立显卡设备，GPU 版用于 NVIDIA CUDA 加速。两版共用同一 AppId，
-   可原地升级覆盖，底模与声音档案保留。
+   下载安装包，共三种：
+
+   | 安装包 | 文件名 | 适配 |
+   | --- | --- | --- |
+   | CPU 版 | `ADR-Studio-1.3.2-x64-setup.exe` | 无 NVIDIA 显卡；任何 Windows 电脑都能装 |
+   | GPU 版（cu130） | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等较新显卡 |
+   | GPU 旧卡版（cu126） | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | GTX 10 系、MX150/250/350、P106/P104/P102、V100 等 Pascal/Volta/Maxwell 老卡 |
+
+   三个包共用同一 AppId，可原地升级覆盖，底模与声音档案保留；安装器会自动清理上一套运行库，
+   避免不同 CUDA 通道混装。向导首页会写明当前包型与适配显卡。
 2. 双击安装，按向导接受许可协议（per-user 安装，无需管理员权限）。
 3. 首次启动同意使用条款，完成首启向导；预热页设置本机账号密码并登录（不能沿用内置默认口令），
    等待下载底模压缩包、解压（约 4.35 GB）并加载引擎，随后进入启动器；预热完成后即可完全离线运行。

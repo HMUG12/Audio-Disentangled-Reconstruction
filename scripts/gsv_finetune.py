@@ -262,7 +262,15 @@ def main():
 
     # 设备能力分级: 数据准备 (slice/asr/特征) CPU 可跑; s2/s1 训练必须 NVIDIA CUDA
     import torch
-    has_cuda = torch.cuda.is_available()
+    # 以「轮子能否真正执行 kernel」为准: P106 等 Pascal 配 cu130 轮子时
+    # is_available() 仍为 True, 但训练第一个 kernel 就会 "no kernel image"。
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    try:
+        from adr.core.device import cuda_callable
+        has_cuda = cuda_callable()
+    except Exception:
+        has_cuda = torch.cuda.is_available()
     if has_cuda:
         print(f"[device] NVIDIA CUDA: {torch.cuda.get_device_name(0)} — 全功能 (训练+推理)")
     else:

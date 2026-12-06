@@ -134,17 +134,19 @@ CER 与打分解耦：`--score-only` 复用已合成 wav，不重跑合成。
 ## 6. 打包复现（实测）
 
 ```powershell
-# 双包构建线 (批次 52): CPU/GPU runtime 变体隔离目录, 重建互不覆盖
+# 三包构建线 (2026-12): CPU / GPU cu130 / GPU cu126(旧卡) runtime 变体隔离目录, 重建互不覆盖
 powershell -File scripts\build_runtime.ps1             # → build\runtime-cpu (PyPI torch, Windows 轮子即 CPU 版)
 powershell -File scripts\build_runtime.ps1 -AllowCuda  # → build\runtime-gpu (torch 2.10.0+cu130 + CUDA DLL, ~+2.5GB; 冒烟断言 CUDA 可用)
+powershell -File scripts\build_runtime.ps1 -AllowCuda -CudaChannel cu126  # → build\runtime-gpu-cu126 (Pascal/Volta 旧卡)
 
-powershell -File scripts\build_installer.ps1           # CPU 包: 体检(runtime-cpu) + tauri + Inno Setup
-powershell -File scripts\build_installer.ps1 -Gpu      # GPU 包: 体检(runtime-gpu) --allow-cuda + ISCC /DGPU_BUILD → 文件名带 -gpu
+powershell -File scripts\build_installer.ps1              # CPU 包: 体检(runtime-cpu) + tauri + Inno Setup
+powershell -File scripts\build_installer.ps1 -Gpu         # GPU 包: 体检(runtime-gpu) --allow-cuda + ISCC /DGPU_BUILD → 文件名带 -gpu
+powershell -File scripts\build_installer.ps1 -LegacyGpu   # GPU 旧卡包: 体检(runtime-gpu-cu126) + /DGPU_BUILD /DLEGACY_GPU_BUILD → 文件名带 -gpu-cu126
 ```
 
 `check_runtime.py` 也可单独跑（build_installer.ps1 已内置为打包前置步骤，按变体自动指目录）：根级裸 .pth / 个人数据面 / pretrained_models / CUDA payload（nvidia_* 目录 + torch/lib/cudart64_*.dll）/ 体积告警（CPU >2.2GB / GPU >4.6GB）。
 
-实测体积：CPU runtime **1.80GB** / GPU runtime **4.00GB**（v1.2.0 实测；GPU = +cu130 torch/CUDA DLL，RTX A2000 上 CUDA 冒烟通过）；安装包实测：v1.2.0 CPU **459.5MB** / GPU **1926.4MB**（v1.1.0 基线 473MB/1923.8MB；LZMA 对 CPU 轮子压得更狠，CUDA DLL 已预压缩难压所致差距）。安装包发布件见 [README](README.md) 123 云盘链接。
+实测体积：CPU runtime **1.80GB** / GPU runtime **4.00GB**（v1.2.0 实测；GPU = +cu130 torch/CUDA DLL，RTX A2000 上 CUDA 冒烟通过）；安装包实测：v1.3.2 CPU **442.5MB** / GPU **1909.4MB**；cu126 旧卡 runtime 与 cu130 体量同级，安装包预计约 1.9GB。LZMA 对 CPU 轮子压得更狠，CUDA DLL 已预压缩难压。安装包发布件见 [README](README.md) 123 云盘链接。
 
 ## 7. 环境冻结
 

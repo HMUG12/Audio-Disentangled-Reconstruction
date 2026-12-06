@@ -124,7 +124,7 @@ def resolve_runtime_device(device: str) -> str:
         import torch
         if not torch.cuda.is_available():
             logging.getLogger("adr").warning(
-                "[gpu] 配置要求 CUDA, 但本轮子 (torch %s) 的 CUDA 不可用 — 已回落 CPU"
+                "[gpu] 配置要求 CUDA, 但当前轮子 (torch %s) 的 CUDA 不可用 — 已回落 CPU"
                 " (CPU 包或驱动缺失时不要在设置里选 CUDA)", torch.__version__)
             return "cpu"
         # P106/P104 等 Pascal 卡配 CUDA 12.8+ 轮子时 is_available() 仍为 True,
@@ -930,6 +930,13 @@ class GSVEngine:
                 "[gsv] 上次合成 worker 超时未退出, 强制重建模型")
         if self._tts is not None:
             return
+        # 2026-12-05: 训练进行中不许懒加载重建推理引擎 — 训练已让出显存,
+        # 此时来合成请求会把全套模型拉回来跟训练子进程抢显存 (双方都可能
+        # OOM, 用户感知为"训练时引擎掉线/训练崩")。给 503 engine_loading
+        # 让客户端稍后重试; 训练收尾 console 会自动重新预热。
+        if _TRAIN_HOLD:
+            raise EngineLoadingError(
+                "声音克隆训练进行中, 显存已让给训练; 训练结束后会自动恢复合成")
         global _STAGE, _STAGE_ERROR
         _mark_loading_start("lazy")
         try:
@@ -1046,9 +1053,13 @@ class GSVEngine:
                         _props.name, _cc, _props.total_memory / 1024 ** 3,
                         torch.version.cuda, _drv or "未知")
                     if _cap < (7, 0):
-                        logging.getLogger("adr").warning(
-                            "[gpu] 算力 %s 低于 7.0, 本 CUDA 轮子可能不含该架构内核"
-                            " (报 no kernel image available 即此因), 建议用 CPU 版", _cc)
+                        # Pascal/Maxwell: 无高效 fp16, CTranslate2 也不提供该架构
+                        # 的 CUDA 内核 (ASR 会自动降级 CPU)。GSV 主推理此时能走到
+                        # 这里说明 cuda_callable() 已实测可用, 不能再误报"建议用
+                        # CPU 版"(cu126 旧卡包在 P106 上被这条警告误导过)。
+                        logging.getLogger("adr").info(
+                            "[gpu] 算力 %s (Pascal/Maxwell) — CUDA 推理可用但 fp16 "
+                            "效率低; faster-whisper 将自动走 CPU", _cc)
                 except Exception:
                     logging.getLogger("adr").debug("[gpu] 诊断信息获取失败", exc_info=True)
             elif torch.version.cuda:
@@ -1061,7 +1072,7 @@ class GSVEngine:
                 elif _drv:
                     # 经典故障: 装了 CUDA 轮子但驱动过旧 → is_available()=False 静默回退 CPU
                     logging.getLogger("adr").warning(
-                        "[gpu] N 卡驱动 %s 已装但 CUDA 不可用 — 本轮子 (CUDA %s) 通常"
+                        "[gpu] N 卡驱动 %s 已装但 CUDA 不可用 — 当前轮子 (CUDA %s) 通常"
                         "要求更高驱动, 请升级 NVIDIA 驱动或改用 CPU 版",
                         _drv, torch.version.cuda)
                 else:
@@ -1688,6 +1699,25 @@ _LOADING_SINCE = 0.0
 _LOAD_TOKEN: object | None = None
 _LOAD_STALL_SEC = 3600.0  # 加载/预热持续超过 1h 视为卡死 (正常首启 < 10min)
 
+# 2026-12-05: 训练占用门闩 — 训练前 console 释放推理引擎并置位; 训练收尾
+# (或启动失败/停止) 清除。置位期间 _lazy_init 拒绝懒加载重建, 防止合成请求
+# 在训练中途把整套模型拉回显存与训练子进程争抢 (双 OOM 源)。
+_TRAIN_HOLD = False
+_TRAIN_HOLD_LOCK = threading.Lock()
+# 训练占用期间看门狗每轮都会命中「降级/加载卡死」判定; 只在首次命中时告警,
+# 否则每 15s 刷一条 warning 把真正的训练日志淹掉。
+_HOLD_WARNED = False
+
+
+def set_train_hold(on: bool) -> None:
+    """训练开始/结束时由 console 调用: 置位期间禁止懒加载重建推理引擎。"""
+    global _TRAIN_HOLD, _HOLD_WARNED
+    with _TRAIN_HOLD_LOCK:
+        _TRAIN_HOLD = bool(on)
+        if not on:
+            _HOLD_WARNED = False  # 训练收尾后允许下一次卡死重新告警
+    logging.getLogger("adr").info("[gsv] train_hold = %s", _TRAIN_HOLD)
+
 
 def _mark_loading_start(token: object) -> None:
     global _LOADING_SINCE, _LOAD_TOKEN
@@ -1746,7 +1776,10 @@ def runtime_info() -> dict:
             d = settings.tts_device()
             if d == "auto":
                 t = sys.modules.get("torch")
-                dev = "cuda" if (t is not None and t.cuda.is_available()) else "cpu"
+                if t is not None:
+                    # 与引擎实际选择同口径: 驱动看得到但轮子不含该架构时按 CPU 报
+                    from adr.core.device import cuda_callable
+                    dev = "cuda" if cuda_callable() else "cpu"
             elif d in ("cpu", "cuda"):
                 dev = d
         except Exception:
@@ -1805,6 +1838,17 @@ def start_watchdog(on_exit=None) -> bool:
 def _watchdog_bail(what: str, waited: float, threshold: float, on_exit,
                    **fields) -> None:
     """看门狗统一退出路径: critical 日志 + 审计事件 + 清理回调 + 硬退出。"""
+    # 2026-12-06: 训练占用期间引擎按设计是「已重置/未加载」, 降级与加载卡死
+    # 判定都失去意义; 此时硬退会连同训练子进程整树杀掉, 训练白跑。让看门狗
+    # 本轮静默跳过, 训练收尾 (门闩清除) 后若仍异常再走正常退出。
+    if _TRAIN_HOLD:
+        global _HOLD_WARNED
+        if not _HOLD_WARNED:
+            _HOLD_WARNED = True
+            logging.getLogger("adr").warning(
+                "[watchdog] %s %.0fs (阈值 %.0fs) 但训练占用中, 暂不退出进程"
+                " (训练期间仅提示一次)", what, waited, threshold)
+        return
     logging.getLogger("adr").critical(
         "[watchdog] %s %.0fs (阈值 %.0fs): 无法在进程内回收,"
         "退出进程交由外部守护重启", what, waited, threshold)

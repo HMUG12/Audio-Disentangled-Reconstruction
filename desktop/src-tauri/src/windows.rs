@@ -55,23 +55,51 @@ const TAURI_ORIGIN: &str = "tauri://localhost";
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
                             --autoplay-policy=no-user-gesture-required";
 
+/// 主窗口逻辑尺寸: 目标 1040×640, 按主屏工作区收敛 (下限 980×520)。
+///
+/// 1040×640 是启动器/设置页版面完整显示的目标值; 但 1366×768 @125% 缩放
+/// 的工作区只有约 1093×582, 640 高的窗口会超到屏幕底边之外, 控制台页面
+/// 底部的按钮点不到。按工作区自动降高后, 配合 app-shell.css 的短视口
+/// 压缩样式, 小屏也能完整看到内容。
+fn fit_main_size(app: &App) -> (f64, f64) {
+    const TARGET: (f64, f64) = (1040.0, 640.0);
+    const FLOOR: (f64, f64) = (980.0, 520.0);
+    let Some(mon) = app.primary_monitor().ok().flatten() else {
+        return TARGET;
+    };
+    let scale = mon.scale_factor();
+    let work = mon.work_area();
+    let work_w = work.size.width as f64 / scale;
+    let work_h = work.size.height as f64 / scale;
+    if !(work_w > 0.0 && work_h > 0.0) {
+        return TARGET;
+    }
+    // 预留窗口边框/标题栏 (~48) 与边距, 避免贴边或被任务栏压住
+    let w = TARGET.0.min((work_w - 24.0).max(FLOOR.0));
+    let h = TARGET.1.min((work_h - 56.0).max(FLOOR.1));
+    (w, h)
+}
+
 /// 创建主窗口 (prewarm.html 首屏) 并注册下载事件。
 pub(crate) fn create_main_window(app: &App) -> tauri::Result<()> {
     // 批次100: 用 App 相对路径而不是硬编码 origin — dev 下 tauri dev 会把
     // frontendDist 挂到内置 dev server 并注入 build.devUrl (此时嵌入资源表
     // 为空, 访问 tauri protocol 会 "asset not found: prewarm.html"),
     // WebviewUrl::App 由 tauri 按 devUrl/tauri protocol 自动解析。
+    // 尺寸: 1040×640 是版面完整显示的目标值 (启动器卡片单行 998px,
+    // 设置页 920px 内容列)。但 1366×768 @125% 缩放下工作区只有约 1093×582,
+    // 640 高窗口会被屏幕底边/任务栏裁掉 —— 控制台底部按钮点不到 (用户反馈
+    // "最低界面显示不完全")。这里按主屏工作区收敛初始/最小尺寸, 大屏仍是
+    // 1040×640; 小屏下探到 980×520, 由页面短视口样式保证内容可用。
+    let (init_w, init_h) = fit_main_size(app);
     let builder = tauri::webview::WebviewWindowBuilder::new(
         app,
         "main",
         tauri::WebviewUrl::App("prewarm.html".into()),
     )
     .title("ADR Studio")
-    // 尺寸: 1040×640 是版面能完整显示的最小值 (启动器 4 张卡片单行 998px,
-    // 设置页 920px 内容列; 加上标题栏后仍能放进 1360×768 一类小屏工作区)。
-    // 启动即最小界面, 允许放大, 但不允许再缩。
-    .inner_size(1040.0, 640.0)
-    .min_inner_size(1040.0, 640.0)
+    .inner_size(init_w, init_h)
+    .min_inner_size(init_w, init_h)
     .center();
     #[cfg(windows)]
     let builder = builder.additional_browser_args(BROWSER_ARGS);
@@ -99,7 +127,28 @@ pub(crate) fn create_main_window(app: &App) -> tauri::Result<()> {
             *destination = dir.join(name).into();
             true // 允许下载
         }
-        tauri::webview::DownloadEvent::Finished { .. } => true,
+        tauri::webview::DownloadEvent::Finished { path, .. } => {
+            // 2026-12-06: 下载完成必须给反馈 — 此前静默落盘到系统下载目录,
+            // 用户不知道文件去了哪, 反复点击攒下大量重复文件。
+            let app = webview.app_handle();
+            match path {
+                Some(p) if p.exists() => {
+                    let name = p.file_name()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "文件".into());
+                    let dir = p.parent().map(|d| d.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    desktop_notice(
+                        app,
+                        "下载完成",
+                        &format!("{name} 已保存到\n{dir}"),
+                        "ok",
+                    );
+                }
+                _ => desktop_notice(app, "下载失败", "文件未能保存", "err"),
+            }
+            true
+        }
         _ => true, // non_exhaustive 枚举兜底
     })
     .build()?;
@@ -361,6 +410,16 @@ pub(crate) fn create_tray(app: &App) -> tauri::Result<()> {
                 demo_notice(app);
             }
             "quit" => {
+                // 2026-12-06: 训练/合成中退出会结束 sidecar 与训练子进程树 (丢进度),
+                // 与重启/重置一致先拦截并说明原因; 用户需先在控制台停止训练。
+                if let Some(reason) = crate::commands::interrupt_guard(app) {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                    desktop_notice(app, "无法退出", &reason, "warn");
+                    return;
+                }
                 // 退出必须在 UI 线程之外收尾: 先请求退出事件循环 (界面立即消失),
                 // 服务进程在后台线程里 kill (taskkill 最长 4s, 见 kill_tree)。
                 // 硬兜底: 5s 后进程仍在 → 强制结束, 避免驱动挂死时"退出无效"。

@@ -567,7 +567,7 @@ try {
               </div>
             </div>
             <div class="shint">不确定就选「自动」：启动时我会先测一遍显卡与内存，挑一个稳妥的组合。训练与推理共用同一块设备。</div>
-            <div class="shint">老显卡（P106 / GTX 10 系等 Pascal）在当前 CUDA 13 运行时下会自动回退 CPU：仍可正常合成，只是速度较慢。</div>
+            <div class="shint">老显卡（P106 / GTX 10 系等 Pascal）在 cu130 包下会自动回退 CPU：仍可正常合成，只是速度较慢；换成 cu126 旧卡包即可启用 GPU。</div>
           </div>
           <details class="oadv">
             <summary>高级选项（可选）：CPU 线程与显存上限</summary>
@@ -828,7 +828,12 @@ function setTermsMode(on) {
   try {
     const ok = await window.__TAURI__.core.invoke("terms_agreed");
     if (!ok) { setTermsMode(true); return; }
-  } catch (_) { /* 命令不可用 (异常壳状态) → 保持原预热流程, 不阻塞启动 */ return; }
+  } catch (_) {
+    // 命令异常时也要走一次登录初始化 (含免密恢复), 否则 Rust 侧登录门禁
+    // 会一直等 logged_in，用户看到的就是「重启拉不起来」。
+    await initLogin();
+    return;
+  }
   // 条款已同意 (老版本升级或本轮先点的同意): 未做首启配置 → 接续显示向导
   await maybeShowSetup();
 })();
@@ -1235,7 +1240,12 @@ async function maybeShowSetup() {
       await initSetup();
       return;
     }
-  } catch (_) { return; }
+  } catch (_) {
+    // 首启标记读不到时不能直接 return: 至少尝试恢复登录态/显示登录卡，
+    // 避免预热流程永久等待登录。
+    await initLogin();
+    return;
+  }
   await initLogin();
 }
 document.getElementById("btnAgree").addEventListener("click", async () => {

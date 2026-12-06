@@ -5,17 +5,24 @@
 # 单一交付路径: Tauri 只负责产出 adr-desktop.exe (tauri.conf bundle.active=false,
 # 本脚本再显式传 --no-bundle); 安装包唯一来源 = Inno Setup (installer.iss)。
 #
-# Batch 52 双包 (内部批次计划 G 节): CPU 包 (默认) + GPU 包 (-Gpu,
-# 打包 build_runtime.ps1 -AllowCuda 产出的 cu130 runtime, 文件名带 -gpu)。
+# 三包 (2026-12 起): CPU 包 (默认) / GPU 包 (-Gpu, cu130) / GPU 旧卡包
+# (-LegacyGpu, cu126, 面向 P106/GTX10/MX150-350 等 Pascal 老卡)。
 #
 # Usage (from repo root):
-#   powershell -File scripts\build_installer.ps1           # CPU 包
-#   powershell -File scripts\build_installer.ps1 -Gpu      # GPU 包
-#   powershell -File scripts\build_installer.ps1 -DryRun   # 只跑门禁 + 前置预检 (批次70)
-# Output:  desktop\src-tauri\target\release\bundle\inno\ADR-Studio-<ver>-x64[-gpu]-setup.exe
+#   powershell -File scripts\build_installer.ps1              # CPU 包
+#   powershell -File scripts\build_installer.ps1 -Gpu         # GPU 包 (cu130)
+#   powershell -File scripts\build_installer.ps1 -LegacyGpu   # GPU 旧卡包 (cu126)
+#   powershell -File scripts\build_installer.ps1 -DryRun      # 只跑门禁 + 前置预检 (批次70)
+# Output:
+#   desktop\src-tauri\target\release\bundle\inno\
+#     ADR-Studio-<ver>-x64-setup.exe            (CPU)
+#     ADR-Studio-<ver>-x64-gpu-setup.exe        (GPU cu130)
+#     ADR-Studio-<ver>-x64-gpu-cu126-setup.exe  (GPU cu126 旧卡)
 param(
     # 打 GPU 包: 文件名加 -gpu 后缀 + 体检按 --allow-cuda 放行 nvidia_* 库
     [switch]$Gpu,
+    # 打 GPU 旧卡包 (cu126): 面向 Pascal/Volta/Maxwell; 与 -Gpu 互斥
+    [switch]$LegacyGpu,
     # 批次70 (Q2): 干跑 — 只验版本/合规门禁与前置 (ISCC / tauri CLI / runtime),
     # 不编译不签名; 门禁必须过 (硬失败), 前置缺失仅 WARN。成功结尾输出 DRY RUN OK。
     [switch]$DryRun,
@@ -26,6 +33,10 @@ param(
     [int]$Beta = 0
 )
 $ErrorActionPreference = "Stop"
+if ($Gpu -and $LegacyGpu) {
+  throw "-Gpu 与 -LegacyGpu 不能同时使用: 二选一 (cu130 新卡 / cu126 旧卡)"
+}
+$isGpu = $Gpu -or $LegacyGpu
 
 # PS 5.1: Stop 会把原生命令往 stderr 写的任何一行 (tauri CLI 的 "Info ..."、
 # ISCC 的告警) 升级成终止性 NativeCommandError, 打包当场断掉 (批次120 同源
@@ -47,7 +58,9 @@ if (-not (Test-Path $iscc)) {
 }
 
 # 打包前 runtime 体检 (批次 49b 固化规则, 防垃圾权重/个人数据面/底模混入)
-$rtDirName = if ($Gpu) { "runtime-gpu" } else { "runtime-cpu" }
+$rtDirName = if ($LegacyGpu) { "runtime-gpu-cu126" }
+             elseif ($Gpu) { "runtime-gpu" }
+             else { "runtime-cpu" }
 $rtPy = Join-Path $root "build\$rtDirName\python\python.exe"
 if (Test-Path $rtPy) { $py = $rtPy } else { $py = "python" }
 if ((-not (Test-Path $rtPy)) -and $DryRun) {
@@ -78,7 +91,7 @@ foreach ($gate in @("check_versions.py", "check_compliance.py")) {
 
 $checkArgs = @((Join-Path $PSScriptRoot "check_runtime.py"),
                "--runtime", (Join-Path $root "build\$rtDirName"))
-if ($Gpu) { $checkArgs += "--allow-cuda" }
+if ($isGpu) { $checkArgs += "--allow-cuda" }
 Write-Host "[build_installer] runtime check: $py $checkArgs" -ForegroundColor Cyan
 & $py @checkArgs
 if ($LASTEXITCODE -ne 0) {
@@ -140,7 +153,10 @@ Exit-NativeStep
 if ($rcTauri -ne 0) { throw "tauri build failed" }
 
 $isccArgs = @()
-if ($Gpu) {
+if ($LegacyGpu) {
+  $isccArgs += "/DGPU_BUILD", "/DLEGACY_GPU_BUILD",
+               "/DRUNTIME_DIR_NAME=runtime-gpu-cu126"
+} elseif ($Gpu) {
   $isccArgs += "/DGPU_BUILD", "/DRUNTIME_DIR_NAME=runtime-gpu"
 }
 # 批次71 (复盘§二缺陷2): 绝对路径传 ISCC — 相对路径在 ISCC 侧不归一化,

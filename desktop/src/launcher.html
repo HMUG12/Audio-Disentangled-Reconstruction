@@ -88,9 +88,9 @@
     padding: 0 2px; }
   .rail-nav { display: flex; flex-direction: column; gap: 3px; flex: none; }
   .rail-nav button { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
-    font-family: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer;
-    background: none; border: 1px solid transparent; border-radius: 9px;
-    padding: 7px 9px; transition: background .16s, color .16s, border-color .16s; }
+    font-family: inherit; font-size: 13px; color: var(--muted); cursor: pointer;
+    background: none; border: 1px solid transparent; border-radius: 10px;
+    padding: 9px 11px; transition: background .16s, color .16s, border-color .16s; }
   .rail-nav button:hover { color: var(--txt); background: var(--tag-bg); border-color: var(--tag-line); }
   .rail-nav .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--tag-line); }
   .rail-nav .r-doc .dot { background: var(--brand); }
@@ -99,11 +99,32 @@
 
   .rail-nav .rail-arrow { margin-left: auto; color: var(--faint); font-size: 11px; }
   .rail-nav button:hover .rail-arrow { color: var(--brand); }
+  /* 猫娘计划小广告: 文档按钮下方, 图片 + 文案 + 「广告」角标 */
+  .rail-ad { position: relative; flex: none; display: block; text-decoration: none; cursor: pointer;
+    overflow: hidden; border-radius: 11px;
+    background: var(--tag-bg); border: 1px solid var(--tag-line);
+    transition: border-color .16s, transform .16s; }
+  .rail-ad:hover { border-color: var(--brand); transform: translateY(-1px); }
+  .rail-ad:active { transform: none; }
+  .rail-ad .ra-tag { position: absolute; top: 6px; right: 6px; z-index: 2;
+    font-size: 9px; line-height: 1; letter-spacing: .5px; padding: 2px 5px;
+    border-radius: 4px; color: #fff; background: rgba(0, 0, 0, .55);
+    border: 1px solid rgba(255, 255, 255, .18); }
+  .rail-ad .ra-img { display: block; width: 100%; height: auto;
+    aspect-ratio: 480 / 279; object-fit: cover; }
+  .rail-ad .ra-body { display: block; padding: 7px 10px 8px;
+    background: linear-gradient(150deg, var(--tint), var(--tag-bg)); }
+  .rail-ad .ra-t { display: block; font-size: 10px; font-weight: 700; letter-spacing: 1.1px;
+    color: var(--brand); }
+  .rail-ad .ra-s { display: flex; align-items: center; gap: 6px; margin-top: 3px;
+    font-size: 12.5px; font-weight: 650; color: var(--txt); }
+  .rail-ad .ra-s i { font-style: normal; margin-left: auto; color: var(--faint); }
+  .rail-ad:hover .ra-s i { color: var(--brand); }
   .rail-fill { flex: 1; min-height: 6px; }
   /* 维护区: 每项自带内边距 + 悬停底色, 间距拉开后不再挤成一堆 */
   .rail-meta { flex: none; display: flex; flex-direction: column; gap: 2px; }
-  .rail-meta a { font-size: 11px; color: var(--faint); cursor: pointer; text-decoration: none;
-    padding: 4px 6px; margin: 0 -6px; border-radius: 6px; line-height: 1.45;
+  .rail-meta a { font-size: 11.5px; color: var(--faint); cursor: pointer; text-decoration: none;
+    padding: 5px 7px; margin: 0 -7px; border-radius: 7px; line-height: 1.45;
     transition: color .14s, background .14s; }
   .rail-meta a:hover { color: var(--brand); background: var(--tag-bg); }
   .rail-meta a:active { background: var(--tag-line); }
@@ -139,6 +160,26 @@
     .rail-nav { flex-direction: row; flex-wrap: wrap; }
     .rail-nav button { width: auto; }
     .rail-fill, .rail-label { display: none; }
+  }
+  /* 短视口 (小屏最低窗口, 如 1366×768@125%): 压缩侧栏与正文留白,
+     维护区/账号行不再被台面高度裁掉; 空间仍不够时整个侧栏可滚动。 */
+  @media (max-height: 700px) {
+    .rail { padding: 14px 14px 10px; gap: 8px; overflow-y: auto; }
+    .rail-brand .sub { display: none; }
+    #eng { padding: 5px 9px; font-size: 11px; }
+    .rail-label { display: none; }
+    .rail-nav { gap: 1px; }
+    .rail-nav button { padding: 6px 9px; font-size: 12.5px; }
+    .rail-meta { gap: 0; }
+    .rail-meta a { padding: 3px 6px; font-size: 11px; }
+    .rail-ad .ra-img { height: 78px; aspect-ratio: auto; object-position: 50% 42%; }
+    .rail-ad .ra-body { padding: 6px 9px 7px; }
+    .rail-ad .ra-t { font-size: 9.5px; letter-spacing: .8px; }
+    .rail-ad .ra-s { font-size: 12px; margin-top: 2px; }
+    .rail-acct { padding-top: 6px; }
+    .stage { padding: 10px 16px; gap: 8px; }
+    .stage-head { padding: 0; }
+    .stage-head h1 { font-size: 16px; }
   }
   /* 背景光晕 */
   body::before, body::after {
@@ -566,6 +607,28 @@
   #upd .upd-note { font-size: 11px; color: var(--faint); margin-top: 14px;
     border-top: 1px solid var(--sep); padding-top: 12px; line-height: 1.6; }
 
+  /* 环境诊断 (从专业控制台迁到启动器维护区) */
+  #doctor-ov { position: fixed; inset: 0; z-index: 80; display: none;
+    place-items: center; background: var(--overlay); }
+  #doctor-ov.on { display: grid; }
+  #doctor { width: min(680px, 92vw); max-height: 84vh; display: flex; flex-direction: column;
+    position: relative; background: var(--modal-grad); border: 1px solid var(--modal-line);
+    border-radius: 18px; padding: 24px 26px 18px; box-shadow: var(--modal-shadow); }
+  #doctor .doc-title { font-size: 16.5px; font-weight: 650; margin-bottom: 6px; }
+  #doctor .doc-sub { font-size: 12px; color: var(--sub); line-height: 1.6; margin-bottom: 14px; }
+  #doctor .doc-acts { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  #doctor .doc-acts button { font-size: 12.5px; font-weight: 600; padding: 7px 14px;
+    border-radius: 9px; cursor: pointer; border: 1px solid var(--modal-line);
+    background: var(--field); color: var(--strong); font-family: inherit; }
+  #doctor .doc-acts button:disabled { opacity: .45; cursor: not-allowed; }
+  #doctor #doc-run { background: var(--save-bg); border-color: var(--save-line); color: var(--save-txt); }
+  #doctor .doc-sum { font-size: 12px; color: var(--sub); margin-left: auto; }
+  #doctor .doc-out { overflow-y: auto; min-height: 80px; font-size: 12.5px; line-height: 1.8;
+    color: var(--sub); border-top: 1px solid var(--sep); padding-top: 10px; }
+  #doctor .doc-row { margin: 4px 0; }
+  #doctor .doc-row b { font-weight: 650; }
+  #doctor .doc-hint { margin-left: 18px; color: var(--dim); opacity: .9; }
+  #doctor .doc-empty { color: var(--dim); }
 
   #about-ov { position: fixed; inset: 0; z-index: 50; display: none;
     place-items: center; background: var(--overlay); }
@@ -610,6 +673,9 @@
   #set-ov.on #set { transform: none; opacity: 1; }
   #set .st-top { position: relative; z-index: 4; background: var(--bg);
     padding: 16px 0 10px; border-bottom: 1px solid var(--sep); }
+  #set .st-warn { margin: 10px 0 0; padding: 9px 12px; border-radius: 9px; font-size: 12px;
+    line-height: 1.6; white-space: pre-wrap; background: rgba(183, 119, 31, .12);
+    border: 1px solid rgba(183, 119, 31, .38); color: var(--warn, #b7791f); }
   .st-main { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 20px;
     min-height: 0; padding-top: 12px; }
   .st-nav { display: flex; flex-direction: column; gap: 3px; margin-top: 0; min-height: 0; }
@@ -630,10 +696,14 @@
   .st-pane::-webkit-scrollbar-thumb { background: var(--tag-line); border-radius: 8px; }
   .st-pane::-webkit-scrollbar-track { background: transparent; }
   .st-pane > .st-sec:first-child { margin-top: 0; border-top: none; padding-top: 0; }
-  #set .st-close { position: absolute; top: 14px; right: 18px; z-index: 6; width: 28px; height: 28px;
+  /* 设置 / 环境诊断共用同一个关闭按钮样式 (诊断弹窗此前漏写, ✕ 挤在标题左侧) */
+  #set .st-close, #doctor .st-close {
+    position: absolute; top: 14px; right: 18px; z-index: 6; width: 28px; height: 28px;
     display: grid; place-items: center; color: var(--dim); font-size: 18px;
-    cursor: pointer; border-radius: 8px; border: none; background: none; }
-  #set .st-close:hover { color: var(--txt); background: var(--close-hover-bg); }
+    cursor: pointer; border-radius: 8px; border: none; background: none;
+    line-height: 1; font-family: inherit; padding: 0;
+    transition: color .14s, background .14s; }
+  #set .st-close:hover, #doctor .st-close:hover { color: var(--txt); background: var(--close-hover-bg); }
   .st-title { font-size: 19px; font-weight: 700; margin-bottom: 3px; }
   .st-sub { font-size: 11.5px; color: var(--dim); }
   .st-sec { font-size: 11.5px; font-weight: 650; color: var(--brand); letter-spacing: 1px;
@@ -723,13 +793,24 @@
       <nav class="rail-nav" aria-label="文档">
         <button type="button" class="r-doc" id="docs-link"><span class="dot"></span>使用文档<span class="rail-arrow">→</span></button>
       </nav>
+      <!-- 猫娘计划: 侧栏合作位 (点击用系统浏览器打开) -->
+      <a class="rail-ad" id="rail-ad" href="https://project-neko.cn/" title="合作 · 最优适配 猫娘计划">
+        <span class="ra-tag">合作</span>
+        <img class="ra-img" src="assets/neko/ad.jpg" alt="Project N.E.K.O. 猫娘计划" loading="lazy">
+        <span class="ra-body">
+          <span class="ra-t">最优适配</span>
+          <span class="ra-s">猫娘计划<i>→</i></span>
+        </span>
+      </a>
       <div class="rail-fill"></div>
       <div class="rail-label">维护</div>
       <div class="rail-meta">
-        <a id="st-env">环境自检</a>
+        <a id="st-doctor">环境诊断</a>
+        <a id="st-env">快速自检</a>
         <a id="st-engine-restart">重启引擎</a>
         <a id="st-open-log">日志目录</a>
         <a id="st-update">检查更新</a>
+        <a id="st-feedback">问题反馈</a>
         <a id="about-link">关于 ADR Studio</a>
       </div>
       <div class="rail-acct">
@@ -917,6 +998,22 @@
     </div>
   </div>
 
+  <!-- 环境诊断: 专业控制台的检测搬到这里, 由当前运行中的引擎返回报告 -->
+  <div id="doctor-ov">
+    <div id="doctor">
+      <button class="st-close" id="doc-x" title="关闭">✕</button>
+      <div class="doc-title">环境诊断</div>
+      <div class="doc-sub">检查依赖、显卡、权重、档案、端口与磁盘；可自动修复可修项。诊断来自当前运行中的引擎。</div>
+      <div class="doc-acts">
+        <button id="doc-run" type="button">一键诊断</button>
+        <button id="doc-fix" type="button" style="display:none">自动修复问题项</button>
+        <button id="doc-copy" type="button" style="display:none">复制诊断报告</button>
+        <span class="doc-sum" id="doc-sum"></span>
+      </div>
+      <div class="doc-out" id="doc-out"><div class="doc-empty">点「一键诊断」开始。</div></div>
+    </div>
+  </div>
+
   <div id="set-ov">
     <div id="set">
       <button class="st-close" id="set-x" title="关闭">✕</button>
@@ -924,6 +1021,7 @@
         <div class="st-title">全局设置</div>
         <div class="st-sub">左侧分页逐项设置；引擎相关项保存后下次启动生效。</div>
       </div>
+      <div id="st-warn" class="st-warn" style="display:none"></div>
 
       <div class="st-main">
         <nav class="st-nav" aria-label="设置分页">
@@ -947,7 +1045,8 @@
                 <span>界面主题</span>
                 <span class="st-inline">
                   <label><input type="radio" name="st-theme" value="default"> 浅蓝（默认）</label>
-                  <label><input type="radio" name="st-theme" value="classic"> 经典绿</label>
+                  <label><input type="radio" name="st-theme" value="green"> 经典绿</label>
+                  <label><input type="radio" name="st-theme" value="classic"> 经典（暗色）</label>
                   <label id="st-theme-spring" hidden><input type="radio" name="st-theme" value="spring"> 春节</label>
                 </span>
               </div>
@@ -971,7 +1070,7 @@
                 <span class="st-vol"><input type="range" id="st-notify-vol" min="0" max="100" step="5" aria-label="顶部通知音量"><b id="st-notify-vol-v">100%</b></span>
               </div>
               <div class="st-hint">音效开关与两档音量即时生效（只存在本机，不需要点保存）。</div>
-              <div class="st-hint">主题与语言只在这个设置页切换；已打开的控制台页面保存后刷新一次即可同步。</div>
+              <div class="st-hint">主题与语言保存在这里；已打开的控制台页会自动跟随切换，无需刷新。</div>
 
               <button class="st-jump" id="st-open-synth" type="button">
                 <span><b>合成默认值</b><small>控制台里的改动是临时的；这里保存的才是每次启动的默认值</small></span>
@@ -1123,6 +1222,13 @@
                     <option value="cuda">GPU (CUDA)</option>
                     <option value="cpu">CPU</option>
                   </select>
+                </span>
+              </div>
+              <div class="st-row">
+                <span>显卡选择<small style="display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px">多显卡时指定用于推理/训练的 NVIDIA 卡；MX 系列会显示显存与当前包支持情况。</small></span>
+                <span class="st-inline">
+                  <select id="st-gpu-index"><option value="">自动（引擎默认）</option></select>
+                  <span id="st-gpu-note" style="font-size:11px;color:var(--dim);line-height:1.5;max-width:280px"></span>
                 </span>
               </div>
               <div class="st-row st-input-row">
@@ -1643,6 +1749,12 @@ const ENG_TXT = {
   loading: "● 引擎预热中 · 可先进入, 首次合成会稍慢",
   stopped: "● 引擎未启动 · 首次进入需等待预热"
 };
+// 训练占用引擎时由 renderDash 置位, pollEngine 据此不再覆盖左栏文案
+let trainHoldActive = false;
+let trainHoldTxt = "";
+// 引擎加载失败 (stage=failed) 同样由 renderDash 置位, 优先于 phase 文案
+let engineFailActive = false;
+let engineFailTxt = "";
 // 状态面板: 引擎链路 + 显存/内存/合成队列/训练 (2s 与引擎状态同一轮询)
 const dashEls = {
   workmode: document.getElementById("dash-workmode"),
@@ -1742,6 +1854,7 @@ function renderChain(st) {
   const busy = !!(st && st.synth_busy);
   const loading = !!(st && st.engine_loading);
   const ready = !!(st && st.engine_ready);
+  const failed = !!(st && st.engine_stage === "failed");
   const now = Date.now();
   if (busy && !chainBusyAt) chainBusyAt = now;
   if (!busy) chainBusyAt = 0;
@@ -1764,8 +1877,10 @@ function renderChain(st) {
     : busy ? `合成中 · 并发 ${st.synth_busy} · ${((now - chainBusyAt) / 1000).toFixed(1)}s`
       + (st.queue_depth ? ` · ${st.queue_depth} 等待` : "")
     : loading ? `预热中${st.engine_stage_text ? " · " + st.engine_stage_text : st.engine_stage ? " · " + st.engine_stage : ""}`
+    : failed ? "引擎加载失败 · 可点「重启引擎」重试"
     : ready ? `链路就绪${rt && rt.stream != null ? " · 最近" + (rt.stream ? "流式" : "整段") : ""}`
     : "引擎未启动");
+  dashEls.chainTxt.title = failed ? String(st.engine_error || "") : "";
 }
 
 function renderDash(phase, st) {
@@ -1869,6 +1984,32 @@ function renderDash(phase, st) {
   }
 
   const running = state === "running" || state === "starting";
+  // 训练占用引擎 (显存让给训练) 时, 左栏明确写"训练中": 否则一直显示
+  // "引擎预热中", 用户会当成引擎卡死, 去点重启又被拒绝。
+  // 同时记下状态给 pollEngine: 否则它每 1.5s 会用 ENG_TXT 覆盖回"预热中"。
+  trainHoldActive = !!(running && !(st && st.engine_ready));
+  trainHoldTxt = trainHoldActive
+    ? "● 训练占用引擎 · 合成暂停" + (cur != null ? `（第 ${cur}/${t.epochs} 轮）` : "")
+    : "";
+  if (trainHoldActive) {
+    setTxt(eng, trainHoldTxt);
+    setCls(eng, "loading");
+  }
+  // 引擎加载失败 (stage=failed): 左栏由"预热中/未启动"改为失败态, 并弹一次
+  // 原因摘要 — 旧实现只显示"引擎未启动", 用户分不清是失败还是没启动。
+  const engStage = st && st.engine_stage;
+  engineFailActive = !!(engStage === "failed" && !trainHoldActive);
+  engineFailTxt = engineFailActive ? "● 引擎加载失败 · 可点「重启引擎」重试" : "";
+  if (engineFailActive) {
+    setTxt(eng, engineFailTxt);
+    setCls(eng, "stopped");
+    const err = String((st && st.engine_error) || "")
+      .split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 220);
+    if (err) {
+      noticeOnce("engine:" + err.slice(0, 80), "引擎加载失败: " + err, "warn",
+        "可在设置页点「重启引擎」重试");
+    }
+  }
   if (!running && dashArmTimer) dashDisarm();
   d.cancel.hidden = !running || dashStopping;
   d.trainBarWrap.hidden = !(running && Number(t.epochs) > 0 && cur != null);
@@ -1883,11 +2024,13 @@ async function pollDash(phase) {
   dashPolling = true;
   try {
     const core = window.__TAURI__.core;
-    if (phase !== "ready") {
-      dashBase = "";                 // 引擎未就绪: 地址作废, 只显示链路态
+    if (phase === "stopped") {
+      dashBase = "";                 // 引擎未启动: 地址作废, 只显示链路态
       renderDash(phase, null);
       return;
     }
+    // loading 也要取 stats: 训练占用引擎时 mock/预热态会一直停在"预热中",
+    // 看不到训练进度, 用户会误以为引擎卡死。
     // 壳侧代取 /system/stats (IPC): 不受页面 CSP / CORS / API Key 配置影响。
     // 之前页面直连 fetch 时, 一旦被拦就整块仪表盘停在初始态 (链路"无反应")。
     const st = await core.invoke("engine_stats");
@@ -2001,8 +2144,18 @@ async function pollEngine() {
   let phase;
   try {
     phase = (await window.__TAURI__.core.invoke("engine_status")).phase || "stopped";
-    eng.textContent = ENG_TXT[phase] || ENG_TXT.stopped;
-    eng.className = phase === "ready" ? "ready" : phase === "loading" ? "loading" : "stopped";
+    if (trainHoldActive && phase !== "ready") {
+      // 训练中: 左栏保持"训练占用引擎", 与 renderDash 一致
+      eng.textContent = trainHoldTxt || ENG_TXT.loading;
+      eng.className = "loading";
+    } else if (engineFailActive && phase !== "ready") {
+      // 加载失败: 不让 phase 文案把失败态刷成"预热中/未启动"
+      eng.textContent = engineFailTxt;
+      eng.className = "stopped";
+    } else {
+      eng.textContent = ENG_TXT[phase] || ENG_TXT.stopped;
+      eng.className = phase === "ready" ? "ready" : phase === "loading" ? "loading" : "stopped";
+    }
   } catch (_) {
     // IPC 调用失败不等于引擎停止 (软件重启/页面切换瞬间常见):
     // 直接跳过本轮, 不刷新 curPhase/lastPhase, 也不触发离线判定。
@@ -2031,11 +2184,20 @@ async function pollEngine() {
   pollDash(phase);
 }
 pollEngine();
-setInterval(() => { if (!document.hidden) pollEngine(); }, 1200);  // 引擎状态 1.2s 一轮, 后台/托盘不轮询
-setInterval(() => { if (!document.hidden) pollDash(curPhase); }, 600);  // 链路/资源 600ms 一轮, 合成反应更及时
-setInterval(() => {                      // 两次轮询之间也推进链路节拍 (繁忙时)
+setInterval(() => { if (!document.hidden) pollEngine(); }, 1500);  // 引擎状态 1.5s 一轮, 后台/托盘不轮询
+// 资源/链路轮询: 前台 1s 一轮 (与后端 stats 1s TTL 对齐); 窗口失焦降到 3s,
+// 启动器挂在后台时不再每秒打一次 HTTP + 重绘两张图。
+let _dashAt = 0;
+setInterval(() => {
+  if (document.hidden) return;
+  const now = Date.now();
+  if (!document.hasFocus() && now - _dashAt < 3000) return;
+  _dashAt = now;
+  pollDash(curPhase);
+}, 1000);
+setInterval(() => {                      // 两次轮询之间推进链路节拍 (纯前端重绘, 不发请求)
   if (!document.hidden && dashLastStats) renderChain(dashLastStats);
-}, 650);
+}, 1000);
 window.addEventListener("focus", pollEngine);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollEngine(); });
 
@@ -2066,11 +2228,14 @@ let stCompatLoaded = null;  // 上次加载的 compat_cpu 真值 (null=自动语
 let stPaths = {};          // app_paths 缓存 (打开日志/数据目录)
 let stLanUrl = "";         // 引擎基址 (跳转控制台设置用)
 let stApiKey = "";         // 首个非空 key (跨源跳转时携带)
+let stGpus = [];           // /system/gpus 缓存 (显卡选择下拉)
+let stGpusLoaded = false;  // 是否已成功读到显卡列表 (区分“没读到”与“确实没有”)
+let stGpuSaved = null;     // 打开设置时的已存显卡序号: 引擎未运行时保存不丢选择
 let stBaseline = "";       // 打开设置时的控件快照 (未保存提醒)
 let stThemeLoaded = "default";
 const ST_TRACK_IDS = [
   "st-lan", "st-key", "st-datadir", "st-profile", "st-autostart", "st-dlrate",
-  "st-audit", "st-wavmeta", "st-port", "st-numba", "st-device", "st-threads",
+  "st-audit", "st-wavmeta", "st-port", "st-numba", "st-device", "st-gpu-index", "st-threads",
   "st-loglevel", "st-workers", "st-cuda", "st-compat",
   "st-strength", "st-gpu", "st-streamhead", "st-splitmax", "st-autotune",
   "st-protect-settings", "st-protect-export",
@@ -2157,6 +2322,104 @@ async function fillProfiles(base, keys) {
   } catch (_) { /* 服务未就绪/网络失败: 下拉留空, 文本输入不受影响 */ }
 }
 
+/* 显卡选择: 列出引擎探测到的 NVIDIA 卡 (含 MX 系列与轮子支持级别) */
+function gpuOk(g) { return ["native", "compat", "ptx"].includes(g && g.support); }
+function gpuNote(g) {
+  if (!g) return "自动：使用引擎默认显卡";
+  const bits = [];
+  if (g.vram_gb) bits.push(g.vram_gb.toFixed(1) + " GB");
+  if (g.cc) bits.push("sm_" + String(g.cc).replace(".", ""));
+  bits.push(gpuOk(g) ? "可用" : "当前 GPU 包不支持");
+  return bits.join(" · ") + (g.reason ? "：" + g.reason : "");
+}
+function syncGpuNote() {
+  const sel = $st("st-gpu-index"), note = $st("st-gpu-note");
+  if (!sel || !note) return;
+  const g = stGpus.find(x => String(x.index) === sel.value) || (sel.value === "" ? stGpus[0] : null);
+  note.textContent = stGpus.length ? gpuNote(g) : "";
+}
+async function fillGpuSelect(base, keys, selected) {
+  const sel = $st("st-gpu-index"), note = $st("st-gpu-note");
+  sel.innerHTML = '<option value="">自动（引擎默认）</option>';
+  stGpus = [];
+  stGpusLoaded = false;
+  if (!base) { note.textContent = "引擎未运行，无法读取显卡列表"; return; }
+  const key = String(keys || "").split(",").map(k => k.trim()).find(k => k);
+  try {
+    const r = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/system/gpus",
+      key ? { headers: { "X-API-Key": key } } : undefined);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    stGpus = (await r.json()).gpus || [];
+    stGpusLoaded = true;
+    for (const g of stGpus) {
+      const o = document.createElement("option");
+      o.value = String(g.index);
+      o.textContent = "GPU " + g.index + " · " + (g.name || "NVIDIA")
+        + (g.vram_gb ? " · " + g.vram_gb.toFixed(1) + "GB" : "")
+        + (gpuOk(g) ? "" : "（不兼容）");
+      sel.appendChild(o);
+    }
+    if (selected !== undefined && selected !== null && selected !== "") {
+      sel.value = String(selected);
+    }
+    syncGpuNote();
+  } catch (e) {
+    note.textContent = "读取显卡列表失败: " + e;
+  }
+}
+
+/* 配置检查: 保存前把“过低/互相冲突”的值翻译成人话, 避免启动失败/合成异常 */
+function settingsWarnings() {
+  const w = [];
+  const num = id => { const e = $st(id); return e ? parseFloat(e.value) : NaN; };
+  const int = id => { const e = $st(id); return e ? parseInt(e.value, 10) : NaN; };
+  const gpu = num("st-gpu");
+  const strength = $st("st-strength").value;
+  const device = $st("st-device").value;
+  const gpuSel = $st("st-gpu-index").value;
+  const threads = int("st-threads");
+  const head = int("st-streamhead");
+  const split = int("st-splitmax");
+  const port = int("st-port");
+  if (isFinite(gpu) && gpu > 0 && gpu < 0.4) {
+    w.push("显存上限占比 " + gpu + " 过低，模型可能加载失败；建议 ≥ 0.5 或留空");
+  }
+  if ((strength === "max" || strength === "strong") && isFinite(gpu) && gpu > 0 && gpu < 0.5) {
+    w.push("高并发 + 低显存上限容易 OOM；建议降低并发或把显存上限调到 ≥ 0.6");
+  }
+  if (threads === 1) w.push("CPU 线程上限为 1，合成/训练会非常慢；建议留空或 ≥ 2");
+  if (isFinite(head) && head > 0 && head < 4) {
+    w.push("流式首段字数 " + head + " 过低，可能导致合成异常；建议留空或 ≥ 8");
+  }
+  if (isFinite(split) && split > 0 && split < 4) {
+    w.push("长段切片字数 " + split + " 过低，可能导致合成异常；建议留空或 ≥ 8");
+  }
+  if (isFinite(port) && port > 0 && port < 1024) {
+    w.push("服务端口 " + port + " 属于系统保留端口，可能启动失败；建议 0 或 ≥ 1024");
+  }
+  if (device === "cuda" && stGpusLoaded && !stGpus.length) {
+    w.push("已强制 GPU，但本机没有检测到 NVIDIA 显卡；启动会回退或失败");
+  }
+  if (device === "cuda" && stGpus.length) {
+    const g = stGpus.find(x => String(x.index) === gpuSel) || stGpus[0];
+    if (g && !gpuOk(g)) {
+      w.push("已强制 GPU，但 " + g.name + " 当前 GPU 包不支持；请换 CPU 或安装对应 CUDA 通道的包");
+    }
+  }
+  if (device === "cpu" && stGpus.some(g => gpuOk(g))) {
+    w.push("本机有可用 NVIDIA 显卡，但推理设备选了 CPU；合成会明显变慢");
+  }
+  return w;
+}
+function refreshSettingsWarnings() {
+  const box = $st("st-warn");
+  if (!box) return;
+  const w = settingsWarnings();
+  if (!w.length) { box.style.display = "none"; box.textContent = ""; return; }
+  box.style.display = "";
+  box.textContent = "配置检查：" + w.join("；");
+}
+
 /* 设置分页: 左侧导航切换, 只有内容区滚动 */
 function switchSetPage(page) {
   const key = (!page || page === "g-look") ? "look" : String(page).replace(/^g-/, "");
@@ -2204,6 +2467,8 @@ async function openSettings(section) {
     $st("st-audit").checked = cfg.safety_audit !== false;
     $st("st-wavmeta").checked = cfg.wav_metadata !== false;
     $st("st-device").value = (cfg.device === "cuda" || cfg.device === "cpu") ? cfg.device : "auto";
+    stGpuSaved = (cfg.gpu_index === 0 || cfg.gpu_index) ? cfg.gpu_index : null;
+    $st("st-gpu-index").value = stGpuSaved === null ? "" : String(stGpuSaved);
     $st("st-threads").value = cfg.torch_threads || "";
     $st("st-loglevel").value = cfg.log_level || "";
     $st("st-workers").value = cfg.s2_num_workers || "";
@@ -2260,6 +2525,8 @@ async function openSettings(section) {
     $st("st-protect-settings").checked = !!cfg.protect_settings;
     $st("st-protect-export").checked = !!(sv && sv.security && sv.security.protect_export);
     fillProfiles(lan?.url || "", cfg.api_key);
+    refreshSettingsWarnings();
+    fillGpuSelect(lan?.url || "", cfg.api_key, cfg.gpu_index).then(refreshSettingsWarnings);
     stBaseline = stSnapshot();
     // 快捷入口 (如「对外调用」) 直接切到对应分页
     switchSetPage(typeof section === "string" && section ? section : "look");
@@ -2284,6 +2551,10 @@ async function saveSettings() {
   const inv = window.__TAURI__?.core.invoke;
   const btn = $st("st-save");
   if (!inv) { showToast("请在 ADR Studio 桌面应用内使用"); return; }
+  const warns = settingsWarnings();
+  if (warns.length && !confirm(
+    "检测到 " + warns.length + " 项可能影响启动/合成的设置：\n\n"
+    + warns.join("\n") + "\n\n仍要保存吗？")) return;
   btn.classList.add("busy");
   try {
     const port = Math.min(Math.max(parseInt($st("st-port").value, 10) || 0, 0), 65535);
@@ -2301,6 +2572,11 @@ async function saveSettings() {
       safety_audit: $st("st-audit").checked,
       wav_metadata: $st("st-wavmeta").checked,
       device: $st("st-device").value,
+      // 读到列表才按用户选择写; 引擎未运行 (读不到列表) 时保留原值, 避免误清空
+      gpu_index: stGpusLoaded ? (() => {
+        const v = parseInt($st("st-gpu-index").value, 10);
+        return Number.isFinite(v) && v >= 0 ? v : null;
+      })() : stGpuSaved,
       torch_threads: Math.min(Math.max(parseInt($st("st-threads").value, 10) || 0, 0), 128),
       log_level: $st("st-loglevel").value,
       s2_num_workers: Math.min(Math.max(parseInt($st("st-workers").value, 10) || 0, 0), 8),
@@ -2354,9 +2630,14 @@ async function saveSettings() {
     const oldDir = $st("st-datadir").dataset.now || "";
     const moved = oldDir && cfg.data_dir && cfg.data_dir !== oldDir;
     $st("st-datadir").dataset.now = cfg.data_dir;
-    showToast(moved
+    // 训练/合成进行中不热应用设置: 只写盘, 下次重启生效。要重启必须先结束
+    // 任务 (重启按钮会二次确认), 提示里把这一点讲清楚, 避免用户以为已生效。
+    const saved = moved
       ? "已保存。档案目录已变更: 旧目录档案不会自动迁移, 请手动复制 (维护区可打开目录)"
-      : "已保存, 点顶部「重启引擎」后生效", true);
+      : "已保存。合成/训练参数需重启引擎生效；主题与语言已同步, 控制台立即跟随";
+    showToast(trainHoldActive
+      ? saved + "。当前正在训练, 重启会先结束训练"
+      : saved, true);
   } catch (e) { showToast("保存失败: " + e); }
   btn.classList.remove("busy");
 }
@@ -2375,6 +2656,15 @@ $st("st-open-synth").addEventListener("click", () => {
   location.href = stLanUrl.replace(/\/$/, "") + "/settings" + sep + q;
 });
 $st("st-compat").addEventListener("change", () => { _compatTouched = true; });
+$st("st-gpu-index").addEventListener("change", syncGpuNote);
+["st-gpu", "st-threads", "st-streamhead", "st-splitmax", "st-port", "st-device",
+ "st-gpu-index", "st-strength"].forEach(id => {
+  const e = $st(id);
+  if (e) {
+    e.addEventListener("input", refreshSettingsWarnings);
+    e.addEventListener("change", refreshSettingsWarnings);
+  }
+});
 $st("set-x").addEventListener("click", closeSettings);
 // 整页设置不再点遮罩关闭 (遮罩已铺满), 保留 Esc
 document.addEventListener("keydown", e => {
@@ -2429,14 +2719,17 @@ $st("st-reset").addEventListener("click", async () => {
   if (offlineTimer) { clearTimeout(offlineTimer); offlineTimer = null; }
   offlineNotified = true;
   try {
+    // 先让壳侧执行 (训练/合成中会被守卫拒绝); 成功后才清本地主题/语言,
+    // 否则重置失败时用户设置已被清空, 却什么都没恢复。
+    await inv("factory_reset");
     ["adr.theme", "adr.theme.prev", "adr.spring.optout", "adr_lang", "adr_api_key"].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
     // 下一次进入预热页直接显示首启向导 (factory_reset 已清 setup 标记)
     try { sessionStorage.setItem("adr.bootView", "setup"); } catch (_) {}
-    await inv("factory_reset");
   } catch (e) {
     resetting = false;
     offlineNotified = false;
-    showToast("重置失败: " + e);
+    const msg = String(e);
+    showToast(/当前正在训练|训练任务排队|合成任务正在运行/.test(msg) ? msg : "重置失败: " + msg);
   }
 });
 $st("st-open-data").addEventListener("click", () => {
@@ -2492,18 +2785,69 @@ $st("st-env").addEventListener("click", async () => {
   }
 });
 $st("st-engine-restart").addEventListener("click", async () => {
-  if (!confirm("重启合成引擎？会退出并重新启动整个应用，重新加载模型（约 30–60 秒），期间合成请求会失败。\n显存上限/推理设备/线程数等设置将在重启后生效。")) return;
   const a = $st("st-engine-restart");
   const inv = window.__TAURI__?.core.invoke;
+  // 先刷新一次引擎地址: 页面停留久了可能拿到旧值/空值 (旧实现直接报
+  // "引擎未运行, 无法重启", 用户就卡死在无入口状态)。
+  let base = stLanUrl;
+  if (!base && inv) {
+    try { base = (await inv("lan_info"))?.url || ""; } catch (_) { base = ""; }
+    stLanUrl = base;
+  }
+  // 训练/合成进行中禁止重启 (2026-12-06): 重启会杀 sidecar 与训练子进程树,
+  // 训练进度直接丢失。旧实现提供「结束训练并重启」, 但训练收尾/门禁把服务
+  // 饿住时状态查询会超时, 前端与壳侧守卫都可能 fail-open —— 现在改为硬拦截,
+  // 用户必须先在控制台停止训练。壳侧还会读本地 train_state.json 二次兜底。
+  let training = null;
+  if (base) {
+    try {
+      const ac = new AbortController();
+      const to = setTimeout(() => ac.abort(), 4000);
+      let r;
+      try {
+        r = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/train/status", {
+          headers: stApiKey ? { "X-API-Key": stApiKey } : {},
+          signal: ac.signal,
+        });
+      } finally { clearTimeout(to); }
+      if (r.ok) {
+        const j = await r.json();
+        if (j.state === "running" || j.state === "starting") training = j;
+      }
+    } catch (_) { /* 查询超时/失败: 交给壳侧本地状态文件守卫兜底 */ }
+  }
+  if (training) {
+    const stage = training.stage ? `（${training.stage}）` : "";
+    showToast(`训练进行中${stage}，已阻止重启。请先在控制台停止训练，等训练结束后再重启引擎`);
+    return;
+  }
+  // 合成进行中: 重启会打断当前请求 — 直接拦截, 不做静默中断。
+  let busyTxt = "";
+  if (base) {
+    try {
+      const hr = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/health", {
+        headers: stApiKey ? { "X-API-Key": stApiKey } : {},
+      });
+      if (hr.ok) {
+        const h = await hr.json();
+        const busy = Number(h.synth_busy) || 0;
+        const queued = Number(h.queue_depth) || 0;
+        if (busy || queued) {
+          busyTxt = `当前有 ${busy} 个合成任务正在运行`
+            + (queued ? `、${queued} 个排队` : "");
+        }
+      }
+    } catch (_) { /* 查不到: 壳侧 busy_reason 会再检查一次 */ }
+  }
+  if (busyTxt) {
+    showToast(busyTxt + "，已阻止重启。请等合成结束后再重启引擎");
+    return;
+  }
+  if (!confirm("重启合成引擎？会退出并重新启动整个应用，重新加载模型（约 30–60 秒），期间合成请求会失败。\n显存上限/推理设备/线程数等设置将在重启后生效。")) {
+    return;
+  }
   a.textContent = "重启中…";
   try {
-    // 先刷新一次引擎地址: 页面停留久了可能拿到旧值/空值 (旧实现直接报
-    // "引擎未运行, 无法重启", 用户就卡死在无入口状态)。
-    let base = stLanUrl;
-    if (!base && inv) {
-      try { base = (await inv("lan_info"))?.url || ""; } catch (_) { base = ""; }
-      stLanUrl = base;
-    }
     if (!base) {
       // 后端不可达: 走壳侧预热流程把引擎重新拉起来
       if (!inv) { showToast("引擎未运行, 请重新打开 ADR Studio"); return; }
@@ -2514,15 +2858,6 @@ $st("st-engine-restart").addEventListener("click", async () => {
     // 2026-11-28: 显存上限/推理设备/线程数/数据目录都是 sidecar 启动时注入的
     // 环境变量, 进程内 /engine/restart 读不到新值 (改完点重启必复现同一报错)。
     // 桌面端一律走壳侧完整重启 (杀 sidecar → 重新注入 env → 重新预热)。
-    // 训练进行中不动后端, 否则 taskkill 进程树会把训练一起杀掉。
-    let training = false;
-    try {
-      const t = await fetch(base.replace(/\/$/, "") + "/api/adr/v1/train/status", {
-        headers: stApiKey ? { "X-API-Key": stApiKey } : {},
-      });
-      if (t.ok) training = (await t.json()).state === "running";
-    } catch (_) { /* 查不到就按空闲处理, 与旧行为一致 */ }
-    if (training) { showToast("训练进行中, 重启会中断训练, 请先停止训练"); return; }
     if (inv) {
       // 发布版: 整软件退出并重新拉起 (环境变量、页面资源全部重新加载)。
       // 开发模式下后端返回 "dev" — 页面来自 vite dev server, 整机重启会脱离
@@ -2542,12 +2877,110 @@ $st("st-engine-restart").addEventListener("click", async () => {
     if (!r.ok) throw new Error("HTTP " + r.status);
     showToast("引擎已重启, 后台重新预热中", true);
   } catch (e) {
-    showToast("重启失败: " + e);
+    const msg = String(e);
+    // 壳侧守卫也会拦 (前端查询超时的兜底): 直接展示中文原因, 不套"重启失败"
+    showToast(/当前正在训练|训练任务排队|合成任务正在运行/.test(msg) ? msg : "重启失败: " + msg);
   } finally {
     a.textContent = "重启引擎";
   }
 });
 $st("st-update").addEventListener("click", () => runUpdateCheck(true));
+$st("st-feedback").addEventListener("click", async () => {
+  const url = "https://docs.qq.com/form/page/DSkhyWHJnS0ZUa1ZB";
+  const inv = window.__TAURI__?.core.invoke;
+  if (!inv) { try { window.open(url, "_blank"); } catch (_) {} return; }
+  try { await inv("open_path", { path: url }); }
+  catch (e) { showToast("打开反馈页失败: " + e); }
+});
+// 侧栏猫娘计划小广告: 桌面壳内用系统浏览器打开, 浏览器直开走新标签页
+document.getElementById("rail-ad").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const url = "https://project-neko.cn/";
+  const inv = window.__TAURI__?.core.invoke;
+  if (!inv) { try { window.open(url, "_blank", "noopener"); } catch (_) {} return; }
+  try { await inv("open_path", { path: url }); }
+  catch (_) { try { window.open(url, "_blank", "noopener"); } catch (__) {} }
+});
+
+/* ---- 环境诊断 (专业控制台 → 启动器维护区) ---- */
+const docOv = document.getElementById("doctor-ov");
+let lastDoctor = null;
+function docEl(id) { return document.getElementById(id); }
+function renderDoctor(rep) {
+  lastDoctor = rep;
+  const icon = { ok: "✓", warn: "!", fail: "✗", fixed: "⟳", info: "·" };
+  const color = { ok: "var(--ok)", warn: "var(--warn)", fail: "var(--err)",
+    fixed: "var(--brand)", info: "var(--sub)" };
+  const checks = rep.checks || [];
+  docEl("doc-out").innerHTML = checks.length ? checks.map(c => {
+    let row = '<div class="doc-row"><b style="color:' + (color[c.status] || "inherit") + '">'
+      + "[" + (icon[c.status] || "?") + "] " + stEsc(c.name) + "</b> — " + stEsc(c.detail);
+    if (c.hint && (c.status === "warn" || c.status === "fail")) {
+      row += '<div class="doc-hint">↳ ' + stEsc(c.hint) + "</div>";
+    }
+    return row + "</div>";
+  }).join("") : '<div class="doc-empty">没有检查项。</div>';
+  const s = rep.summary || {};
+  docEl("doc-sum").textContent = "正常 " + (s.ok || 0) + " · 警告 " + (s.warn || 0)
+    + " · 失败 " + (s.fail || 0) + (s.fixed ? " · 已修复 " + s.fixed : "");
+  docEl("doc-fix").style.display = (s.warn || s.fail) ? "" : "none";
+  docEl("doc-copy").style.display = "";
+}
+async function doctorBase() {
+  const inv = window.__TAURI__?.core.invoke;
+  if (!inv) throw new Error("请在 ADR Studio 桌面应用内使用");
+  if (!stLanUrl) {
+    try { stLanUrl = (await inv("lan_info"))?.url || ""; } catch (_) { stLanUrl = ""; }
+  }
+  if (!stLanUrl) throw new Error("引擎还没启动，请稍后再试");
+  if (!stApiKey) {
+    const cfg = await inv("load_shell_settings");
+    stApiKey = String(cfg?.api_key || "").split(",").map(k => k.trim()).find(Boolean) || "";
+  }
+  return stLanUrl.replace(/\/$/, "");
+}
+async function runDoctor(fix) {
+  const run = docEl("doc-run"), fixBtn = docEl("doc-fix");
+  run.disabled = true;
+  if (fix) fixBtn.disabled = true;
+  docEl("doc-sum").textContent = "诊断中…";
+  docEl("doc-out").innerHTML = '<div class="doc-empty">正在检查依赖、显卡、权重与磁盘…</div>';
+  try {
+    const base = await doctorBase();
+    const r = await fetch(base + "/api/adr/v1/system/doctor" + (fix ? "?fix=true" : ""), {
+      headers: stApiKey ? { "X-API-Key": stApiKey } : {},
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    renderDoctor(await r.json());
+    if (fix) showToast("自动修复完成", true);
+  } catch (e) {
+    docEl("doc-sum").textContent = "";
+    docEl("doc-out").innerHTML = '<div class="doc-empty">诊断失败: ' + stEsc(String(e)) + "</div>";
+    showToast("环境诊断失败: " + e);
+  }
+  run.disabled = false;
+  fixBtn.disabled = false;
+}
+async function copyDoctor() {
+  if (!lastDoctor) return;
+  const text = JSON.stringify(lastDoctor, null, 2);
+  try { await navigator.clipboard.writeText(text); }
+  catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  showToast("诊断报告已复制", true);
+}
+document.getElementById("st-doctor").addEventListener("click", () => {
+  docOv.classList.add("on");
+  runDoctor(false);
+});
+docEl("doc-x").addEventListener("click", () => docOv.classList.remove("on"));
+docOv.addEventListener("click", e => { if (e.target === docOv) docOv.classList.remove("on"); });
+docEl("doc-run").addEventListener("click", () => runDoctor(false));
+docEl("doc-fix").addEventListener("click", () => runDoctor(true));
+docEl("doc-copy").addEventListener("click", copyDoctor);
 $st("st-copy-url").addEventListener("click", () => {
   const url = $st("st-lan-url").textContent;
   if (url && url !== "引擎未运行") {
@@ -2835,8 +3268,8 @@ runUpdateCheck(false);
       text: "选声音 → 输文字 → 点生成。首次合成会多等几秒准备模型，之后几个控制台之间切换都是秒级。" },
     { sel: ".card.pro", title: "要精细控制就用专业台",
       text: "训练曲线、模型库、批量合成与全参数调试都在这里；想对外提供 API，到「设置 → 调用与网络」打开局域网调用即可。" },
-    { sel: ".rail-meta", title: "出问题先点环境自检",
-      text: "自检会区分「必需项」和「可选组件」，模型没下载不会再被当成报错。日志目录与重启引擎也在这里。" }
+    { sel: ".rail-meta", title: "出问题先点环境诊断",
+      text: "诊断会区分「必需项」和「可选组件」，模型没下载不会再被当成报错，还能一键修复与复制报告；快速自检、日志目录与重启引擎也在这里。" }
   ];
   let i = 0, prevEl = null;
   elDots.innerHTML = steps.map(() => "<i></i>").join("");

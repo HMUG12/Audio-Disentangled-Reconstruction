@@ -502,6 +502,39 @@ body[data-adr-page="loading"] .hint { margin-top: 24px; }
   .adr-docs-head { min-height: 52px; }
 }
 
+/* ── 最低窗口 / 短视口 (1366×768@125% 工作区 ≈ 1093×582) ────────────────
+ * 小屏下窗口由 windows.rs 收敛到工作区内; 这里压缩留白与固定高度,
+ * 保证三个控制台在 1040×520 一类尺寸下横向不裁切、主操作尽量少滚动。 */
+@media (max-width: 1040px) {
+  body[data-adr-page] header.adr-topbar { padding: 0 16px; gap: 8px; }
+  body[data-adr-page] header.adr-topbar .adr-brand small { display: none; }
+  /* 导航可横向滑动, 让品牌/返回/文档永远留在可视区 */
+  body[data-adr-page] .adr-topnav {
+    flex: 1 1 auto; min-width: 0; margin-left: 10px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  body[data-adr-page] .adr-topnav::-webkit-scrollbar { display: none; }
+  body[data-adr-page] .adr-subnav { padding: 0 16px; }
+}
+@media (max-height: 700px) {
+  body[data-adr-page] header.adr-topbar { min-height: 52px; padding: 0 16px; }
+  body[data-adr-page="call"] header.adr-topbar { min-height: 50px; }
+  body[data-adr-page] .adr-subnav { top: 52px; }
+  body[data-adr-page] .adr-subnav nav button { padding: 9px 14px; }
+  body[data-adr-page="pro"] main { padding: 14px 18px 36px; }
+  body[data-adr-page] .panel { padding: 14px 16px 13px; margin-bottom: 12px; }
+  body[data-adr-page] .panel > h2 { margin-bottom: 10px; }
+  body[data-adr-page="pro"] .curvewrap canvas { height: 150px; }
+  body[data-adr-page="call"] main.cols { padding: 12px 16px 32px; gap: 12px; }
+  body[data-adr-page="call"] .panel { padding: 13px 15px 12px; margin-bottom: 10px; }
+  body[data-adr-page="call"] pre#code { max-height: 230px; }
+  body[data-adr-page="call"] textarea { min-height: 62px; }
+  body[data-adr-page="easy"] .wrap { padding: 12px 16px 40px; }
+  body[data-adr-page="easy"] .steps { margin: 4px 0 16px; }
+  body[data-adr-page="easy"] .card { padding: 22px 24px 24px; }
+  body[data-adr-page="easy"] .vc { padding: 16px 14px; }
+}
+
 /* ── 轻量 tooltip (纯 CSS, 元素加 data-tip 即用) ─────────────────────── */
 body[data-adr-page] [data-tip] { position: relative; }
 body[data-adr-page] [data-tip]::after {

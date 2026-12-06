@@ -238,6 +238,11 @@
   <div id="engErrD" style="color:var(--txt);font-size:13px;margin-top:5px;white-space:pre-wrap;word-break:break-word"></div>
   <div id="engErrH" style="color:var(--sub);font-size:12.5px;margin-top:5px"></div>
 </div>
+<!-- 训练占用引擎: 不是故障, 显存按设计让给训练; 训练结束自动恢复合成 -->
+<div id="trainHold" style="display:none;margin:0 26px 16px;padding:12px 16px;border:2px solid var(--amber);border-radius:14px;background:rgba(245,158,11,.08);line-height:1.65">
+  <b id="trainHoldT" style="color:var(--amber);font-size:14.5px"></b>
+  <div id="trainHoldD" style="color:var(--txt);font-size:13px;margin-top:5px"></div>
+</div>
 
 <div class="wrap">
 
@@ -412,6 +417,35 @@ function toast(msg) {
   clearTimeout(toastT);
   toastT = setTimeout(() => t.className = "toast", 3400);
 }
+/* 统一二次确认: 壳内 (WebView2) 原生 confirm 不可靠 — 优先 ADRUI 壳内模态,
+   组件未就绪时退回原生 confirm (浏览器直开场景)。 */
+function okConfirm(text, danger) {
+  if (window.ADRUI) {
+    return ADRUI.confirm({
+      title: I.lang === "en" ? "Please confirm" : "请确认",
+      body: adrEsc(text).replace(/\n/g, "<br>"), danger: !!danger });
+  }
+  return Promise.resolve(confirm(text));
+}
+/* 壳内 (WebView2) 原生 prompt 不可靠: 密码输入走 ADRUI 密码模态, 组件未就绪退回原生 */
+async function askPassword(ask) {
+  if (!window.ADRUI) return prompt(ask) || "";
+  const input = document.createElement("input");
+  input.type = "password";
+  input.autocomplete = "current-password";
+  input.style.cssText = "width:100%;padding:9px 12px;border-radius:9px;" +
+    "border:1px solid var(--field-line,#CFE3FA);background:var(--field,#FFF);" +
+    "color:var(--txt,#1A202C);outline:none;font:inherit;";
+  const ok = await ADRUI.modal({
+    title: ask,
+    body: input,
+    actions: [
+      { text: I.lang === "en" ? "Cancel" : "取消", value: null },
+      { text: I.lang === "en" ? "OK" : "确定", value: "ok", primary: true }
+    ]
+  });
+  return ok === "ok" ? input.value : "";
+}
 async function jf(url, opts) {
   const o = Object.assign({}, opts || {});
   o.headers = hdr(o.headers);
@@ -461,6 +495,20 @@ async function pollEngine() {
     const h = await jf("/api/adr/v1/health");
     const bad = h.engine_stage === "failed" || h.engine_stalled;
     $("engErr").style.display = bad ? "" : "none";
+    // 训练进行中: 引擎必然未就绪但有明确原因, 单独提示 (不按故障处理)
+    let tr = null;
+    if (!bad && !h.engine_ready) {
+      try { tr = await jf("/api/adr/v1/train/status"); } catch (_) { /* 查不到就不提示 */ }
+    }
+    const hold = !!(tr && (tr.state === "running" || tr.state === "starting"));
+    $("trainHold").style.display = hold ? "" : "none";
+    if (hold) {
+      const total = Math.max(tr.epochs || 8, 1);
+      const done = Array.isArray(tr.gate_curve) ? tr.gate_curve.length : 0;
+      $("trainHoldT").textContent = I.t("easy.train_hold_title");
+      $("trainHoldD").textContent = I.t("easy.train_hold_msg",
+        { n: Math.min(done + 1, total), total }) + (tr.stage ? " · " + tr.stage : "");
+    }
     if (!bad) return;
     $("engErrT").textContent = I.t(h.engine_stalled ? "easy.eng_stall_title" : "easy.eng_err_title");
     $("engErrD").textContent = h.engine_error || h.engine_stage_text || "";
@@ -803,13 +851,31 @@ $("rVoice").onclick = () => showStep(1);
 /* 批次91: 音色包 (.adrvoice) 导入/导出 — 备份与换机搬家 */
 $("vExportBtn").onclick = async () => {
   if (!selected) { toast(I.t("easy.pkg_pick_first")); return; }
-  if (!confirm(I.t("easy.pkg_export_confirm", { name: selected }))) return;
+  if (!await okConfirm(I.t("easy.pkg_export_confirm", { name: selected }))) return;
   toast(I.t("easy.pkg_exporting"));
   try {
     const ctrl = new AbortController();
     const kill = setTimeout(() => ctrl.abort(), 600000);
-    const r = await fetch(api("/api/adr/v1/profiles/" + encodeURIComponent(selected) + "/export"),
-                          { signal: ctrl.signal, headers: hdr() });
+    const exportUrl = api("/api/adr/v1/profiles/" + encodeURIComponent(selected) + "/export");
+    const doFetch = (pwd) => {
+      const hs = hdr();
+      if (pwd) hs["X-ADR-Password"] = pwd;
+      return fetch(exportUrl, { signal: ctrl.signal, headers: hs });
+    };
+    let r = await doFetch("");
+    // 导出保护: 每次导出都要验本机账号密码
+    if (r.status === 403) {
+      let code = "";
+      try { const j = await r.clone().json(); code = j.code || ""; } catch (_) {}
+      if (code === "password_required" || code === "password_invalid") {
+        const ask = I.lang === "en"
+          ? "Enter the local account password (export protection):"
+          : "请输入本机账号密码（导出保护）：";
+        const pwd = await askPassword(ask);
+        if (!pwd) { clearTimeout(kill); toast(I.t("easy.pkg_export_fail", { msg: "cancelled" })); return; }
+        r = await doFetch(pwd);
+      }
+    }
     clearTimeout(kill);
     if (!r.ok) {
       let m = "HTTP " + r.status;
@@ -847,12 +913,12 @@ $("vImportFile").onchange = async () => {
   try {
     let { ok, j } = await doImport(false);
     if (!ok && (j.message || "").includes("档案已存在")
-        && confirm(j.message + "\n" + I.t("easy.pkg_confirm_overwrite"))) {
+        && await okConfirm(j.message + "\n" + I.t("easy.pkg_confirm_overwrite"))) {
       ({ ok, j } = await doImport(true));
     }
     // 批次88 (SEC-05): 权重被其它档案共用 → 二次确认才带 force 重试
     if (!ok && (j.message || "").includes("将影响")
-        && confirm(j.message + "\n" + I.t("easy.pkg_confirm_shared"))) {
+        && await okConfirm(j.message + "\n" + I.t("easy.pkg_confirm_shared"), true)) {
       ({ ok, j } = await doImport(true, true));
     }
     if (!ok) { toast(j.message || I.t("easy.pkg_import_fail")); return; }

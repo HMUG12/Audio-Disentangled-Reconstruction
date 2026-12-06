@@ -94,10 +94,18 @@ fn stage_label(st: &str) -> &'static str {
 
 /// 读 /health 的引擎状态: Some((engine_ready, engine_loading)); None = 不可达。
 /// 用于"进控制台前先确认引擎是否真的加载好", 避免落在"引擎未加载"的控制台。
+/// 2026-12-05: 超时 2s→4s — 合成压测实测 /health 负载下最大 2052ms,
+/// 2s 会把忙而未死的引擎误判为不可达 (见 probe_console_health 注释)。
 pub(crate) fn engine_ready_state(base: &str) -> Option<(bool, bool)> {
+    engine_ready_state_timeout(base, Duration::from_secs(4))
+}
+
+/// 带超时的 /health 探活 (2026-12-06): 训练收尾/大合成会把服务饿到十几秒,
+/// 短探活全失败时用长超时再确认一次, 避免把活进程误判为死进程并冷启动杀掉。
+pub(crate) fn engine_ready_state_timeout(base: &str, timeout: Duration) -> Option<(bool, bool)> {
     let url = format!("{}/api/adr/v1/health", base.trim_end_matches('/'));
     let body = ureq::get(&url)
-        .timeout(Duration::from_secs(2))
+        .timeout(timeout)
         .call()
         .ok()?
         .into_string()
@@ -371,7 +379,9 @@ fn prewarm_flow_inner(app: AppHandle) {
     }
     // 批次102: 本机账号登录门禁 — 登录前移到预热页首屏 (壳一启动就弹),
     // 登录成功前不放行导航; 引擎已在后台预热, 登录期间不浪费时间。
-    if !account::logged_in() {
+    // 免密令牌在启动期已由 lib.rs 恢复; 这里再兜一次, 防止页面脚本异常
+    // 没有调用 account_info 时永久卡在登录门禁。
+    if !account::logged_in() && !account::try_auto_login() {
         eval_prewarm(&window, "kernel", "引擎已就绪, 请登录本机账号后进入启动器");
         loop {
             if SHUTTING_DOWN.load(Ordering::Relaxed) {

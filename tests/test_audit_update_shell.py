@@ -69,7 +69,10 @@ def test_prewarm_shows_failure_reason():
 def test_build_runtime_writes_variant_marker():
     src = BUILD_RUNTIME.read_text(encoding="utf-8")
     assert "BUILD_VARIANT.txt" in src
-    assert 'if ($AllowCuda) { "gpu" } else { "cpu" }' in src
+    # 三包口径: cpu / gpu(cu130) / gpu-cu126(旧卡), 标记同时写进 runtime 根
+    assert '$variantTag = if (-not $AllowCuda)' in src
+    assert '"gpu-$CudaChannel"' in src
+    assert 'CUDA_CHANNEL.txt' in src
 
 
 # ===== Python 侧: 失败原因摘要 =====

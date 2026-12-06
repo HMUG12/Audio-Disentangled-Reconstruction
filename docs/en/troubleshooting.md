@@ -6,7 +6,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 2. Read the tail of `logs/server.log` in your data folder, plus the training or synthesis log in the Pro console.
 3. Open `http://127.0.0.1:9881/api/adr/v1/health` and check `engine_ready`, `engine_stage`, and `engine_error`.
 
-> When filing an issue, include: ADR version, installer variant (CPU / GPU), Windows version, GPU model, the last 50 lines of `server.log`, and the diagnostic report. Never post API keys or private audio publicly.
+> When filing an issue, include: ADR version, installer variant (CPU / GPU cu130 / GPU cu126), Windows version, GPU model, the last 50 lines of `server.log`, and the diagnostic report. Never post API keys or private audio publicly.
 
 ---
 
@@ -81,6 +81,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 **Cause**
 
 - The **CPU installer** is installed; it has no CUDA runtime.
+- The GPU package is installed, but the GPU generation does not match its CUDA channel (the cu130 package has no Pascal/Volta support; P106, GTX 10 series, MX150/250/350 and V100 need the cu126 legacy package).
 - The NVIDIA driver is too old, or the GPU is unsupported by the installed CUDA build.
 - The GPU is full because of a game, hardware-accelerated browser, or another GPT-SoVITS service.
 - The 8 GB recipe is too large for a 4 GB card, or the input text/audio is too long.
@@ -88,7 +89,9 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 
 **Fix**
 
-1. Check `runtime\BUILD_VARIANT.txt` in the install directory. It should say `gpu`; if not, install the GPU package.
+1. Check `runtime\BUILD_VARIANT.txt` in the install directory: `gpu` (cu130), `gpu-cu126` (legacy cu126), or `cpu`. If it is not the right GPU package, install the matching one.
+   - The three installers are `ADR-Studio-<version>-x64-setup.exe` (CPU), `-x64-gpu-setup.exe` (cu130) and `-x64-gpu-cu126-setup.exe` (legacy cu126).
+   - If the launcher shows “GPU package but no NVIDIA GPU”, the machine has no NVIDIA driver—use the CPU package. If an NVIDIA card exists but the overview falls back to CPU, the card generation probably does not match this package; switch to the other GPU package. All three install in place and keep your voices and models.
 2. Run `nvidia-smi`. It should work and show a reasonably recent CUDA version; update the NVIDIA driver if needed.
 3. Close other GPU-heavy programs and retry.
 4. Switch training to the **4 GB recipe** (batch 1, clips ≤10 s), or reduce epochs.
@@ -156,6 +159,43 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 6. Keep the **quality gate** on (auto-stop at similarity 0.80) instead of piling on epochs.
 7. A failed run does not destroy existing profiles. Retry, or roll back to the previous weight version.
 8. Attach the tail of the training log to your issue — it usually names the failing stage.
+
+### Why restarting, resetting, updating, or retrying prewarm is blocked during training or synthesis
+
+**Symptom**
+
+- While training or synthesizing, **Restart engine / Factory reset / Install update / Retry prewarm** is blocked, with a message like “training is running” or “a synthesis task is running, action blocked”.
+- These buttons used to work, but now do nothing, or the training run vanishes after clicking them.
+
+**Cause**
+
+- All of these actions shut down the local service (sidecar) and the training process tree it started. Unfinished training progress exists only in the running process, so it is lost when the process ends.
+- The desktop shell first reads `output/train_state.json` (a file-based snapshot of the training state) in the data folder, then checks the local service's training / synthesis state. It blocks the action whenever training or synthesis is active, without relying on a single network request that might time out.
+
+**Fix**
+
+1. Click **■ Stop** in **Pro → Voice cloning**, or wait for the current synthesis to finish.
+2. Wait until the console shows idle, then restart / reset / update / retry prewarm.
+3. If you really need to upgrade drivers or the installer, stop training first. A failed run does not damage existing profiles; you can train again later.
+
+### Handling an abnormal training exit (crash / killed / power loss)
+
+**Symptom**
+
+- The app was closed, the sidecar crashed, or the PC lost power while training. On the next start, the training panel shows “Last training was interrupted” and a one-time notice.
+- The state is not “completed”; only partial files may remain in the output folder.
+
+**Cause**
+
+- A training process crash or external kill, a sidecar or shell crash, or a power loss prevents training from finishing cleanly.
+- On startup the service reads `output/train_state.json`. If it still says running / starting, the run is treated as interrupted and marked failed.
+
+**Fix**
+
+1. Check the log paths in the notice: service logs are in the data folder's `logs/` (`adr.log`, `server.log`); the full log for that run is under `logs/train/` (named `<experiment>_<time>.log`). The `[recover]` line in the startup log records the interrupted stage and whether a leftover process was reaped.
+2. On startup the service reaps any leftover `output/train.pid` process (if still alive) to free VRAM; you normally do not need to kill it manually.
+3. Fix the cause (VRAM, audio, disk space) and start training again from the Pro console. Existing profiles and weights are unaffected.
+4. The notice appears only once: after you acknowledge it, the state is written back to `train_state.json` and is not shown again.
 
 ---
 
@@ -322,6 +362,6 @@ Collect the following — it covers most cases:
 2. The last 50 lines of `logs/server.log` (remove API keys and usernames from paths first).
 3. The full JSON from `/api/adr/v1/health`.
 4. The exact action, time, and whether it reproduces reliably.
-5. Installer variant (CPU / GPU), version, and the contents of `runtime\BUILD_VARIANT.txt`.
+5. Installer variant (CPU / GPU cu130 / GPU cu126), version, and the contents of `runtime\BUILD_VARIANT.txt`.
 
 Then search [GitHub Issues](https://github.com/HMUG12/Audio-Disentangled-Reconstruction/issues) for an existing report. If none matches, open a new one with the information above.

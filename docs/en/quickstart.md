@@ -4,14 +4,21 @@ ADR Studio is a local voice-cloning and text-to-speech workbench. You record or 
 
 ## 1. Install
 
-Two Windows installers are available:
+Three Windows installers are available:
 
-| Package | Use when |
-| --- | --- |
-| **CPU** | No NVIDIA GPU, or you only need inference |
-| **GPU (CUDA)** | NVIDIA GPU; faster inference and required for training |
+| Package | File name | Use when |
+| --- | --- | --- |
+| **CPU** | `ADR-Studio-1.3.2-x64-setup.exe` | No NVIDIA GPU, or you are unsure |
+| **GPU (cu130)** | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | RTX 20/30/40/50, GTX 16, T4, A10, A100, H100 and newer |
+| **GPU legacy (cu126)** | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | GTX 10 series, MX150/250/350, P106/P104/P102, V100 and other Pascal/Volta/Maxwell cards |
 
-Both packages share the same AppId, so you can switch between them in place. Your voice profiles and downloaded base models are preserved.
+How to choose:
+
+- No NVIDIA GPU: use **CPU**.
+- NVIDIA GPU of unknown generation: start with **GPU (cu130)**. After installing, check **Settings → Inference device** or the console overview; if it falls back to CPU, switch to the **legacy (cu126)** package.
+- Known older card (GTX 10 series, MX series, P106, etc.): use the **legacy (cu126)** package directly.
+
+All three packages share the same AppId, so you can switch between them in place. Your voice profiles and downloaded base models are preserved; the installer removes the previous Python runtime tree so CUDA libraries from different channels never mix. The first wizard page states which package you are installing and which GPUs it targets.
 
 1. Download the installer from the Releases page and verify its SHA256 against the published value.
 2. Run it. Installation is per-user and does not require administrator rights.

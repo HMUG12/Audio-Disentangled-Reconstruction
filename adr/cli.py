@@ -630,12 +630,13 @@ def train(
         apply_lora(model, lora_cfg)
     if qlora:
         import torch
+        from adr.core.device import cuda_callable
         from adr.training.efficient import is_bnb_available, quantize_4bit
         if not is_bnb_available():
             log.error("--qlora 需要 bitsandbytes: pip install bitsandbytes")
             sys.exit(1)
-        if not torch.cuda.is_available():
-            log.error("--qlora 需要 CUDA (bnb 4bit matmul 不支持 CPU), 请改用 --lora")
+        if not cuda_callable():
+            log.error("--qlora 需要可用的 CUDA (bnb 4bit matmul 不支持 CPU), 请改用 --lora")
             sys.exit(1)
         # 先上 CUDA 再量化 (bnb 标准 workflow: .to(device) 触发量化)
         model = model.cuda()

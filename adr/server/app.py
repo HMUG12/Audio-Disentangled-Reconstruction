@@ -230,11 +230,19 @@ def create_app(engine=None) -> FastAPI:
         if engine is None:
             # F11: 上次 sidecar 崩溃可能留下独立进程组的训练, 先回收再预热
             # (否则孤儿继续占 GPU, 预热/训练都会 OOM)。
+            killed = False
             try:
-                console.reap_orphan_train()
+                killed = console.reap_orphan_train()
             except Exception:
                 logging.getLogger("adr").warning(
                     "回收遗留训练进程失败", exc_info=True)
+            # 训练状态文件若停在 running/starting, 说明上次是异常退出 —
+            # 标成 failed 并在日志里留下说明, 前端训练页可提示用户。
+            try:
+                console.recover_train_state(killed)
+            except Exception:
+                logging.getLogger("adr").warning(
+                    "恢复上次训练状态失败", exc_info=True)
             threading.Thread(target=_prewarm_gsv, args=(default_profile,),
                              daemon=True, name="adr-prewarm").start()
             # 批次90 (R3-LIFE-01): 兜底 — 非 uvicorn 优雅退出路径 (异常/直接

@@ -91,17 +91,24 @@ def client(engine, monkeypatch):
 
 @pytest.fixture
 def voice_dir(tmp_path, monkeypatch):
-    """假档案库: demo 档案 (ref.wav + meta.json), monkeypatch VOICES_DIR。"""
+    """假档案库: demo 档案 (ref.wav + meta.json), monkeypatch VOICES_DIR。
+
+    meta 里保持真实档案的相对名写法 (SoVITS_weights_v2/demo.pth), 并把
+    _weight_roots 指到 tmp 使其可解析 — 档案权重缺失现在会在入口被拦截为
+    中文 400 (v2_compat._resolve_profile), 夹具必须提供真实存在的权重文件。
+    """
     from adr.models import voice_library
     vd = tmp_path / "voices"
     (vd / "demo").mkdir(parents=True)
     (vd / "demo" / "ref.wav").write_bytes(b"RIFF0000WAVEfmt ")  # 内容不校验
+    (vd / "demo.pth").write_bytes(b"stub")
     (vd / "demo" / "meta.json").write_text(json.dumps({
         "name": "demo", "prompt_text": "参考文本",
         "t2s_weights": None, "vits_weights": "SoVITS_weights_v2/demo.pth",
         "rvc_weights": None, "rvc_index": None, "style": "平静",
         "created_at": "2026-01-01 00:00:00"}), encoding="utf-8")
     monkeypatch.setattr(voice_library, "VOICES_DIR", vd)
+    monkeypatch.setattr(voice_library, "_weight_roots", lambda: [vd])
     return vd
 
 
@@ -285,7 +292,9 @@ def test_v2_profile_resolution(client, engine, voice_dir):
     assert call["ref_audio"].endswith("demo\\ref.wav") or \
            call["ref_audio"].endswith("demo/ref.wav")
     assert call["prompt_text"] == "参考文本"
-    assert call["vits_weights"] == "SoVITS_weights_v2/demo.pth"
+    # 档案里的相对权重名被 resolve_weights 解析为绝对路径 (夹具 _weight_roots=[vd]);
+    # 解析不到时保留原名并在入口报中文 400 (缺失拦截), 不再带病进引擎。
+    assert call["vits_weights"].endswith("demo.pth")
     assert call["t2s_weights"] is None
 
 

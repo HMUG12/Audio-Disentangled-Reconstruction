@@ -39,7 +39,15 @@ https://adr-studio.pages.dev/update.json
       "url": "https://huggingface.co/<repo>/resolve/main/ADR-Studio-1.4.0-x64-gpu-setup.exe?download=true",
       "fallback_url": "https://<123云盘直链>/ADR-Studio-1.4.0-x64-gpu-setup.exe",
       "sha256": "…",
-      "size": 4329181440
+      "size": 2000000000
+    },
+    {
+      "variant": "gpu-cu126",
+      "name": "ADR-Studio-1.4.0-x64-gpu-cu126-setup.exe",
+      "url": "https://huggingface.co/<repo>/resolve/main/ADR-Studio-1.4.0-x64-gpu-cu126-setup.exe?download=true",
+      "fallback_url": "https://<123云盘直链>/ADR-Studio-1.4.0-x64-gpu-cu126-setup.exe",
+      "sha256": "…",
+      "size": 2000000000
     }
   ],
   "signature": "…（Ed25519 签名 hex，见 §6，缺失客户端直接拒收）"
@@ -51,7 +59,7 @@ https://adr-studio.pages.dev/update.json
 | `version` | 是 | `1.4.0` / `v1.4.0` 均可；逐段数字比较，**大于**本机版本才提示更新；缺失或非数字段按 0 处理 |
 | `notes` | 否 | 纯文本，多行用 `\n`，原样显示在更新弹窗 |
 | `packages[]` | 是 | 每个平台包一项 |
-| `packages[].variant` | 是 | 仅 `cpu` / `gpu` |
+| `packages[].variant` | 是 | 三选一：`cpu` / `gpu`（cu130 新卡包）/ `gpu-cu126`（旧卡包）。必须与安装包实际包型一致 |
 | `packages[].name` | 否 | 落盘文件名，仅取文件名部分（路径会被剥掉）；建议与安装包真实文件名一致 |
 | `packages[].url` | 是 | 主下载直链（HF）。为空则「下载」按钮置灰，只保留 GitHub Releases 跳转 |
 | `packages[].fallback_url` | 否 | 备用直链（123 云盘），主源失败自动切换；1.7GB 包强烈建议提供 |
@@ -88,9 +96,9 @@ https://huggingface.co/buckets/<owner>/<bucket>/resolve/<file>
 
 ## 4. 发版顺序（不可颠倒）
 
-1. 上传安装包到 HF 与 123 云盘，确认两条链接都能完整下载
+1. 上传**三种**安装包到 HF 与 123 云盘（CPU / `-gpu` / `-gpu-cu126`），确认每条链接都能完整下载
 2. 算 SHA256：`certutil -hashfile <安装包> SHA256`，与清单逐位核对
-3. **最后**更新 `update.json` 的 `version` / `notes` / `packages`
+3. **最后**更新 `update.json` 的 `version` / `notes` / `packages`（三个 `variant` 各一项，缺一项会让对应包型的用户收不到该版更新）
 4. **签名**：`D:\pyhon\python.exe scripts\sign_update_manifest.py update.json`（§6）
 5. purge CDN 上的 `update.json`
 
@@ -103,7 +111,8 @@ https://huggingface.co/buckets/<owner>/<bucket>/resolve/<file>
 - **不自动安装**：必须用户点「立即安装」才静默执行（避免打断合成 / 训练）
 - 先派 detached 批处理等桌面壳退出，再 `/VERYSILENT` 安装（Inno 带 AppMutex，壳在跑时静默装会被直接中止）
 - 清单拉不到时退回 GitHub `releases/latest` 页面，不会误装
-- `variant` 按本机 `runtime/BUILD_VARIANT.txt` 选择；无对应项时退回第一个带 `url` 的包（别只写一个包又写错 variant）
+- `variant` 按本机 `runtime/BUILD_VARIANT.txt` 选择（`cpu` / `gpu` / `gpu-cu126`）；**精确匹配，不交叉回退**。只有清单里仅有一个可用包时（官网只发单包）才回退到它，避免 GPU 旧卡机器误装 cu130 包
+- 老版本安装包只写 `gpu` + `CUDA_CHANNEL.txt`，客户端读通道文件把它识别为 `gpu-cu126`
 - 官网页面 HTML 不参与自动更新，改版无影响；下载页建议同时挂 HF 与 123 云盘入口，与清单保持一致
 
 ## 6. 清单签名（批次76 #3，强制）

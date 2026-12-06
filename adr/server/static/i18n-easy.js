@@ -100,6 +100,8 @@ const I18N_DICT = {
   "easy.eng_err_title": ["语音引擎没能启动", "Voice engine failed to start"],
   "easy.eng_stall_title": ["语音引擎卡住了", "Voice engine is stalled"],
   "easy.eng_err_hint": ["按上面的提示处理后重启应用；仍不行可在「专业控制台 → 环境诊断」一键检查", "Fix the issue above and restart. If it persists, run Environment Check in the Pro console"],
+  "easy.train_hold_title": ["训练进行中，合成暂时不可用", "Training in progress — synthesis paused"],
+  "easy.train_hold_msg": ["引擎已让给训练（第 {n}/{total} 轮），训练结束后会自动恢复合成。", "The engine is reserved for training (round {n}/{total}). Synthesis resumes automatically when training ends."],
   "easy.err_dup_name": ["这个名字已经用过啦，换一个名字试试", "That name is taken — pick another"],
   "easy.err_busy": ["上一件事还没做完，稍等一下哦", "Still finishing the last task — one moment"],
   "easy.gen_failed": ["生成失败: {msg}", "Generation failed: {msg}"]
