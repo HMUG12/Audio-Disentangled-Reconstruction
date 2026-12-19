@@ -82,7 +82,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 
 - The **CPU installer** is installed; it has no CUDA runtime.
 - The GPU package is installed, but the GPU generation does not match its CUDA channel (the cu130 package has no Pascal/Volta support; P106, GTX 10 series, MX150/250/350 and V100 need the cu126 legacy package).
-- The NVIDIA driver is too old, or the GPU is unsupported by the installed CUDA build.
+- The NVIDIA driver is too old, or the GPU is unsupported by the installed CUDA build. This commonly happens when an older card is stuck on a CUDA 11.x driver such as 511.69 (the diagnostic reports `The NVIDIA driver on your system is too old (found version 11060)`): the CUDA 12/13 wheels cannot initialize and the app falls back to CPU.
 - The GPU is full because of a game, hardware-accelerated browser, or another GPT-SoVITS service.
 - The 8 GB recipe is too large for a 4 GB card, or the input text/audio is too long.
 - `ADR_GPU_MEM_FRACTION` is set too low.
@@ -92,7 +92,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 1. Check `runtime\BUILD_VARIANT.txt` in the install directory: `gpu` (cu130), `gpu-cu126` (legacy cu126), or `cpu`. If it is not the right GPU package, install the matching one.
    - The three installers are `ADR-Studio-<version>-x64-setup.exe` (CPU), `-x64-gpu-setup.exe` (cu130) and `-x64-gpu-cu126-setup.exe` (legacy cu126).
    - If the launcher shows “GPU package but no NVIDIA GPU”, the machine has no NVIDIA driver—use the CPU package. If an NVIDIA card exists but the overview falls back to CPU, the card generation probably does not match this package; switch to the other GPU package. All three install in place and keep your voices and models.
-2. Run `nvidia-smi`. It should work and show a reasonably recent CUDA version; update the NVIDIA driver if needed.
+2. Run `nvidia-smi`. It should work and show a reasonably recent CUDA version. The GPU packages ship CUDA 12/13 wheels, so the Windows driver must be at least 580 (cu130) or 560.76 (cu126). If the diagnostic says the driver (e.g. 511.69) is too old with `found version 11060`, both the hardware and the installed package are fine—just update the NVIDIA driver from the official site. Pascal / Maxwell / Volta cards (GTX 10 series, MX150/250/350, P106, etc.) can install the **R580 branch (580.xx)**, the last NVIDIA driver branch supporting these architectures. Updating the driver does not require reinstalling the app or the GPU package; reboot afterwards. If the driver truly cannot be updated (e.g. an OEM/policy-locked driver), stay on CPU inference; see [GPU compatibility](../gpu-compat.md).
 3. Close other GPU-heavy programs and retry.
 4. Switch training to the **4 GB recipe** (batch 1, clips ≤10 s), or reduce epochs.
 5. For inference, set the device to `auto` or `cpu`. CPU works, just slower.

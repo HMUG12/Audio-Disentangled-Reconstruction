@@ -148,16 +148,28 @@ def run_checks(fix: bool = False) -> dict:
     # 1. 设备 / torch -----------------------------------------------
     try:
         import torch
-        from adr.core.device import detect_device, probe_gpu_compat
+        from adr.core.device import (detect_device, min_driver_version,
+                                     probe_gpu_compat)
         compat = probe_gpu_compat(with_driver=True)
         dev = detect_device()
+        gpu_show = dev.gpu_name or compat.get("name") or "-"
+        if dev.device == "cuda":
+            dev_hint = None
+        elif compat.get("cc") and compat.get("driver_issue"):
+            dev_hint = ("已安装 CUDA 轮子但 GPU 初始化失败 — 请升级 NVIDIA 驱动 "
+                        "(老卡可装最后支持的 R580 分支驱动; 升级驱动无需重装"
+                        "本软件, 详见 GPU 适配项)")
+        elif compat.get("cc") and not compat.get("cuda"):
+            dev_hint = "检测到 NVIDIA 显卡但当前为 CPU 轮子 — 请改用 GPU 安装包"
+        elif compat.get("cc"):
+            dev_hint = "检测到 NVIDIA 显卡但当前 GPU 包不含该卡算力 — 详见 GPU 适配项"
+        else:
+            dev_hint = ("当前走 CPU 推理 (较慢)。有 NVIDIA 显卡可改用 GPU 安装包; "
+                        "无独显则忽略此项")
         add("device", "设备 / GPU",
             "ok" if dev.device == "cuda" else "warn",
-            f"torch {torch.__version__}, device={dev.device}, "
-            f"GPU={dev.gpu_name or '-'}",
-            hint=None if dev.device == "cuda" else
-            "当前走 CPU 推理 (较慢)。有 NVIDIA 显卡可改用 GPU 安装包; "
-            "无独显则忽略此项")
+            f"torch {torch.__version__}, device={dev.device}, GPU={gpu_show}",
+            hint=dev_hint)
         if dev.device == "cuda":
             vram_gb = round(float(compat["vram_gb"] or 0), 1)
             sms = ", ".join(sorted(a for a in compat["arch_list"]
@@ -171,10 +183,18 @@ def run_checks(fix: bool = False) -> dict:
                 "显存 <6GB: 请使用 4GB/6GB 训练配方, 推理不受影响")
         elif compat["cc"]:
             # 驱动能看到卡但调不动: CPU 轮子 / 轮子缺该算力 / 驱动过旧
-            if not compat["arch_list"]:
+            if compat["driver_issue"] and compat["cuda"]:
+                drv_min = min_driver_version(compat["cuda"])
+                req = f" (CUDA {compat['cuda']} 需 Windows 驱动 ≥ {drv_min})" if drv_min else ""
+                hint = (f"请到 NVIDIA 官网更新驱动{req} — Pascal/Maxwell/Volta "
+                        "老卡可装最后支持的 R580 分支驱动 (580.xx, 含 MX150/250/350); "
+                        "当前已是 CUDA 轮子, 升级驱动无需重装 GPU 包; "
+                        "无法升级驱动 (如 Win7 / 锁死 OEM 驱动) 时只能继续 CPU 推理")
+            elif not compat["arch_list"] and not compat["cuda"]:
                 hint = "如为显卡机器, 请改用 GPU 安装包 (文件名带 -gpu)"
             elif compat["driver_issue"]:
-                hint = f"请升级 NVIDIA 驱动 (当前 torch 为 CUDA {compat['cuda']} 轮子)"
+                hint = (f"请到 NVIDIA 官网更新驱动 (当前 torch 为 CUDA "
+                        f"{compat['cuda']} 轮子, 升级驱动无需重装 GPU 包)")
             else:
                 hint = (f"{compat['arch']} 卡需 CUDA {compat['channel']} 轮子 "
                         f"(torch {compat['torch_range']}); 当前包不含该算力, "
@@ -186,11 +206,23 @@ def run_checks(fix: bool = False) -> dict:
         else:
             # CPU 版 torch + 机器有 NVIDIA 驱动 → 装了 CPU 包, 属常见"以为用了显卡"
             has_nv = bool(shutil.which("nvidia-smi"))
-            add("gpu_adapt", "GPU 适配",
-                "warn" if has_nv else "info",
-                "检测到 NVIDIA 驱动, 但当前 torch 不支持 CUDA (安装的是 CPU 包)"
-                if has_nv else "未检测到可用的 NVIDIA GPU (CPU 推理属正常)",
-                hint="如需 GPU 加速, 请下载 GPU 安装包 (文件名带 -gpu)" if has_nv else None)
+            if has_nv and compat["cuda"]:
+                add("gpu_adapt", "GPU 适配", "warn",
+                    f"检测到 NVIDIA 驱动, 但当前 torch {compat['torch']} "
+                    f"(CUDA {compat['cuda']}) 无法初始化 CUDA "
+                    "(驱动过旧、显卡被禁用或运行库缺失)",
+                    hint="请升级 NVIDIA 驱动后重试; 仍失败可先用 CPU 推理")
+            elif has_nv:
+                add("gpu_adapt", "GPU 适配", "warn",
+                    "检测到 NVIDIA 驱动, 但当前 torch 不支持 CUDA (安装的是 CPU 包)",
+                    hint="如需 GPU 加速, 请下载 GPU 安装包 (文件名带 -gpu)")
+            elif compat["cuda"]:
+                add("gpu_adapt", "GPU 适配", "info",
+                    f"已安装 CUDA {compat['cuda']} 轮子, 但未检测到 NVIDIA GPU；"
+                    "将使用 CPU 推理", hint=None)
+            else:
+                add("gpu_adapt", "GPU 适配", "info",
+                    "未检测到可用的 NVIDIA GPU (CPU 推理属正常)", hint=None)
     except Exception as e:
         add("device", "设备 / GPU", "fail", f"检测失败: {e}",
             hint="重装 torch: pip install torch torchaudio")

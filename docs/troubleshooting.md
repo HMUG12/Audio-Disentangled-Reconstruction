@@ -85,7 +85,7 @@
 
 - 装的是 **CPU 版安装包**，本身不含 CUDA 运行时。
 - 装的是 GPU 包，但显卡代数与包内 CUDA 通道不匹配（cu130 包不含 Pascal/Volta，P106、GTX 10、MX150/250/350、V100 等老卡需 cu126 旧卡包）。
-- NVIDIA 驱动过旧，或显卡不在 CUDA 支持范围内。
+- NVIDIA 驱动过旧，或显卡不在 CUDA 支持范围内。常见于老卡停留在 511.69 这类 CUDA 11.x 驱动（诊断会报 `The NVIDIA driver on your system is too old (found version 11060)`），CUDA 12/13 轮子无法初始化，自动回退 CPU。
 - 显卡被游戏、浏览器硬件加速、另一个 GPT-SoVITS 服务占满。
 - 8GB 配方对 4GB 卡来说太大；或者参考音频 / 文本过长。
 - 设置了过低的 `ADR_GPU_MEM_FRACTION`。
@@ -95,7 +95,7 @@
 1. 确认包型：安装目录下 `runtime\BUILD_VARIANT.txt` 应为 `gpu`（cu130 新卡包）或 `gpu-cu126`（旧卡包），CPU 包是 `cpu`；不是 GPU 包就换对应安装包。
    - 安装包分三种：`ADR-Studio-<版本>-x64-setup.exe`（CPU）、`-x64-gpu-setup.exe`（cu130）、`-x64-gpu-cu126-setup.exe`（cu126 旧卡）。
    - 启动器顶部提示「GPU 版但未检测到 NVIDIA 显卡」= 本机没有 N 卡驱动，换 CPU 版；有 N 卡但总览显示回退 CPU，多半是显卡代数与包不匹配，换另一个 GPU 包。三个包可原地覆盖安装，声音档案与模型保留。
-2. 驱动：`nvidia-smi` 能正常输出且 CUDA Version 不太旧；必要时更新 NVIDIA 驱动。
+2. 驱动：`nvidia-smi` 能正常输出且 CUDA Version 不太旧。GPU 包是 CUDA 12/13 轮子，Windows 驱动要求 cu130 ≥ 580、cu126 ≥ 560.76。若诊断为「驱动 511.69 过旧… found version 11060」这类 CUDA 11.x 旧驱动，说明显卡硬件与安装包都没问题，只需到 NVIDIA 官网升级驱动：Pascal / Maxwell / Volta 老卡（GTX 10 系、MX150/250/350、P106 等）可安装 **R580 分支（580.xx）**（NVIDIA 最后支持这些架构的驱动分支），升级驱动无需重装本软件或 GPU 包，装完重启即可。确实无法升级驱动（如驱动被 OEM/策略锁死）时只能继续 CPU 推理，详见 [GPU 兼容性](gpu-compat.md)。
 3. 关掉其它占卡程序，再试。
 4. 训练改用 **4GB 配方**（batch 1、单段 ≤10 秒），或减少训练轮数。
 5. 推理：设置里把设备改成 `auto` 或 `cpu`；CPU 能跑，只是慢。

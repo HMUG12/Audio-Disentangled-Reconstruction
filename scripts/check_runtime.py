@@ -47,9 +47,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_RUNTIME = REPO / "build" / "runtime"
-# 批次69 (Q3): 实际构建产物是 runtime-cpu / runtime-gpu, 旧默认 build/runtime 不存在
+# 批次69 (Q3): 实际构建产物是 runtime-cpu / runtime-gpu / runtime-gpu-cu126,
+# 旧默认 build/runtime 不存在
 RUNTIME_CANDIDATES = (REPO / "build" / "runtime-cpu",
                       REPO / "build" / "runtime-gpu",
+                      REPO / "build" / "runtime-gpu-cu126",
                       DEFAULT_RUNTIME)
 
 # 个人数据面: 通用分发不得携带 (档案/训练产物/日志/实验输出)

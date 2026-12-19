@@ -49,6 +49,18 @@ Consumer and professional cards both work as long as the driver supports CUDA. B
 > such cards are treated as "driver visible but wheel lacks sm_61" and fall back to CPU;
 > synthesis still works.
 
+**Driver requirement**: both GPU packages ship CUDA 12/13 wheels and require a Windows
+driver of at least **580** (cu130) or **560.76** (cu126). If your driver is still a CUDA 11.x
+release such as 511.69 (the diagnostic reports
+`The NVIDIA driver on your system is too old (found version 11060)`), the hardware and the
+package are both fine—just update the NVIDIA driver. Pascal / Maxwell / Volta cards
+(GTX 10 series, MX150/250/350, P106/P104/P102, V100, etc.) can install the **R580 branch
+(580.00)**, the last NVIDIA Windows driver branch supporting these architectures,
+which meets the cu126 requirement. Updating the driver does not require reinstalling the app
+or the GPU package; reboot after installing. If the driver truly cannot be updated (e.g. an
+OEM/policy-locked driver), the app falls back to CPU inference. See
+[GPU compatibility](../gpu-compat.md) (Chinese).
+
 Training recipes by VRAM:
 
 | VRAM | Positioning | Recipe |
@@ -103,4 +115,4 @@ The two GPU packages use different CUDA channels (cu130 / cu126); their wheels a
 - From source: `python -m adr.cli check` prints the device capability tier (for example "Full features (NVIDIA CUDA)").
 - Desktop app: **Pro console → Overview → one-click diagnostics**; fixable items offer **Fix issues automatically**.
 - API: `GET http://127.0.0.1:9881/api/adr/v1/health`; check whether `engine_stage` reaches `ready`. The stages are `queued → importing → downloading → loading → kernel → ready`, and `failed` on error.
-- GPU: `nvidia-smi` must print the model, VRAM and driver version for the CUDA path to be usable.
+- GPU: `nvidia-smi` must print the model, VRAM and driver version for the CUDA path to be usable. If the GPU compatibility item reports an old driver (`found version 11060`), update the NVIDIA driver as described above—no need to reinstall the app.

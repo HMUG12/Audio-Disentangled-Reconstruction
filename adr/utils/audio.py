@@ -267,6 +267,9 @@ def compute_mel(
     if device is None:
         from adr.core.device import cuda_callable
         device = "cuda" if cuda_callable() else "cpu"
+    else:
+        from adr.core.device import resolve_device
+        device = resolve_device(device)
 
     if fmax is None:
         fmax = sample_rate / 2.0
@@ -347,6 +350,9 @@ def compute_mel_bigvgan(
     if device is None:
         from adr.core.device import cuda_callable
         device = "cuda" if cuda_callable() else "cpu"
+    else:
+        from adr.core.device import resolve_device
+        device = resolve_device(device)
 
     y = torch.from_numpy(waveform).float()
     if y.ndim == 1:

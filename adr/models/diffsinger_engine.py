@@ -87,6 +87,9 @@ class DiffSingerEngine:
             if device == "auto":
                 from adr.core.device import cuda_callable
                 device = "cuda" if cuda_callable() else "cpu"
+            else:
+                from adr.core.device import resolve_device
+                device = resolve_device(device)
             self._infer.device = device
             self._infer.model.to(device)
             self._infer.vocoder.to(device)

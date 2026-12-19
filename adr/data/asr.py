@@ -64,10 +64,32 @@ class ASR:
             # is_available() 仍为 True, 但加载 CUDA 模型会在首个 kernel 崩溃。
             from adr.core.device import cuda_callable
             device = "cuda" if cuda_callable() else "cpu"
+        elif str(device).startswith("cuda"):
+            from adr.core.device import resolve_device
+            device = resolve_device(device)
+        if str(device).startswith("cuda"):
+            # CTranslate2 4.x CUDA 内核只覆盖 Volta(7.0)+ 且无高效 fp16:
+            # cu126 下的 Pascal/GTX10 (sm_61) 加载 cuda+float16 会直接抛
+            # "compute type ... do not support efficient float16"。
+            from adr.core.device import cuda_compute_capability
+            cc = cuda_compute_capability(0)
+            if cc is None or cc < (7, 0):
+                self.log.warning(
+                    "GPU 算力 %s < 7.0, CTranslate2 不支持其 CUDA/fp16 — "
+                    "faster-whisper 降级 CPU int8", cc)
+                device = "cpu"
+            else:
+                # faster-whisper/ctranslate2 只认 "cuda" (设备序号走默认 0);
+                # 统一收敛, 避免 "cuda:0" 绕过后续检查或加载失败
+                device = "cuda"
 
         compute_type = self.config.compute_type
         if compute_type == "auto":
             compute_type = "float16" if device == "cuda" else "int8"
+        if device == "cpu" and compute_type == "float16":
+            # CTranslate2 CPU + float16 直接 LOAD FAIL (无静默回退)
+            self.log.warning("CPU 不支持 float16 compute_type, 改用 int8")
+            compute_type = "int8"
 
         self.log.info(
             f"Loading Faster-Whisper: model={self.config.model_size}, "
@@ -80,12 +102,24 @@ class ASR:
         )
         os.makedirs(cache_dir, exist_ok=True)
 
-        self._model = WhisperModel(
-            self.config.model_size,
-            device=device,
-            compute_type=compute_type,
-            download_root=cache_dir,
-        )
+        try:
+            self._model = WhisperModel(
+                self.config.model_size,
+                device=device,
+                compute_type=compute_type,
+                download_root=cache_dir,
+            )
+        except (ValueError, RuntimeError) as e:
+            if device != "cuda":
+                raise
+            self.log.warning(
+                "CUDA 加载 Faster-Whisper 失败 (%s), 降级 CPU int8 重试", e)
+            self._model = WhisperModel(
+                self.config.model_size,
+                device="cpu",
+                compute_type="int8",
+                download_root=cache_dir,
+            )
         self.log.info("  ASR model loaded")
 
     def transcribe(

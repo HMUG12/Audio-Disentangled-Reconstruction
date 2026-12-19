@@ -118,7 +118,7 @@ def resolve_runtime_device(device: str) -> str:
     不可用时 torch 直接抛 "Attempting to deserialize object on a CUDA device"
     (2026-11-14 实机首启报错)。这里只降不升: cpu 设置永不被改成 cuda。
     """
-    if device != "cuda":
+    if not str(device).startswith("cuda"):
         return device
     try:
         import torch
@@ -131,13 +131,37 @@ def resolve_runtime_device(device: str) -> str:
         # 但没有 sm_61 的 SASS → 第一个 kernel 即崩; 以轮子架构对账为准。
         from adr.core.device import cuda_callable, probe_gpu_compat
         if cuda_callable():
-            return "cuda"
+            return device
         _why = probe_gpu_compat().get("reason") or "当前轮子不含该卡的编译架构"
         logging.getLogger("adr").warning(
             "[gpu] 检测到 CUDA 设备但无法调用: %s — 已回落 CPU", _why)
     except Exception:
         logging.getLogger("adr").warning("[gpu] torch 不可用 — 已回落 CPU")
     return "cpu"
+
+
+def _half_supported_on_cuda() -> bool:
+    """当前 GPU 是否支持 fp16 推理 (Maxwell 5.x 不支持, 见 GPU_ARCHS)。"""
+    try:
+        import torch
+        from adr.core.device import describe_arch
+        cap = torch.cuda.get_device_capability(0)
+        meta = describe_arch((int(cap[0]), int(cap[1])))
+        return bool(meta.get("fp16", True))
+    except Exception:
+        return True
+
+
+def _is_cuda_runtime_error(e: BaseException) -> bool:
+    """是否 GPU/CUDA 运行时不可用类异常 (OOM 除外 — OOM 需用户降负载而非降 CPU)。"""
+    if is_cuda_oom(e):
+        return False
+    msg = str(e).lower()
+    return any(k in msg for k in (
+        "cuda", "no kernel image", "cudnn", "cublas", "cufft",
+        "not compiled with", "deserialize object on a cuda",
+        "not implemented for 'half'", "device-side assert",
+    ))
 
 
 _OOM_STREAK_LOCK = threading.Lock()
@@ -577,11 +601,32 @@ class _OnnxBertFeat:
                 return
             from transformers import AutoModel
             created = not self.cache_path.exists()
-            m = None
+            m = self._fallback
+            if created:
+                # 便携 runtime 不含 onnx/onnxscript: 直接回退 torch, 不再
+                # 重复加载一份 BERT 模型 (CPU 内存翻倍且拖慢首句)。
+                try:
+                    import onnx  # noqa: F401
+                except Exception:
+                    logging.getLogger("adr").info(
+                        "[gsv] onnx 未安装, BERT 特征使用 torch 版")
+                    self._torch = (self._fallback if self._fallback is not None
+                                   else AutoModel.from_pretrained(
+                                       self.bert_dir).eval())
+                    return
+            _export_dev = None
             try:
                 if created:
                     self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-                    m = AutoModel.from_pretrained(self.bert_dir).eval()
+                    if m is None:
+                        m = AutoModel.from_pretrained(self.bert_dir).eval()
+                    # torch.onnx.export 的 dummy 输入在 CPU 上: 若 BERT 在 CUDA 上,
+                    # 先临时移到 CPU 导出; 失败时在 except 移回原设备供 torch 回退
+                    import torch
+                    _export_dev = next((p.device for p in m.parameters()),
+                                       torch.device("cpu"))
+                    if _export_dev.type != "cpu":
+                        m.to("cpu")
                     self._export(m)
                 from onnxruntime import (GraphOptimizationLevel, InferenceSession,
                                          SessionOptions)
@@ -597,6 +642,13 @@ class _OnnxBertFeat:
                     "[gsv] ONNX BERT 不可用, 回退 torch 版", exc_info=True)
                 if created:   # 半截导出文件会让后续每次都失败
                     self.cache_path.unlink(missing_ok=True)
+                if _export_dev is not None and self._fallback is m:
+                    try:
+                        m.to(_export_dev)
+                    except Exception:
+                        logging.getLogger("adr").warning(
+                            "[gsv] BERT 移回原设备失败, 回退版保留在 CPU",
+                            exc_info=True)
                 self._torch = (self._fallback if self._fallback is not None
                                else m if m is not None
                                else AutoModel.from_pretrained(self.bert_dir).eval())
@@ -1016,6 +1068,7 @@ class GSVEngine:
                 torch.set_num_threads(_th)
             device = self.config.device
             _forced = device != "auto"   # config 显式指定 = 用户主动选择 (批次57 review)
+            _forced_dev = str(device).strip().lower() if _forced else ""
             if device == "auto":
                 # 批次49: ADR_TTS_DEVICE 决定 auto 的走向 (壳设置中心/低配机器
                 # 强制 CPU); config 显式传参不受影响
@@ -1023,6 +1076,7 @@ class GSVEngine:
                 if env_dev != "auto":
                     device = env_dev
                     _forced = True       # env 强制 CPU 同理
+                    _forced_dev = str(env_dev).strip().lower()
                 else:
                     device = "cuda" if torch.cuda.is_available() else "cpu"
             # 批次122: 强制 cuda 但 CUDA 不可用 (CPU 包 / 驱动缺失) 必须回落 ——
@@ -1064,11 +1118,17 @@ class GSVEngine:
                     logging.getLogger("adr").debug("[gpu] 诊断信息获取失败", exc_info=True)
             elif torch.version.cuda:
                 _drv = _nvidia_driver_version()
-                if _drv and _forced:
-                    # 批次57 review: 强制 CPU 是主动选择, 驱动正常时落 info 而非
-                    # 误导性"请升级驱动"警告 (该警告只针对 auto 判定回退场景)
+                if _forced and _forced_dev.startswith("cpu"):
+                    # 用户/设置主动选 CPU: 不是故障, 不误报"无法调用/回落"
+                    logging.getLogger("adr").info("[gpu] 已按配置指定使用 CPU 运行")
+                elif torch.cuda.is_available():
+                    # 驱动可见但轮子架构 / kernel 不可调用 (resolve 已落具体原因)
                     logging.getLogger("adr").info(
-                        "[gpu] 按配置强制 CPU 运行 (N 卡驱动 %s 正常)", _drv)
+                        "[gpu] CUDA 设备可见但无法调用 — 已回退 CPU 运行")
+                elif _drv and _forced:
+                    logging.getLogger("adr").info(
+                        "[gpu] 配置要求 CUDA 但当前轮子不可用 — 已回落 CPU 运行 "
+                        "(N 卡驱动 %s 正常)", _drv)
                 elif _drv:
                     # 经典故障: 装了 CUDA 轮子但驱动过旧 → is_available()=False 静默回退 CPU
                     logging.getLogger("adr").warning(
@@ -1100,6 +1160,12 @@ class GSVEngine:
             cfg = TTS_Config({"v2": _raw["v2"]})
             cfg.device = device
             cfg.is_half = self.config.half and device == "cuda"
+            if cfg.is_half and not _half_supported_on_cuda():
+                # cu126 覆盖的 Maxwell 5.x 无 fp16 计算内核, 强开 half 会在
+                # 推理第一个算子报错 — 按算力收口为 fp32。
+                logging.getLogger("adr").warning(
+                    "[gpu] 当前显卡算力不支持 fp16 — 已关闭半精度改用 fp32 推理")
+                cfg.is_half = False
             cfg.version = self.config.version
             self._tts = TTS(cfg)
             # 批次90: 模型重建成功 = 降级结束 (看门狗计时清零)
@@ -1136,6 +1202,10 @@ class GSVEngine:
                         self._tts.bert_model.config._name_or_path,
                         self.config.gsv_dir / "TEMP" / "bert_feat_cpu.onnx",
                         fallback=self._tts.bert_model)
+                    # TextPreprocessor 在 TTS.__init__ 时已持有原 BERT 引用 —
+                    # 必须同步替换, 否则 ORT 包装形同虚设且原模型无法释放。
+                    if getattr(self._tts, "text_preprocessor", None) is not None:
+                        self._tts.text_preprocessor.bert_model = self._tts.bert_model
                 except Exception:  # 批次66: 导出/ORT 失败在首调时回退, 此处只兜构造
                     pass
 
@@ -1780,8 +1850,17 @@ def runtime_info() -> dict:
                     # 与引擎实际选择同口径: 驱动看得到但轮子不含该架构时按 CPU 报
                     from adr.core.device import cuda_callable
                     dev = "cuda" if cuda_callable() else "cpu"
-            elif d in ("cpu", "cuda"):
-                dev = d
+            elif d == "cuda":
+                # torch 已加载则按实际可调用性汇报 (设置选 cuda 但回退 CPU 时
+                # 不能再显示 cuda, 否则总览与真实运行设备不一致)
+                t = sys.modules.get("torch")
+                if t is None:
+                    dev = "cuda"
+                else:
+                    from adr.core.device import cuda_callable
+                    dev = "cuda" if cuda_callable() else "cpu"
+            elif d == "cpu":
+                dev = "cpu"
         except Exception:
             dev = "cpu"
         info["device"] = dev
@@ -2040,35 +2119,88 @@ def prewarm(default_profile: str | None = None) -> None:
         _STAGE = "loading"    # 权重加载进显存
         eng = get_gsv_engine()
         weights = {k: v for k, v in kw.items() if v}
+
+        def _kernel_warm() -> bool:
+            # kernel JIT 预热: 否则首次合成再付 ~14s CUDA 编译 (只取首块)
+            if not prof:
+                return False
+            for _ in eng.synthesize_stream(
+                    "引擎预热。", prof["ref_audio"],
+                    vits_weights=kw.get("vits_weights"),
+                    split_method="cut0"):
+                break
+            return True
+
+        def _fallback_cpu(reason: BaseException) -> None:
+            """GPU 预热/内核阶段失败 → 丢弃 GPU 模型, 固定 CPU 重建。
+
+            防止"显示有卡、运行崩溃": 预热报 ready 但每次合成都在第一个
+            kernel 抛异常。只降不升; 之后进程按 CPU 跑 (重启后重新探测)。
+            """
+            log.warning("[prewarm] GPU 不可用, 降级 CPU 重建引擎: %s",
+                        _error_summary(reason))
+            log_event("gpu_fallback", stage="prewarm",
+                      reason=_error_summary(reason))
+            reset_engine("gpu-fallback", 0)
+            try:
+                eng.config.device = "cpu"
+            except Exception:
+                pass
+            _RUNTIME_INFO["device"] = ""
+            _RUNTIME_INFO["gpu_name"] = ""
+
         try:
             eng.warmup(**weights)
         except Exception as e:
             # F12: 档案权重文件损坏/不兼容时不让整个预热失败 — 退回预训练权重
             if not weights:
-                raise
-            log.warning("[prewarm] 档案权重加载失败, 退回预训练权重: %s",
-                        _error_summary(e))
-            log_event("prewarm", degraded=True, reason=_error_summary(e))
-            kw = {}
-            # 注意: reset_engine 是模块级函数, 不是 GSVEngine 的方法
-            # (此前写成 eng.reset_engine 会在"档案权重降级"分支直接 AttributeError,
-            #  整个预热以 failed 收场, 前端只能看到引擎未就绪)。
-            reset_engine("prewarm-degraded", 0)
-            eng.warmup()
+                if (_RUNTIME_INFO.get("device") == "cuda"
+                        and _is_cuda_runtime_error(e)):
+                    _fallback_cpu(e)
+                    eng.warmup()
+                else:
+                    raise
+            else:
+                log.warning("[prewarm] 档案权重加载失败, 退回预训练权重: %s",
+                            _error_summary(e))
+                log_event("prewarm", degraded=True, reason=_error_summary(e))
+                kw = {}
+                # 注意: reset_engine 是模块级函数, 不是 GSVEngine 的方法
+                # (此前写成 eng.reset_engine 会在"档案权重降级"分支直接 AttributeError,
+                #  整个预热以 failed 收场, 前端只能看到引擎未就绪)。
+                reset_engine("prewarm-degraded", 0)
+                try:
+                    eng.warmup()
+                except Exception as e2:
+                    if (_RUNTIME_INFO.get("device") == "cuda"
+                            and _is_cuda_runtime_error(e2)):
+                        _fallback_cpu(e2)
+                        eng.warmup()
+                    else:
+                        raise
         log.info("[prewarm] GPT-SoVITS 引擎就绪")
-        # kernel JIT 预热: 否则首次合成再付 ~14s CUDA 编译 (只取首块)
         try:
             _STAGE = "kernel"
-            if prof:
-                for _ in eng.synthesize_stream(
-                        "引擎预热。", prof["ref_audio"],
-                        vits_weights=kw.get("vits_weights"),
-                        split_method="cut0"):
-                    break
+            if _kernel_warm():
                 log.info("[prewarm] kernel 预热完成, 首次合成即秒级")
+            else:
+                log.info("[prewarm] 无可用参考音频, 跳过 kernel 预热")
         except Exception as e:
             log.warning("[prewarm] kernel 预热失败 (不影响功能): %s", e)
-            if not eng.is_ready:
+            if (_RUNTIME_INFO.get("device") == "cuda"
+                    and _is_cuda_runtime_error(e)):
+                try:
+                    _fallback_cpu(e)
+                    eng.warmup(**{k: v for k, v in kw.items() if v})
+                    _kernel_warm()
+                    log.info("[prewarm] GPU 内核预热失败, 已降级 CPU 完成预热")
+                except Exception as e2:
+                    log.warning("[prewarm] CPU 降级预热失败: %s",
+                                _error_summary(e2))
+                    _STAGE = "failed"
+                    _STAGE_ERROR = _error_summary(e2)
+                    return
+            elif not eng.is_ready:
                 # 上游 run() 超时会置降级位: 这时必须报 failed, 报 ready 会让
                 # /health 自相矛盾 (stage=ready / engine_ready=false), 桌面壳
                 # 也会据此提前放行到控制台。交给 failed 分支 + 看门狗收口。

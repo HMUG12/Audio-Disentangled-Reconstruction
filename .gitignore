@@ -9,6 +9,8 @@
 *.aac
 *.flac
 data/voices/
+# 生成缓存 (TTS 合成缓存等非源码文件, 不入库)
+data/tts_cache/
 
 # ---- 音频数据集 (OpenCpop 等体积大且有授权约束) ----
 data/opencpop/

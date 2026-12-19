@@ -196,6 +196,9 @@ class BigVGANVocoder(BaseVocoder):
         if device == "auto":
             from adr.core.device import cuda_callable
             device = "cuda" if cuda_callable() else "cpu"
+        else:
+            from adr.core.device import resolve_device
+            device = resolve_device(device)
 
         # 批次66 #6: 用导入时捕获的 AttrDict, env 已不在 sys.modules
         h = _ATTRDICT(cfg_dict)

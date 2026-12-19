@@ -168,7 +168,7 @@ def slice_audio(
     if not cut_points:
         if progress:
             log.warning("  No silence detected, using uniform slicing")
-        n_slices = max(1, int(duration / config.max_sec))
+        n_slices = max(1, int(np.ceil(duration / config.max_sec)))
         slice_dur = duration / n_slices
         cut_points = [i * slice_dur for i in range(1, n_slices)]
 

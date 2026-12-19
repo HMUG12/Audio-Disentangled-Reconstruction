@@ -51,32 +51,129 @@ def run(argv: list, env: dict = None, desc: str = "", timeout: int | None = None
 # 素材不合格 (而非训练失败) 的退出码: 壳/控制台据此显示
 # "素材未通过检查", 而不是笼统的"训练失败"。
 REJECT_EXIT = 42
-MIN_VALID_SLICES = 3
+MIN_VALID_SLICES = 2          # 有效片段下限 (与有效时长同时满足才算通过)
+MIN_VALID_SECONDS = 10.0      # 有效片段总时长下限 (秒)
+
+
+def _asr_text_usable(text: str) -> bool:
+    """文本非空且不是 ASR 长段幻觉 (如 Fun-ASR 重复 '庆宴庆宴…')."""
+    s = "".join(ch for ch in (text or "")
+                if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+    if len(s) < 2:
+        return False
+    if len(s) >= 20:
+        from collections import Counter
+        top = Counter(s).most_common(1)[0][1]
+        if top / len(s) >= 0.35:
+            return False
+        bigrams = Counter(s[i:i + 2] for i in range(len(s) - 1))
+        repeated = sum(c for c in bigrams.values() if c >= 3)
+        if len(s) >= 24 and repeated / max(1, len(s) - 1) >= 0.5:
+            return False
+    return True
+
+
+def _wav_seconds(path: str) -> float:
+    import wave
+    try:
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / float(w.getframerate() or 1)
+    except Exception:
+        return 0.0
+
+
+def _asr_classify(fp: Path) -> tuple[list[str], list[tuple[str, str]], int]:
+    """把 ASR 标注按可用性分成 (有效行, [(无效行, 原因)], 总标注行数)。"""
+    rows: list[str] = []
+    invalid: list[tuple[str, str]] = []
+    lines = (fp.read_text(encoding="utf-8", errors="replace").splitlines()
+             if fp.exists() else [])
+    for ln in lines:
+        if ln.count("|") < 3:
+            continue
+        text = ln.rsplit("|", 1)[-1]
+        if not text.strip():
+            invalid.append((ln, "无可用语音"))
+        elif not _asr_text_usable(text):
+            invalid.append((ln, "识别文本疑似重复/乱码"))
+        else:
+            rows.append(ln)
+    return rows, invalid, len(lines)
 
 
 def _asr_review(fp: Path, sliced: Path | None = None) -> bool:
     """F2: ASR 产物检查。返回 True=通过。
 
+    通过条件: 有效片段 ≥ MIN_VALID_SLICES 且有效总时长 ≥ MIN_VALID_SECONDS
+    (sliced 未提供时只按条数)。空文本/重复幻觉文本不计入有效片段。
     不合格时不抛"训练失败", 而是逐条列出片段问题并返回 False — 调用方用
-    REJECT_EXIT 退出, 前端显示"素材不符合要求", 用户知道该换素材而不是重试。
+    REJECT_EXIT 退出 (除非用户显式选择仍继续训练)。
     """
     if not fp.exists():
         print("[reject] ASR 未产出标注文件 (可能所有片段都无法识别)", flush=True)
         return False
-    lines = fp.read_text(encoding="utf-8", errors="replace").splitlines()
-    rows = [ln for ln in lines if ln.count("|") >= 3 and ln.rsplit("|", 1)[-1].strip()]
-    invalid = [ln for ln in lines if ln.count("|") >= 3 and not ln.rsplit("|", 1)[-1].strip()]
-    for ln in invalid:
+    rows, invalid, total_lines = _asr_classify(fp)
+    for ln, why in invalid:
         name = Path(ln.split("|")[0]).name
-        print(f"[reject] 片段不符合要求 (无可用语音): {name}", flush=True)
-    total = len(list(sliced.glob("*.wav"))) if sliced and sliced.is_dir() else len(lines)
+        print(f"[reject] 片段不符合要求 ({why}): {name}", flush=True)
+    total = len(list(sliced.glob("*.wav"))) if sliced and sliced.is_dir() else total_lines
+    valid_sec = sum(_wav_seconds(ln.split("|")[0]) for ln in rows)
+    if sliced is not None and valid_sec < MIN_VALID_SECONDS:
+        print(f"[reject] 有效片段总时长 {valid_sec:.1f}s < {MIN_VALID_SECONDS:.0f}s "
+              f"({len(rows)} 条 / 切片 {total} 条), 素材不符合训练要求 — "
+              "请上传更长的清晰人声 (建议 ≥1 分钟, 减少背景音乐/静音)", flush=True)
+        return False
     if len(rows) < MIN_VALID_SLICES:
         print(f"[reject] 有效片段 {len(rows)} 条 < {MIN_VALID_SLICES} 条 (切片 {total} 条), "
               "素材不符合训练要求 — 请上传更长的清晰人声 (建议 ≥1 分钟, 减少背景音乐/静音)",
               flush=True)
         return False
-    print(f"[asr] 片段检查通过: {len(rows)}/{total} 条可用", flush=True)
+    print(f"[asr] 片段检查通过: {len(rows)}/{total} 条可用, 有效时长 {valid_sec:.1f}s "
+          f"(要求 ≥{MIN_VALID_SLICES} 条且 ≥{MIN_VALID_SECONDS:.0f}s)", flush=True)
     return True
+
+
+def _split_long_slices(d: Path, max_sec: float = 10.0) -> int:
+    """把 >max_sec 的切片强制等分到 ≤max_sec。
+
+    slicer2 在连续语音/有底噪录音中检测不到静音时会把整段 60s 原样输出成一条;
+    直接喂 ASR 会幻觉, 且训练 clip 过长。这里按等分补齐 (不依赖静音检测)。
+    """
+    import math
+    import wave
+
+    split_count = 0
+    for p in sorted(d.glob("*.wav")):
+        try:
+            with wave.open(str(p), "rb") as w:
+                sr = w.getframerate() or 1
+                ch = w.getnchannels()
+                sampwidth = w.getsampwidth()
+                nframes = w.getnframes()
+                raw = w.readframes(nframes)
+            dur = nframes / float(sr)
+            if nframes <= 0 or dur <= max_sec + 0.05:
+                continue
+            parts = int(math.ceil(dur / max_sec))
+            frame_bytes = max(1, ch * sampwidth)
+            bounds = [round(i * nframes / parts) for i in range(parts + 1)]
+            for i in range(parts):
+                seg = raw[bounds[i] * frame_bytes: bounds[i + 1] * frame_bytes]
+                if not seg:
+                    continue
+                out = p.with_name(f"{p.stem}_part{i + 1:02d}.wav")
+                with wave.open(str(out), "wb") as wo:
+                    wo.setnchannels(ch)
+                    wo.setsampwidth(sampwidth)
+                    wo.setframerate(sr)
+                    wo.writeframes(seg)
+            p.unlink()
+            split_count += 1
+            print(f"[slice] 超长片段 {p.name} ({dur:.1f}s) 已强制切分为 "
+                  f"{parts} 段 (每段 ≤{max_sec:.0f}s)", flush=True)
+        except Exception as e:
+            print(f"[warn] 超长片段切分失败 {p.name}: {e}", flush=True)
+    return split_count
 
 
 def _prune_short_slices(d: Path, min_sec: float = 1.2) -> int:
@@ -182,7 +279,7 @@ def _pick_ref(candidates, fallback: str, exp: str) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("audio", help="原始音频 (mp3/wav)")
+    ap.add_argument("audio", nargs="+", help="原始音频 (mp3/wav, 可传多段合并到同一数据集)")
     ap.add_argument("--exp", default="user_voice")
     ap.add_argument("--s2-epochs", type=int, default=8)
     ap.add_argument("--s1-epochs", type=int, default=8)
@@ -201,6 +298,8 @@ def main():
                     help="C3 增量续练: 从音色档案的微调权重出发训练 (新数据叠练不重来)")
     ap.add_argument("--bind-voice", default=None,
                     help="C3 训完自动把最新权重绑定到该音色档案")
+    ap.add_argument("--allow-material-reject", action="store_true",
+                    help="素材未通过检查时仍允许继续训练 (前端勾选; 结果可能变差)")
     args = ap.parse_args()
 
     exp = args.exp
@@ -242,7 +341,11 @@ def main():
     asr_out = GSV / "output" / "asr_opt"
     list_file = asr_out / f"{exp}.list"  # fasterwhisper_asr 以输入目录名 (即 exp) 命名
     logs = GSV / "logs" / exp
-    audio = str(Path(args.audio).resolve())
+    audios = [str(Path(a).resolve()) for a in args.audio]
+    for _a in audios:
+        if not Path(_a).is_file():
+            raise RuntimeError(f"音频文件不存在: {_a}")
+    audio = audios[0]
     # 权重输出根目录 (官方 webui 启动时创建, 这里补建)
     for d in ["SoVITS_weights_v2", "GPT_weights_v2"]:
         (GSV / d).mkdir(exist_ok=True)
@@ -271,13 +374,22 @@ def main():
         has_cuda = cuda_callable()
     except Exception:
         has_cuda = torch.cuda.is_available()
+    fp16_ok = False
     if has_cuda:
-        print(f"[device] NVIDIA CUDA: {torch.cuda.get_device_name(0)} — 全功能 (训练+推理)")
+        try:
+            from adr.core.device import describe_arch
+            _cap = torch.cuda.get_device_capability(0)
+            fp16_ok = bool(describe_arch((int(_cap[0]), int(_cap[1]))).get("fp16", True))
+        except Exception:
+            fp16_ok = True
+        print(f"[device] NVIDIA CUDA: {torch.cuda.get_device_name(0)} — 全功能 (训练+推理)"
+              + ("" if fp16_ok else " [该卡不支持 fp16, 数据准备/推理用 fp32]"))
     else:
-        print("[device] 未检测到 NVIDIA GPU — 本轮仅允许数据准备; "
+        print("[device] 未检测到可用 NVIDIA GPU — 本轮仅允许数据准备; "
               "训练 (s2/s1) 需要 NVIDIA GPU (AMD/Intel 显卡暂不支持训练, 可用 CPU 推理+门禁)")
-    asr_prec = "float16" if has_cuda else "int8"   # ct2 无静默回退: CPU+float16 直接 LOAD FAIL
-    is_half = "True" if has_cuda else "False"      # BERT/HuBERT half 精度 CPU 不支持
+    # ct2 无静默回退: CPU+float16 直接 LOAD FAIL; Maxwell 5.x 亦无 fp16
+    asr_prec = "float16" if (has_cuda and fp16_ok) else "int8"
+    is_half = "True" if (has_cuda and fp16_ok) else "False"  # BERT/HuBERT half CPU/旧卡不支持
 
     # O1: batch_size 自适应 — 按显存分档 (实测锚点: 8GB@bs4 峰值 7.8GB,
     # 4GB@bs1 训练自身 ~3.1-3.5GB; 更高显存提 bs 换吞吐, 更低显存降 bs + 截 clip)
@@ -303,9 +415,17 @@ def main():
         print("[O1] 无 CUDA: batch_size=1 (本轮仅数据准备)")
 
     if start <= 0:
-        run([PY, "-s", "tools/slice_audio.py", str(audio), str(sliced),
-             "-34", "4000", "300", "10", "500", "0.9", "0.25", "0", "1"],
-            desc="1/7 静音切片", timeout=3600)
+        for _i, _a in enumerate(audios, 1):
+            desc = ("1/7 静音切片" if len(audios) == 1
+                    else f"1/7 静音切片 ({_i}/{len(audios)})")
+            run([PY, "-s", "tools/slice_audio.py", _a, str(sliced),
+                 "-34", "4000", "300", "10", "500", "0.9", "0.25", "0", "1"],
+                desc=desc, timeout=3600)
+        if len(audios) > 1:
+            print(f"[slice] 已合并 {len(audios)} 段录音的切片到同一数据集", flush=True)
+        n_split = _split_long_slices(sliced) if sliced.is_dir() else 0
+        if n_split:
+            print(f"[slice] 已强制切分 {n_split} 条超长切片 (每段 ≤10s)", flush=True)
         removed = _prune_short_slices(sliced)
         if removed:
             print(f"[slice] 剔除 {removed} 条 <1.2s 碎片 (ASR 无法转写)", flush=True)
@@ -330,10 +450,25 @@ def main():
     # 前端据此提示"素材未通过检查"。
     if start <= 2:
         if not _asr_review(list_file, sliced):
-            print("[[STAGE]] 素材检查未通过", flush=True)
-            print("[reject] 素材未通过检查 — 请更换更长、更清晰的单人语音 "
-                  "(建议 ≥1 分钟, 减少背景音乐/静音) 后重试", flush=True)
-            raise SystemExit(REJECT_EXIT)
+            if args.allow_material_reject:
+                # 勾选继续只针对"质量不达标但有可用片段"; 若连一条有效标注
+                # 都没有, 下游 1-get-text.py 必然崩溃, 仍按素材未通过退出
+                usable, _invalid, _n = _asr_classify(list_file)
+                if not usable:
+                    print("[[STAGE]] 素材检查未通过", flush=True)
+                    print("[reject] 没有任何可用的标注片段 — 无法继续训练 "
+                          "(即使勾选「仍允许继续训练」也需要至少一条有效片段); "
+                          "请更换更长、更清晰的单人语音 (建议 ≥1 分钟, "
+                          "减少背景音乐/静音) 后重试", flush=True)
+                    raise SystemExit(REJECT_EXIT)
+                print("[warn] 素材检查未通过, 但已勾选「仍允许继续训练」— 继续执行; "
+                      "训练结果可能变差, 建议后续更换更清晰的素材", flush=True)
+            else:
+                print("[[STAGE]] 素材检查未通过", flush=True)
+                print("[reject] 素材未通过检查 — 请更换更长、更清晰的单人语音 "
+                      "(建议 ≥1 分钟, 减少背景音乐/静音) 后重试; "
+                      "如确认仍要训练, 可勾选「素材未通过仍继续训练」", flush=True)
+                raise SystemExit(REJECT_EXIT)
 
     common_env = {
         "inp_text": list_file, "inp_wav_dir": sliced, "exp_name": exp,
@@ -408,7 +543,7 @@ def main():
         # 注意: 部分 CUDA/cuFFT 组合不支持 bf16 FFT (s2 训练内 STFT 会直接抛
         # "cuFFT doesn't support tensor of type: BFloat16"), 故先实测一次再决定。
         s2_env = None
-        if torch.cuda.is_bf16_supported():
+        if has_cuda and fp16_ok and torch.cuda.is_bf16_supported():
             try:
                 torch.fft.rfft(torch.zeros(64, dtype=torch.bfloat16, device="cuda"))
                 s2_env = {"ADR_S2_BF16": "1"}

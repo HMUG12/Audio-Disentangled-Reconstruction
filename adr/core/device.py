@@ -197,9 +197,11 @@ class DeviceConfig:
             return f"全功能 (NVIDIA CUDA{tag}: 训练 + GPU 推理)"
         if self.is_mps:
             return "实验性 (Apple MPS: 推理未验证, 训练不支持)"
-        if self.gpu_support == "unsupported" and self.gpu_arch:
+        if self.gpu_arch and self.device != "cuda":
+            why = "当前 torch 轮子无法调用该卡" if self.gpu_support != "unsupported" \
+                else "当前 torch 轮子不含该算力"
             return (f"受限 (检测到 {self.gpu_arch} sm_{self.gpu_compute}, "
-                    "但当前 torch 轮子不含该算力: 已回退 CPU, 训练不支持)")
+                    f"但{why}: 已回退 CPU, 训练不支持)")
         return "受限 (无 NVIDIA GPU: CPU 推理+声纹门禁可用, 训练不支持)"
 
     def summary(self) -> str:
@@ -213,7 +215,7 @@ class DeviceConfig:
             f"  GPU support : {self.gpu_support or 'N/A'}",
             f"  Capability  : {self.capability}",
             f"  Preset      : {self.vram_preset}",
-            f"  Precision   : {self.precision}",
+            f"  Precision   : {self.precision if self.is_half or self.device != 'cpu' else 'fp32'}",
             f"  Batch size  : {self.batch_size}",
             f"  Max frames  : {self.max_mel_frames}",
             f"  FlashAttn   : {self.use_flash_attn}",
@@ -310,16 +312,92 @@ def _nvidia_smi_info(index: int = 0) -> dict:
         return {}
 
 
+def cuda_compute_capability(index: int = 0) -> Optional[tuple[int, int]]:
+    """当前可见 CUDA 设备的算力 (major, minor); 不可用/读取失败返回 None。"""
+    try:
+        if not torch.cuda.is_available():
+            return None
+        cc = torch.cuda.get_device_capability(index)
+        return (int(cc[0]), int(cc[1]))
+    except Exception:
+        return None
+
+
+def _kernel_probe(index: int = 0) -> tuple[bool, str]:
+    """真实执行一次最小 CUDA kernel — 架构表命中不等于运行时可用。
+
+    "no kernel image" / 驱动-运行时版本不匹配 / CUDA 库缺失时,
+    torch.cuda.is_available() 和 get_arch_list() 都可能正常, 但第一个
+    kernel 即失败。这里在建 DeviceConfig 前实测, 失败即走 CPU 回退。
+    """
+    try:
+        dev = torch.device("cuda", index)
+        x = torch.ones(2, device=dev)
+        y = (x + x).to("cpu")
+        if float(y.sum().item()) != 4.0:
+            return False, "kernel 输出异常"
+        return True, ""
+    except Exception as e:   # noqa: BLE001 - 驱动/库/架构任何错误都算不可用
+        return False, f"{type(e).__name__}: {e}"
+
+
+# CUDA 12.6/12.8/13.0 轮子的 Windows 最低驱动 (用户报障 "torch 是 cu126 轮子
+# 但 device=cpu" 时, 绝大多数是驱动过旧导致 CUDA 初始化失败, 不是装错包)
+_CUDA_MIN_DRIVER_VER = {
+    "12.6": "560.76",
+    "12.8": "570.65",
+    "13.0": "580",
+}
+
+
+def min_driver_version(cuda_ver: str) -> str:
+    """CUDA 轮子在 Windows 下要求的最低 NVIDIA 驱动版本 (未知返回空串)。"""
+    v = ".".join(str(cuda_ver or "").split(".")[:2])
+    return _CUDA_MIN_DRIVER_VER.get(v, "")
+
+
+def _min_driver_hint(cuda_ver: str) -> str:
+    ver = min_driver_version(cuda_ver)
+    return f" (Windows 驱动需 ≥ {ver})" if ver else ""
+
+
+def _wheel_arch_list() -> list[str]:
+    """当前 torch 轮子编译的 CUDA 架构 — 不依赖 CUDA 初始化是否成功。
+
+    torch.cuda.get_arch_list() 在 is_available()=False 时直接返回 [], 会把
+    「已装 cu126 GPU 包 + 驱动过旧」误报成「CPU 轮子, 未编译任何 CUDA 架构」。
+    内部 _cuda_getArchFlags() 在 CUDA 轮子上无需初始化即可返回真实架构;
+    CPU 轮子没有这个 C 函数, 仍走 get_arch_list() 得 []。
+    """
+    try:
+        flags = torch._C._cuda_getArchFlags()
+        if flags:
+            return [str(a) for a in str(flags).split()]
+    except Exception:
+        pass
+    try:
+        return [str(a) for a in torch.cuda.get_arch_list()]
+    except Exception:
+        return []
+
+
+def _cuda_init_error_snippet() -> str:
+    """CUDA 轮子在驱动可见但不可用时的底层报错摘要 (仅诊断用, 最多一行)。"""
+    try:
+        torch.cuda.init()
+        return ""
+    except Exception as e:
+        msg = " ".join(str(e).split())
+        return f"{type(e).__name__}: {msg}"[:160] if msg else type(e).__name__
+
+
 def probe_gpu_compat(index: int = 0, with_driver: bool = False) -> dict:
     """检查「这张卡 + 当前 torch 轮子」能否真正执行 CUDA kernel。
 
     P106 → RTX 5090 的适配结论都从这里出: 驱动可见 ≠ 可调用, Pascal(sm_61)
     配 CUDA 12.8+ 轮子就是典型 (轮子已不含 sm_61 的 SASS)。
     """
-    try:
-        arch_list = [str(a) for a in torch.cuda.get_arch_list()]
-    except Exception:
-        arch_list = []
+    arch_list = _wheel_arch_list()
     info = {
         "available": False, "usable": False, "support": "unsupported",
         "driver_issue": False, "name": "", "cc": None, "arch": "",
@@ -366,21 +444,66 @@ def probe_gpu_compat(index: int = 0, with_driver: bool = False) -> dict:
     info["support"] = wheel_ok if torch.cuda.is_available() else "unsupported"
     info["usable"] = info["support"] in ("native", "compat", "ptx")
     if info["usable"]:
+        ok, why = _kernel_probe(index)
+        if ok:
+            return info
+        # 架构在轮子内但 kernel 实测跑不起来 (驱动/运行时/库/算力特例):
+        # 必须提前回退 CPU, 否则第一次推理/合成才会抛异常 (显示有卡、运行崩溃)。
+        info["usable"] = False
+        info["driver_issue"] = True
+        info["reason"] = (
+            f"{info['name']} 算力 sm_{cc[0]}{cc[1]} ({meta['name']}) 在当前轮子"
+            f"架构表内 ({info['support']}), 但 CUDA kernel 实测执行失败 ({why}); "
+            f"常见原因为 NVIDIA 驱动过旧或与 CUDA {info['cuda']} 不匹配"
+            f"{_min_driver_hint(info['cuda'])}，请升级驱动或改用 CPU 版; "
+            f"当前回退 CPU (可继续 CPU 推理)")
+        info["bf16"] = False
+        info["flash_attn"] = False
         return info
 
     sms = ", ".join(sorted(a for a in arch_list if a.startswith("sm_"))) or "无"
-    if not arch_list:
-        why = f"当前 torch {info['torch']} 是 CPU 轮子, 未编译任何 CUDA 架构"
-    elif wheel_ok != "unsupported" and not info["available"]:
+    if wheel_ok != "unsupported" and not info["available"]:
+        # 关键区分: 轮子里有该卡 SASS, 但 torch.cuda.is_available()=False →
+        # 不是装错包, 而是驱动过旧/CUDA 初始化失败 (MX250 + cu126 最常见)。
         info["driver_issue"] = True
-        why = (f"{info['name']} 本身在轮子支持范围内, 但 torch CUDA 初始化失败 "
-               f"(驱动 {info['driver'] or '?'} 过旧或不可用)")
+        _drv = info["driver"] or "未知"
+        why = (f"{info['name']} 算力 sm_{cc[0]}{cc[1]} ({meta['name']}) 在轮子编译"
+               f"架构内 ({wheel_ok}: {sms}), 但 torch CUDA 初始化失败 — "
+               f"NVIDIA 驱动 {_drv} 过旧或不可用{_min_driver_hint(info['cuda'])}")
+        _err = _cuda_init_error_snippet()
+        if _err:
+            why += f"; CUDA 报错: {_err}"
+    elif not arch_list:
+        if info["cuda"]:
+            # CUDA 轮子但取不到架构 (旧版 torch 无 _cuda_getArchFlags), 仍按驱动
+            # 初始化失败处理, 不误报成 CPU 轮子
+            info["driver_issue"] = True
+            why = (f"当前 torch {info['torch']} (CUDA {info['cuda']}) 无法初始化 CUDA — "
+                   f"驱动 {info['driver'] or '未知'} 过旧或不可用"
+                   f"{_min_driver_hint(info['cuda'])}")
+        else:
+            why = f"当前 torch {info['torch']} 是 CPU 轮子, 未编译任何 CUDA 架构"
     else:
         why = (f"{info['name']} 算力 sm_{cc[0]}{cc[1]} ({meta['name']}) 不在当前轮子"
                f"编译架构内 (torch {info['torch']} / CUDA {info['cuda']}: {sms})")
-    info["reason"] = (f"{why}; 该卡需 CUDA {meta['channel']} 轮子 "
-                      f"(torch {meta['torch_range']}), 当前回退 CPU (可继续 CPU 推理)")
-    if "MX" in str(info.get("name") or "").upper():
+    if info["driver_issue"]:
+        info["reason"] = f"{why}; 当前回退 CPU (可继续 CPU 推理)"
+    else:
+        info["reason"] = (f"{why}; 该卡需 CUDA {meta['channel']} 轮子 "
+                          f"(torch {meta['torch_range']}), 当前回退 CPU (可继续 CPU 推理)")
+    if info["driver_issue"] and info["cuda"]:
+        # 已是 CUDA 轮子, 只需升级驱动, 不再提示换包。MX250 等老卡停留在
+        # 511.69 这类 CUDA 11.x 旧驱动 (found version 11060): 显卡算力与轮子
+        # 都没问题, 只是驱动跨不了 CUDA 11→12 大版本。
+        tip = f"请到 NVIDIA 官网升级驱动到支持 CUDA {info['cuda']} 的版本"
+        ver = min_driver_version(info["cuda"])
+        if ver:
+            tip += f" (Windows 驱动 ≥ {ver})"
+        info["reason"] += (
+            f"（{tip}；Pascal/Maxwell/Volta 老卡可装最后的 R580 分支驱动 "
+            "(580.xx, 含 MX150/250/350); 升级驱动无需重装 GPU 包; "
+            "无法升级驱动如 Win7 / 锁死 OEM 驱动时只能继续 CPU 推理）")
+    if "MX" in str(info.get("name") or "").upper() and not info["driver_issue"]:
         info["reason"] += ("（MX 系列：Pascal 版 MX150/250/350 需安装 cu126 旧卡 "
                            "GPU 包；Turing 版 MX450/550 可直接用当前 GPU 包）")
     info["bf16"] = False
@@ -417,11 +540,32 @@ def cuda_callable() -> bool:
             return False
 
 
-def _arch_list() -> list[str]:
+def resolve_device(device: Optional[str]) -> str:
+    """推理入口显式设备收口: 请求 cuda 但 GPU 不可调用时回落 cpu。
+
+    只降不升; "auto" 原样返回由调用方探测。用于 DiffSinger/InferPipeline/
+    BigVGAN/mel 计算等旁路推理入口, 避免显式 cuda + 无可用 GPU 时在
+    ``.to("cuda")`` / 第一个 kernel 抛异常。
+    """
+    d = str(device or "").strip()
+    if not d.lower().startswith("cuda"):
+        return d
     try:
-        return [str(a) for a in torch.cuda.get_arch_list()]
+        if cuda_callable():
+            return d
     except Exception:
-        return []
+        pass
+    try:
+        from adr.core.logging import get_logger
+        get_logger("adr.device").warning(
+            "请求设备 '%s' 但当前 torch 无法调用 CUDA, 已回退 CPU", d)
+    except Exception:
+        pass
+    return "cpu"
+
+
+def _arch_list() -> list[str]:
+    return _wheel_arch_list()
 
 
 def _device_row(idx: int, name: str, cc: Optional[tuple[int, int]],
@@ -650,6 +794,9 @@ def setup_device(
             cfg.device = "cpu"
         else:
             cfg.device = device
+            if device == "cpu":
+                # 显式 CPU: 不吃半精度 (区别于 force_preset 分支的同一守卫)
+                cfg.is_half = False
 
     if force_preset is not None:
         if force_preset in VRAM_PRESETS:

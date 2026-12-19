@@ -133,3 +133,111 @@ def test_setup_device_cuda_fallback_when_unavailable(monkeypatch, caplog):
         cfg = setup_device(device="cuda", verbose=False)
     assert cfg.device == "cpu"
     assert any("回退" in r.message for r in caplog.records)
+
+
+def test_kernel_probe_failure_falls_back_to_cpu(monkeypatch):
+    """驱动/架构表看似支持但 kernel 实测失败 → 必须回退 CPU (不得显示有卡运行崩溃)。"""
+    import torch
+
+    from adr.core import device as dev
+
+    class _Props:
+        major, minor, name, total_memory = 8, 6, "Fake GPU", 8 * 10**9
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_arch_list", lambda: ["sm_86"])
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda index=0: _Props())
+    monkeypatch.setattr(dev, "_kernel_probe",
+                        lambda index=0: (False, "RuntimeError: no kernel image"))
+    info = dev.probe_gpu_compat()
+    assert info["usable"] is False
+    assert "kernel" in info["reason"]
+    assert dev.detect_device().device == "cpu"
+
+
+def test_resolve_device_only_downgrades(monkeypatch):
+    """旁路推理入口显式 cuda 请求: 不可调用时降级 cpu, 可用时原样返回。"""
+    from adr.core import device as dev
+
+    monkeypatch.setattr(dev, "cuda_callable", lambda: False)
+    assert dev.resolve_device("cuda") == "cpu"
+    assert dev.resolve_device("cuda:0") == "cpu"
+    assert dev.resolve_device("cpu") == "cpu"
+    monkeypatch.setattr(dev, "cuda_callable", lambda: True)
+    assert dev.resolve_device("cuda:0") == "cuda:0"
+
+
+def test_wheel_arch_list_survives_cuda_unavailable(monkeypatch):
+    """is_available()=False 时 get_arch_list() 返回 [], 不能据此误判为 CPU 轮子。"""
+    import torch
+
+    from adr.core import device as dev
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch._C, "_cuda_getArchFlags",
+                        lambda: "sm_50 sm_60 sm_61 sm_86", raising=False)
+    assert dev._wheel_arch_list() == ["sm_50", "sm_60", "sm_61", "sm_86"]
+
+
+def test_probe_cu126_old_driver_not_misreported_as_cpu_wheel(monkeypatch):
+    """MX250 + cu126 GPU 包 + 驱动过旧 → 报驱动升级, 不得误报 CPU 轮子/换包。"""
+    import torch
+
+    from adr.core import device as dev
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.version, "cuda", "12.6")
+    monkeypatch.setattr(torch, "__version__", "2.10.0+cu126")
+    monkeypatch.setattr(
+        dev, "_wheel_arch_list",
+        lambda: ["sm_50", "sm_60", "sm_61", "sm_70", "sm_75", "sm_80",
+                 "sm_86", "sm_90"])
+    monkeypatch.setattr(dev, "_nvidia_smi_info", lambda index=0: {
+        "name": "NVIDIA GeForce MX250", "cc": (6, 1),
+        "vram_gb": 2.0, "driver": "445.87"})
+    monkeypatch.setattr(dev, "_cuda_init_error_snippet",
+                        lambda: "RuntimeError: driver too old")
+    info = dev.probe_gpu_compat(with_driver=True)
+    assert info["usable"] is False
+    assert info["driver_issue"] is True
+    assert "CPU 轮子" not in info["reason"]
+    assert "560.76" in info["reason"]
+    assert "驱动" in info["reason"]
+    assert "无需重装 GPU 包" in info["reason"]
+    # 老驱动机器只引导升级驱动: 给出 Pascal 最后分支 R580 指引与无法升级时的出口
+    assert "R580" in info["reason"]
+    assert "NVIDIA 官网" in info["reason"]
+    assert "CPU 推理" in info["reason"]
+    assert dev.min_driver_version("12.6") == "560.76"
+    assert dev.min_driver_version("13.0") == "580"
+    assert dev.min_driver_version("") == ""
+
+
+def test_probe_genuine_cpu_wheel_still_reported(monkeypatch):
+    """真正的 CPU 轮子 (torch.version.cuda=None) 仍准确提示换 GPU 包。"""
+    import torch
+
+    from adr.core import device as dev
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.version, "cuda", None)
+    monkeypatch.setattr(torch, "__version__", "2.10.0+cpu")
+    monkeypatch.setattr(dev, "_wheel_arch_list", lambda: [])
+    monkeypatch.setattr(dev, "_nvidia_smi_info", lambda index=0: {
+        "name": "NVIDIA GeForce MX250", "cc": (6, 1),
+        "vram_gb": 2.0, "driver": "445.87"})
+    info = dev.probe_gpu_compat(with_driver=True)
+    assert info["driver_issue"] is False
+    assert "CPU 轮子" in info["reason"]
+
+
+def test_half_precision_gate_by_gpu_arch(monkeypatch):
+    """cu126 的 Maxwell 5.x 无 fp16 算力 → 关闭半精度; Pascal/新卡保持可用。"""
+    import torch
+
+    from adr.models.gsv_engine import _half_supported_on_cuda
+
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda index=0: (5, 2))
+    assert _half_supported_on_cuda() is False
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda index=0: (6, 1))
+    assert _half_supported_on_cuda() is True

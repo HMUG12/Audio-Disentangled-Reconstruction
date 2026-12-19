@@ -753,10 +753,25 @@ class ASRCallback(Callback):
             return None
         try:
             from faster_whisper import WhisperModel
-            from adr.core.device import cuda_callable
+            from adr.core.device import cuda_callable, cuda_compute_capability
             device = "cpu" if force_cpu else ("cuda" if cuda_callable() else "cpu")
+            if device == "cuda":
+                # CTranslate2 4.x CUDA 只覆盖 Volta(7.0)+: cu126 的 Pascal
+                # (P106/GTX10, sm_61) 用 cuda+float16 会在建模型即抛
+                # "compute type ... do not support efficient float16"。
+                cc = cuda_compute_capability(0)
+                if cc is None or cc < (7, 0):
+                    print(f"  [ASR] GPU 算力 {cc} < 7.0, 降级 CPU int8")
+                    device = "cpu"
             compute_type = "float16" if device == "cuda" else "int8"
-            model = WhisperModel(size, device=device, compute_type=compute_type)
+            try:
+                model = WhisperModel(size, device=device, compute_type=compute_type)
+            except (ValueError, RuntimeError) as e:
+                if device != "cuda":
+                    raise
+                print(f"  [ASR] CUDA 加载失败 ({e}), 降级 CPU int8 重试")
+                device, compute_type = "cpu", "int8"
+                model = WhisperModel(size, device="cpu", compute_type="int8")
             self._asr_caches[size] = model
             if size == self.asr_model_sizes[0]:
                 self._asr_cache = model  # 兼容旧属性

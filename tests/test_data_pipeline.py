@@ -210,6 +210,73 @@ def test_pipeline_with_synthetic_audio():
             Path(tmp_wav).unlink(missing_ok=True)
 
 
+def _load_gsv_finetune_module():
+    import importlib.util
+    p = Path(__file__).resolve().parent.parent / "scripts" / "gsv_finetune.py"
+    spec = importlib.util.spec_from_file_location("_gsv_finetune_testmod", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _write_silent_wav(path: Path, seconds: float, sr: int = 16000) -> None:
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(b"\x00\x00" * int(sr * seconds))
+
+
+def test_split_long_slices_forces_max_10s(tmp_path):
+    """连续语音无静音被 slicer2 输出成整段 60s → 必须强制切到 ≤10s。"""
+    mod = _load_gsv_finetune_module()
+    short = tmp_path / "short.wav"
+    long = tmp_path / "long.wav"
+    _write_silent_wav(short, 5.0)
+    _write_silent_wav(long, 25.0)
+    n = mod._split_long_slices(tmp_path, max_sec=10.0)
+    assert n == 1
+    assert short.exists() and long.exists() is False
+    parts = sorted(tmp_path.glob("long_part*.wav"))
+    assert len(parts) == 3
+    for p in parts:
+        with wave.open(str(p), "rb") as w:
+            dur = w.getnframes() / w.getframerate()
+        assert 8.0 <= dur <= 10.05
+
+
+def test_asr_text_usable_filters_repetition_hallucination():
+    mod = _load_gsv_finetune_module()
+    assert mod._asr_text_usable("每一个声音都有属于每一个人的记忆。")
+    assert mod._asr_text_usable("今天天气不错。")
+    assert not mod._asr_text_usable("")
+    garbage = "吃大，吃大，我请大家，我请大家，" + "庆宴，庆宴，庆宴，" * 30
+    assert not mod._asr_text_usable(garbage)
+
+
+def test_asr_review_requires_2_slices_and_10s(tmp_path):
+    mod = _load_gsv_finetune_module()
+    sliced = tmp_path / "sliced"
+    sliced.mkdir()
+    w1, w2 = sliced / "a.wav", sliced / "b.wav"
+    _write_silent_wav(w1, 6.0)
+    _write_silent_wav(w2, 6.0)
+    fp = tmp_path / "x.list"
+    fp.write_text(f"{w1}|x|ZH|你好，这是第一段。\n{w2}|x|ZH|今天天气不错。\n",
+                  encoding="utf-8")
+    assert mod._asr_review(fp, sliced) is True
+
+    # 总时长不足 10s: 2 条 4s 片段也要拒绝
+    _write_silent_wav(w1, 4.0)
+    _write_silent_wav(w2, 4.0)
+    assert mod._asr_review(fp, sliced) is False
+
+    # 单条有效 (即使时长够) 也要拒绝
+    _write_silent_wav(w1, 12.0)
+    fp.write_text(f"{w1}|x|ZH|你好，这是第一段。\n", encoding="utf-8")
+    assert mod._asr_review(fp, sliced) is False
+
+
 def test_train_sample_save_load():
     """测试 TrainSample 持久化。"""
     from adr.data.pipeline import TrainSample

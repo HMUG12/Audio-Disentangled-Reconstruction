@@ -462,6 +462,36 @@ patch(
     "        with autocast(enabled=hps.train.fp16_run, dtype=_ADR_AMP_DTYPE):  # autocast gen bf16",
 )
 
+# ---------- GPU 不可用降级 (cu130 老卡 / 无 CUDA 轮子) ----------
+# prepare_datasets 四脚本原来用 torch.cuda.is_available() 选设备: 驱动可见
+# 但轮子不含该卡算力 (如 P106 + cu130) 时仍把模型搬上 CUDA, 首个 kernel
+# 即崩, 数据准备全部丢样本。统一改走 adr.core.device.cuda_callable()。
+_PREP_CUDA_HELPER = '''try:
+    from adr.core.device import cuda_callable as _adr_cuda_callable
+    _CUDA_OK = _adr_cuda_callable()
+except Exception:
+    _CUDA_OK = torch.cuda.is_available()
+is_half = eval(os.environ.get("is_half", "True")) and _CUDA_OK'''
+for _rel, _dev_old, _dev_new in [
+    ("gpt_sovits/GPT_SoVITS/prepare_datasets/1-get-text.py",
+     '    if torch.cuda.is_available():\n        device = "cuda:0"',
+     '    if _CUDA_OK:\n        device = "cuda:0"'),
+    ("gpt_sovits/GPT_SoVITS/prepare_datasets/2-get-hubert-wav32k.py",
+     'if torch.cuda.is_available():\n    device = "cuda:0"',
+     'if _CUDA_OK:\n    device = "cuda:0"'),
+    ("gpt_sovits/GPT_SoVITS/prepare_datasets/2-get-sv.py",
+     'if torch.cuda.is_available():\n    device = "cuda:0"',
+     'if _CUDA_OK:\n    device = "cuda:0"'),
+    ("gpt_sovits/GPT_SoVITS/prepare_datasets/3-get-semantic.py",
+     '    if torch.cuda.is_available():\n        device = "cuda"',
+     '    if _CUDA_OK:\n        device = "cuda"'),
+]:
+    patch(_rel, "_CUDA_OK",
+          'import torch\n\nis_half = eval(os.environ.get("is_half", "True")) '
+          'and torch.cuda.is_available()',
+          'import torch\n\n' + _PREP_CUDA_HELPER)
+    patch(_rel, "_CUDA_OK", _dev_old, _dev_new)
+
 # ---------- DiffSinger / RVC ----------
 # 均无需文件补丁: DiffSinger 直接可跑; RVC 新版用 -m 模块调用 +
 # 环境变量 (weight_root/rmvpe_root/index_root, 见 rvc_engine.py/_rvc_context)

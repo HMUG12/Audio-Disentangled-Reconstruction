@@ -289,9 +289,12 @@
     <div class="panel">
       <h2 data-i18n="pro.train_step1">1 · 上传录音与参数</h2>
       <div class="file-drop" id="drop">
-        <input type="file" id="file" accept=".wav,.mp3,.flac,.m4a,.ogg">
-        <div class="big" id="dropTxt" data-i18n="pro.drop_pick">点击选择或拖入录音文件</div>
-        <div data-i18n="pro.drop_formats">wav / mp3 / flac / m4a / ogg（≥1 分钟清晰人声效果最佳）</div>
+        <input type="file" id="file" accept=".wav,.mp3,.flac,.m4a,.ogg" multiple>
+        <div class="big" id="dropTxt" data-i18n="pro.drop_pick">点击选择或拖入录音文件（可多选/继续追加）</div>
+        <div data-i18n="pro.drop_formats">wav / mp3 / flac / m4a / ogg（支持多段，建议总时长 ≥1 分钟）</div>
+      </div>
+      <div id="dropClearRow" style="display:none;margin-top:8px">
+        <button class="btn" id="dropClear" data-i18n="pro.clear_files">✕ 清空已选录音</button>
       </div>
 
       <label class="f" for="tExp" data-i18n="pro.f_exp_name">实验名称</label>
@@ -318,6 +321,12 @@
         <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub);cursor:pointer">
           <input type="checkbox" id="tGate" checked style="accent-color:var(--accent);width:15px;height:15px">
           <span data-i18n="pro.f_gate">启用质量门禁（相似度 ≥0.80 自动早停）</span>
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub);cursor:pointer">
+          <input type="checkbox" id="tForce" style="accent-color:var(--accent);width:15px;height:15px">
+          <span data-i18n="pro.f_force_material">素材未通过检查时仍继续训练（不推荐）</span>
         </label>
       </div>
       <div class="row end" style="margin-top:16px">
@@ -759,38 +768,63 @@ document.addEventListener("visibilitychange", () => {
 /* ================================================================
  * 声音克隆: 上传 → 启动 → 轮询(日志 + 门禁曲线)
  * ================================================================ */
-let audioPath = "", audioName = "";
+let audioPaths = [];
+const MAX_AUDIO_FILES = 32;   // 与后端 _TRAIN_MAX_AUDIO_FILES 一致
 
 const drop = $("drop");
 drop.ondragover = e => { e.preventDefault(); drop.classList.add("drag"); };
 drop.ondragleave = () => drop.classList.remove("drag");
 drop.ondrop = e => {
   e.preventDefault(); drop.classList.remove("drag");
-  if (e.dataTransfer.files[0]) pickFile(e.dataTransfer.files[0]);
+  pickFiles(e.dataTransfer.files);
 };
-$("file").onchange = e => e.target.files[0] && pickFile(e.target.files[0]);
-function pickFile(f) {
-  audioPath = ""; audioName = f.name;
-  $("dropTxt").textContent = I.t("pro.picked", { name: f.name, size: (f.size / 1048576).toFixed(1) });
-  const fd = new FormData();
-  fd.append("file", f);
-  $("dropTxt").textContent = I.t("pro.uploading", { name: f.name });
-  fetch(api("/api/adr/v1/train/upload"), { method: "POST", body: fd, headers: hdr() })
-    .then(r => {
-      if (!r.ok) return r.json().then(j => {
+$("file").onchange = e => pickFiles(e.target.files);
+
+function renderUploadSummary() {
+  $("dropClearRow").style.display = audioPaths.length ? "" : "none";
+  if (!audioPaths.length) {
+    $("dropTxt").textContent = I.t("pro.drop_pick");
+    return;
+  }
+  const names = audioPaths.map(x => x.name).join("、");
+  $("dropTxt").textContent = I.t("pro.uploaded_files", { n: audioPaths.length, names });
+}
+$("dropClear").onclick = () => {
+  audioPaths = [];
+  $("file").value = "";
+  renderUploadSummary();
+};
+
+async function pickFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (audioPaths.length + files.length > MAX_AUDIO_FILES) {
+    toast(I.t("pro.toast_max_audio", { n: MAX_AUDIO_FILES }), true);
+    return;
+  }
+  for (const f of files) {
+    $("dropTxt").textContent = I.t("pro.uploading", { name: f.name });
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      const r = await fetch(api("/api/adr/v1/train/upload"), { method: "POST", body: fd, headers: hdr() });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
         throw new Error(adrErrMsg(j, r.status));
+      }
+      const d = await r.json();
+      audioPaths.push({
+        path: d.path,
+        name: d.original_name || d.filename,
+        duration_s: d.duration_s
       });
-      return r.json();
-    })
-    .then(d => {
-      audioPath = d.path;
-      const dur = d.duration_s == null ? "" :
-        (d.duration_s >= 60 ? I.t("pro.dur_min", { t: (d.duration_s / 60).toFixed(1) }) : I.t("pro.dur_sec", { t: d.duration_s.toFixed(1) }));
-      $("dropTxt").textContent = I.t("pro.uploaded", { name: d.original_name || d.filename }) + dur;
-      if (dur && d.duration_s > 1800)
-        toast(I.t("pro.toast_long_audio"), true);
-    })
-    .catch(e => { const m = I.t("pro.upload_fail", { msg: e.message }); $("dropTxt").textContent = m; toast(m, true); });
+      if (d.duration_s && d.duration_s > 1800) toast(I.t("pro.toast_long_audio"), true);
+    } catch (e) {
+      toast(I.t("pro.upload_fail", { msg: e.message }), true);
+    }
+  }
+  $("file").value = "";
+  renderUploadSummary();
 }
 
 $("tEp").oninput = e => $("tEpV").textContent = e.target.value;
@@ -815,14 +849,16 @@ async function loadBindOptions() {
 loadBindOptions();
 
 $("tStart").onclick = async () => {
-  if (!audioPath) { toast(I.t("pro.toast_need_audio"), true); return; }
+  if (!audioPaths.length) { toast(I.t("pro.toast_need_audio"), true); return; }
   const v = $("tBind").value;
   const body = {
-    audio_path: audioPath,
+    audio_path: audioPaths[0].path,
+    audio_paths: audioPaths.map(x => x.path),
     exp_name: $("tExp").value.trim() || "my_voice",
     epochs: +$("tEp").value,
     recipe: $("tRecipe").value,
     gate_on: $("tGate").checked,
+    allow_material_reject: $("tForce").checked,
     // __auto__ = 用实验名自动建档绑定 (后端支持档案不存在时自动新建)
     bind_voice: v === "__auto__"
       ? ($("tExp").value.trim() || "my_voice")

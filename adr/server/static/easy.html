@@ -278,9 +278,12 @@
       <h1 data-i18n="easy.create_title">创建你的新声音 ✨</h1>
       <div class="desc" data-i18n-html="easy.create_desc">准备一段 <b>说话录音</b>（一分钟以上、环境安静、只录一个人说话，效果最好）。</div>
       <div class="up" id="upZone">
-        <input type="file" id="upFile" accept=".wav,.mp3,.flac,.m4a,.ogg">
-        <div class="big" id="upTxt" data-i18n="easy.up_pick">📱 点这里选择录音文件</div>
+        <input type="file" id="upFile" accept=".wav,.mp3,.flac,.m4a,.ogg" multiple>
+        <div class="big" id="upTxt" data-i18n="easy.up_pick">📱 点这里选择录音文件（可多选/继续追加）</div>
         <div data-i18n="easy.up_drag">也可以把文件拖进来 · 支持 wav / mp3 / flac / m4a / ogg</div>
+      </div>
+      <div id="upClearRow" style="display:none;margin-top:8px">
+        <button class="btn w sm" id="upClear" data-i18n="easy.up_clear">✕ 清空已选录音</button>
       </div>
       <label class="lbl" id="wImproveRow" style="display:none;cursor:pointer">
         <input type="checkbox" id="wImprove" checked style="accent-color:var(--green)">
@@ -300,6 +303,10 @@
       <label id="vConsentRow" style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;font-size:12.5px;line-height:1.6;color:var(--muted);cursor:pointer">
         <input type="checkbox" id="vConsent" style="accent-color:var(--green);margin-top:3px;flex:none">
         <span data-i18n="easy.consent">我确认这段录音是我本人，或已获得声音所有者授权；仅用于生成该声音。</span>
+      </label>
+      <label id="vForceRow" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:12.5px;line-height:1.6;color:var(--muted);cursor:pointer">
+        <input type="checkbox" id="vForce" style="accent-color:var(--green);margin-top:3px;flex:none">
+        <span data-i18n="easy.force_material">素材检查没通过也继续训练（不推荐；仅进阶训练生效）</span>
       </label>
       <div style="margin-top:20px;display:flex;gap:12px">
         <button class="btn w" id="cBack" data-i18n="easy.prev">← 上一步</button>
@@ -578,35 +585,61 @@ function renderVoices() {
 }
 
 /* 上传 + 起名 + 开始学习 */
-let audioPath = "";
+let audioPaths = [];
+const MAX_EASY_AUDIO_FILES = 32;
 const upZone = $("upZone");
 upZone.ondragover = e => { e.preventDefault(); upZone.classList.add("drag"); };
 upZone.ondragleave = () => upZone.classList.remove("drag");
 upZone.ondrop = e => {
   e.preventDefault(); upZone.classList.remove("drag");
-  if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]);
+  pick(e.dataTransfer.files);
 };
-$("upFile").onchange = e => e.target.files[0] && pick(e.target.files[0]);
-function pick(f) {
-  audioPath = "";
-  $("upTxt").textContent = I.t("easy.uploading", {name: f.name});
-  const fd = new FormData();
-  fd.append("file", f);
-  fetch(api("/api/adr/v1/train/upload"), { method: "POST", body: fd, headers: hdr() })
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(d => {
-      audioPath = d.path;
-      upZone.classList.add("done");
-      $("upTxt").textContent = I.t("easy.up_ok");
-      syncImproveMode();
-    })
-    .catch(() => {
+$("upFile").onchange = e => pick(e.target.files);
+function syncUpClear() {
+  $("upClearRow").style.display = audioPaths.length ? "" : "none";
+}
+$("upClear").onclick = () => {
+  audioPaths = [];
+  $("upFile").value = "";
+  upZone.classList.remove("done");
+  $("upTxt").textContent = I.t("easy.up_pick");
+  syncUpClear();
+  syncImproveMode();
+};
+async function pick(files) {
+  const arr = Array.from(files || []);
+  if (!arr.length) return;
+  if (audioPaths.length + arr.length > MAX_EASY_AUDIO_FILES) {
+    toast(I.t("easy.up_max", {n: MAX_EASY_AUDIO_FILES}));
+    return;
+  }
+  for (const f of arr) {
+    $("upTxt").textContent = I.t("easy.uploading", {name: f.name});
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      const r = await fetch(api("/api/adr/v1/train/upload"), { method: "POST", body: fd, headers: hdr() });
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      audioPaths.push({ path: d.path, name: d.original_name || d.filename });
+    } catch {
       $("upTxt").textContent = I.t("easy.up_fail");
       toast(I.t("easy.up_fail_toast"));
-    });
+      $("upFile").value = "";
+      syncUpClear();
+      return;
+    }
+  }
+  $("upFile").value = "";
+  upZone.classList.add("done");
+  $("upTxt").textContent = audioPaths.length > 1
+    ? I.t("easy.up_ok_n", {n: audioPaths.length})
+    : I.t("easy.up_ok");
+  syncUpClear();
+  syncImproveMode();
 }
 $("vName").oninput = e => {
-  $("cGo").disabled = !audioPath || !$("vConsent").checked || !e.target.value.trim();
+  $("cGo").disabled = !audioPaths.length || !$("vConsent").checked || !e.target.value.trim();
 };
 $("vConsent").onchange = () => syncImproveMode();
 /* 批次50: 改进模式开关 — 勾上时不用起名 (绑回原档案), 按钮文案切换 */
@@ -616,7 +649,7 @@ function syncImproveMode() {
   $("vName").style.visibility = improve ? "hidden" : "visible";
   $("vName").disabled = improve;
   $("cGo").textContent = improve ? I.t("easy.c_go_improve", {name: selected}) : I.t("easy.c_go");
-  $("cGo").disabled = !audioPath || !$("vConsent").checked ||
+  $("cGo").disabled = !audioPaths.length || !$("vConsent").checked ||
     (!improve && !$("vName").value.trim());
 }
 $("wImprove").onchange = syncImproveMode;
@@ -632,15 +665,20 @@ $("cGo").onclick = async () => {
       // 批次50: 续训改进 — 旧权重初始化, 训完自动版本化绑回同一档案 (退化门兜底)
       await jf("/api/adr/v1/train/start", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audio_path: audioPath, exp_name: selected,
+        body: JSON.stringify({ audio_path: audioPaths[0].path,
+                               audio_paths: audioPaths.map(x => x.path),
+                               exp_name: selected,
                                epochs: 8, recipe: await pickRecipe(), gate_on: true,
+                               allow_material_reject: $("vForce").checked,
                                resume_from: selected })
       });
       startWork("train");
     } else {
+      // 建档只用一段参考音频 (多段时取第 1 段; 后续进阶训练会用全部录音)
       await jf("/api/adr/v1/profiles/create", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: $("vName").value.trim(), audio_path: audioPath,
+        body: JSON.stringify({ name: $("vName").value.trim(),
+                               audio_path: audioPaths[0].path,
                                language: $("vLang").value,
                                consent_granted: true,
                                source_declaration: "easy: 用户上传录音，已勾选授权确认" })
@@ -775,8 +813,11 @@ $("wTrain").onclick = async () => {
     await jf("/api/adr/v1/train/start", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        audio_path: audioPath, exp_name: "easy_" + Date.now() % 100000,
-        epochs: 8, recipe: await pickRecipe(), gate_on: true, bind_voice: selected
+        audio_path: audioPaths[0].path,
+        audio_paths: audioPaths.map(x => x.path),
+        exp_name: "easy_" + Date.now() % 100000,
+        epochs: 8, recipe: await pickRecipe(), gate_on: true,
+        allow_material_reject: $("vForce").checked, bind_voice: selected
       })
     });
     startWork("train");

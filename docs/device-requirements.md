@@ -47,6 +47,14 @@
 > 需要 cu126 旧卡 runtime：`scripts/build_runtime.ps1 -AllowCuda -CudaChannel cu126`。
 > 装成 cu130 包时会按「驱动可见但轮子不含 sm_61」处理，自动回退 CPU，合成仍可用。
 
+**驱动版本要求**：两个 GPU 包都是 CUDA 12/13 轮子，Windows 驱动最低要求为 cu130 **≥ 580**、
+cu126 **≥ 560.76**。驱动停留在 511.69 这类 CUDA 11.x 旧版本时（诊断会提示
+`The NVIDIA driver on your system is too old (found version 11060)`），硬件与安装包都没问题，
+只需到 NVIDIA 官网升级驱动：Pascal / Maxwell / Volta 老卡（GTX 10 系、MX150/250/350、
+P106/P104/P102、V100 等）可安装 **R580 分支（580.xx）**，这是 NVIDIA 最后支持这些
+架构的 Windows 驱动分支，版本已满足 cu126 要求。升级驱动无需重装本软件或 GPU 包，装完重启即可；
+确实无法升级驱动（如驱动被 OEM/策略锁死）时只能继续 CPU 推理。详见 [GPU 兼容性](gpu-compat.md)。
+
 显存档位按训练配方区分：
 
 | 显存 | 定位 | 训练配方 |
@@ -99,6 +107,6 @@
 ## 6. 验证本机是否达标
 
 - 源码方式：`python -m adr.cli check`，会打印设备能力分级（如「全功能（NVIDIA CUDA）」）。
-- 桌面版：**专业控制台 → 总览 → 一键诊断**，可修项会给出「自动修复问题项」。
+- 桌面版：**专业控制台 → 总览 → 一键诊断**，可修项会给出「自动修复问题项」。若 GPU 适配项提示「驱动过旧 / `found version 11060`」，按上文升级 NVIDIA 驱动即可，无需重装软件。
 - 接口：`GET http://127.0.0.1:9881/api/adr/v1/health`，看 `engine_stage` 是否走到 `ready`；阶段依次为 `queued → importing → downloading → loading → kernel → ready`，失败为 `failed`。
 - 显卡侧：`nvidia-smi` 能正常输出型号、显存和驱动版本，才说明 CUDA 路径可用。

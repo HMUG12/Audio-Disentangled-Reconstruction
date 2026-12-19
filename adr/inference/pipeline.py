@@ -88,7 +88,8 @@ class InferPipeline:
             from adr.core.device import cuda_callable
             self.device = torch.device("cuda" if cuda_callable() else "cpu")
         else:
-            self.device = torch.device(self.config.device)
+            from adr.core.device import resolve_device
+            self.device = torch.device(resolve_device(self.config.device))
 
         # Backbone
         self.backbone = backbone.to(self.device)

@@ -299,6 +299,30 @@ def test_probe_missing_soundfile_falls_back(tmp_path, monkeypatch):
     assert console._probe_audio(p)["via"] == "none"
 
 
+def test_prepare_train_supports_multi_audio_and_force_flag(tmp_path):
+    """多段录音合并到同一训练 + 素材未通过仍继续选项。"""
+    d = console.UPLOAD_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    a, b = d / "a.wav", d / "b.wav"
+    a.write_bytes(b"RIFF0000WAVEfmt ")
+    b.write_bytes(b"RIFF0000WAVEfmt ")
+    body = console.TrainStartReq(
+        audio_paths=[str(a), str(b)], exp_name="multi_x", gate_on=False,
+        allow_material_reject=True)
+    prep = console._prepare_train(body)
+    assert len(prep["audios"]) == 2
+    assert str(prep["audios"][0]) in prep["cmd"]
+    assert str(prep["audios"][1]) in prep["cmd"]
+    assert "--allow-material-reject" in prep["cmd"]
+    assert prep["audio"] == prep["audios"][0]
+
+
+def test_prepare_train_requires_at_least_one_audio(client):
+    r = client.post("/api/adr/v1/train/start",
+                    json={"audio_paths": [], "gate_on": False})
+    assert r.status_code == 400
+
+
 def test_upload_probe_oserror_is_400_and_cleans(client, tmp_path, monkeypatch):
     monkeypatch.setattr(console.shutil, "which", lambda n: "ffprobe")
 

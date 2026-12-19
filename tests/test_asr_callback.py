@@ -383,6 +383,51 @@ class TestASRCallbackEarlyStop:
         assert cb.should_stop is True
 
 
+class TestASRPascalPrecision:
+    """cu126 旧卡适配: Pascal(sm_61) 无法用 CTranslate2 CUDA+fp16, 必须 CPU int8。"""
+
+    def test_pascal_uses_cpu_int8(self, monkeypatch):
+        import sys as _sys
+
+        created = {}
+
+        class FakeModel:
+            def __init__(self, size, device=None, compute_type=None, **kw):
+                created.update(size=size, device=device, compute_type=compute_type)
+
+        mock_module = type(_sys)("faster_whisper")
+        mock_module.WhisperModel = FakeModel
+        _sys.modules["faster_whisper"] = mock_module
+        monkeypatch.setattr("adr.core.device.cuda_callable", lambda: True)
+        monkeypatch.setattr("adr.core.device.cuda_compute_capability",
+                            lambda index=0: (6, 1))
+        cb = ASRCallback(use_real_vocoder=False, asr_model_size="tiny")
+        assert cb._get_asr(size="tiny") is not None
+        assert created == {"size": "tiny", "device": "cpu",
+                           "compute_type": "int8"}
+
+    def test_cuda_load_failure_retries_cpu(self, monkeypatch):
+        import sys as _sys
+
+        calls = []
+
+        class FakeModel:
+            def __init__(self, size, device=None, compute_type=None, **kw):
+                calls.append((device, compute_type))
+                if device == "cuda":
+                    raise RuntimeError("Requested float16 compute type ...")
+
+        mock_module = type(_sys)("faster_whisper")
+        mock_module.WhisperModel = FakeModel
+        _sys.modules["faster_whisper"] = mock_module
+        monkeypatch.setattr("adr.core.device.cuda_callable", lambda: True)
+        monkeypatch.setattr("adr.core.device.cuda_compute_capability",
+                            lambda index=0: (8, 6))
+        cb = ASRCallback(use_real_vocoder=False, asr_model_size="tiny")
+        assert cb._get_asr(size="tiny") is not None
+        assert calls == [("cuda", "float16"), ("cpu", "int8")]
+
+
 class TestASRCudaFallback:
     """测试 CUDA 转录失败时回退 CPU (cublas 缺失场景)。"""
 

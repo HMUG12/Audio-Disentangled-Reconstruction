@@ -1068,13 +1068,15 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
 
 
 class TrainStartReq(BaseModel):
-    audio_path: str
+    audio_path: str = ""             # 兼容旧客户端: 单段音频路径
+    audio_paths: list[str] = []      # 多段录音: 全部切片合并到同一实验
     exp_name: str = "my_voice"
     epochs: int = 8
     recipe: str = "8gb"      # 8gb: bs4 | 4gb: bs1 + clip≤10s
     gate_on: bool = True
     bind_voice: str = ""
     resume_from: str = ""    # 批次50: 从已有档案续训 (voice:名字 的名字)
+    allow_material_reject: bool = False   # 素材检查未通过时仍继续训练
 
 
 class TrainQueueCancelReq(BaseModel):
@@ -1125,9 +1127,29 @@ def _resume_exp_name(base: str) -> tuple[str, int]:
     return f"{base}_r{time.strftime('%m%d%H%M')}", 99
 
 
+_TRAIN_MAX_AUDIO_FILES = 32   # 一次训练最多合并多少段上传录音
+
+
 def _prepare_train(body: TrainStartReq) -> dict:
     """无锁校验并构造训练参数 (音频/脚本/档案), 供直接启动或入队复用。"""
-    audio = _resolve_upload_audio(body.audio_path)
+    raw_paths: list[str] = []
+    for p in (body.audio_paths or []):
+        if isinstance(p, str) and p.strip() and p not in raw_paths:
+            raw_paths.append(p)
+    if body.audio_path and body.audio_path not in raw_paths:
+        raw_paths.insert(0, body.audio_path)
+    if not raw_paths:
+        raise HTTPException(
+            400, "缺少音频: 请先通过 /api/adr/v1/train/upload 上传录音")
+    if len(raw_paths) > _TRAIN_MAX_AUDIO_FILES:
+        raise HTTPException(
+            400, f"训练音频最多 {_TRAIN_MAX_AUDIO_FILES} 段, 当前 {len(raw_paths)} 段")
+    audios: list[Path] = []
+    for p in raw_paths:
+        ap = _resolve_upload_audio(p)
+        if ap not in audios:
+            audios.append(ap)
+    audio = audios[0]
     script = REPO / "scripts" / "gsv_finetune.py"
     if not script.exists():
         raise HTTPException(500, f"缺少训练脚本: {script}")
@@ -1160,7 +1182,7 @@ def _prepare_train(body: TrainStartReq) -> dict:
         # 续训走独立实验名: 否则与上一轮权重同名, 门禁曲线会停在上一轮
         exp, resume_round = _resume_exp_name(exp)
 
-    cmd = [sys.executable, "-u", str(script), str(audio),
+    cmd = [sys.executable, "-u", str(script), *[str(a) for a in audios],
            "--exp", exp, "--s2-epochs", str(epochs),
            "--batch-size", "1" if recipe == "4gb" else "4",
            "--skip-s1"]  # s1 全量微调降相似度 (实测结论)
@@ -1170,9 +1192,12 @@ def _prepare_train(body: TrainStartReq) -> dict:
         cmd += ["--bind-voice", bind_voice]
     if body.resume_from:
         cmd += ["--resume-from", f"voice:{body.resume_from}"]
+    if body.allow_material_reject:
+        cmd += ["--allow-material-reject"]
 
-    return {"audio": audio, "exp": exp, "epochs": epochs, "recipe": recipe,
-            "bind_voice": bind_voice, "gate_on": bool(body.gate_on), "cmd": cmd,
+    return {"audio": audio, "audios": audios, "exp": exp, "epochs": epochs,
+            "recipe": recipe, "bind_voice": bind_voice,
+            "gate_on": bool(body.gate_on), "cmd": cmd,
             "resume_round": resume_round}
 
 
