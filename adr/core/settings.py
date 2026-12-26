@@ -101,6 +101,8 @@ ENV_REGISTRY: dict[str, str] = {
     "ADR_TTS_MAX_TEXT_CHARS": "server",
     "ADR_TTS_MAX_QUEUE": "server",
     "ADR_TTS_REF_MAX_MB": "server",
+    "ADR_TTS_COALESCE_QUEUE_MAX": "engine",
+    "ADR_TTS_STREAM_QUEUE_MAX": "engine",
     "ADR_TTS_SPEED_MIN": "server",
     "ADR_TTS_SPEED_MAX": "server",
     "ADR_TTS_WEIGHTS_MAX_MB": "engine",

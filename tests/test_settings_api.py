@@ -33,8 +33,10 @@ def test_get_defaults_structure(client):
     r = client.get("/api/adr/v1/settings")
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"schema_version", "synth", "voice", "ui", "security", "updated_at"}
-    assert body["schema_version"] == 1
+    assert set(body) == {"schema_version", "synth", "voice", "ui", "security",
+                         "train", "download", "export", "updated_at"}
+    assert body["schema_version"] == 2
+    assert body["security"]["protect_export"] is True   # 复审 #10: 默认开启导出保护
     assert body["updated_at"] is None            # 无文件
     assert body["synth"]["top_k"] == 15
     assert body["synth"]["streaming_mode"] == "off"
@@ -125,7 +127,7 @@ def test_delete_resets(client, tmp_path):
     assert body["ui"] == settings_store.DEFAULT_SETTINGS["ui"]
     assert client.get("/api/adr/v1/settings").json()["synth"]["top_k"] == 15
     data = json.loads(_path(tmp_path).read_text(encoding="utf-8"))
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
 
 
 def test_settings_require_api_key(tmp_path, monkeypatch):
@@ -213,11 +215,33 @@ def test_weaken_protect_with_password_ok(client, monkeypatch):
     assert r.json()["security"]["protect_export"] is False
 
 
-def test_reset_settings_requires_password_when_protected(client):
-    """恢复默认会把保护关掉, 同样属于降级: 需要密码。"""
-    _turn_protect_on(client)
-    assert client.delete("/api/adr/v1/settings").status_code == 403
+def test_reset_settings_restores_protected_default(client, monkeypatch):
+    """schema v2: 默认开启保护 → 恢复默认是加强防护, 无需密码, 且把关闭状态拉回 True。"""
+    from adr.server import local_account
+    monkeypatch.setattr(local_account, "verify_password", lambda p: p == "right")
+    r = client.put("/api/adr/v1/settings",
+                   json={"security": {"protect_export": False}},
+                   headers={"x-adr-password": "right"})
+    assert r.status_code == 200 and r.json()["security"]["protect_export"] is False
+    assert client.delete("/api/adr/v1/settings").status_code == 200
     assert client.get("/api/adr/v1/settings").json()["security"]["protect_export"] is True
+
+
+def test_legacy_schema_v1_migrates_protect_export_on(tmp_path, monkeypatch):
+    """旧版 settings.json (schema 1, protect_export=False) 读取时自动升级为开启保护。"""
+    monkeypatch.setattr(settings_store, "adr_data_dir", lambda: tmp_path / "data")
+    monkeypatch.delenv("ADR_TTS_API_KEY", raising=False)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "settings.json").write_text(json.dumps({
+        "schema_version": 1,
+        "security": {"protect_export": False},
+        "synth": {"top_k": 20},
+    }), encoding="utf-8")
+    c = TestClient(create_app(engine=object()))
+    body = c.get("/api/adr/v1/settings").json()
+    assert body["security"]["protect_export"] is True   # 迁移强制打开
+    assert body["synth"]["top_k"] == 20                 # 其他字段保留
 
 
 def test_export_requires_password_when_protected(client, monkeypatch):
@@ -228,7 +252,7 @@ def test_export_requires_password_when_protected(client, monkeypatch):
     monkeypatch.setattr(voice_library, "list_voices", lambda: ["demo"])
     monkeypatch.setattr(local_account, "verify_password", lambda p: p == "right")
 
-    def fake_export(name, path, progress=None):
+    def fake_export(name, path, progress=None, **kw):
         with open(path, "wb") as fh:
             fh.write(b"PK\x03\x04")
 

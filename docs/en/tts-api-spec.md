@@ -122,10 +122,18 @@ HTTPException and 422 cases (additive only):
 | 500 | Internal server error | `{"message": "tts failed", "Exception": "...", "code": "internal_error"}` |
 | 503 | Missing dependency / device / model unavailable | `{"message": "tts failed", "Exception": "...", "code": "dependency_missing"}` |
 | 503 | Synthesis queue full | `{"message": "busy: synthesis queue full", "code": "busy"}` |
+| 503 | Engine still warming up | `{"message": "synthesis engine is warming up, please retry", "code": "engine_loading", "stage": "..."}`, with `Retry-After: 5` |
 
 `Exception` appears only when v2 synthesis fails (GSV wire compatibility, kept verbatim).
 Clients should decide retries by `code` — 500/503 are server-side issues; do not retry
 them as if they were 400 parameter errors.
+
+The OpenAI-compatible `/v1` layer rewrites errors as
+`{"error": {"message": "...", "type": "<type>", "code": "<code>"}}`, where `type` maps
+from status: 400/422 → `invalid_request_error`, 401/403 → `authentication_error`,
+404 → `not_found_error`, 429 → `rate_limit_error`, 5xx → `server_error`; `code` passes
+through the v2 code (e.g. `engine_loading`, `busy`) and 503 warmup responses keep the
+`Retry-After` header.
 
 ### 2.5 Weight switching endpoints (global semantics)
 
@@ -198,8 +206,12 @@ POST /api/v2/tts
 | Endpoint | Method | Description |
 |---|---|---|
 | `/health` | GET | Service / engine / current weight status |
-| `/profiles` | GET | Profile list (name / absolute ref_audio path / prompt / style / weights / created_at) |
+| `/profiles` | GET | Profile list (name / absolute ref_audio path / prompt / style / weights / created_at; locked distribution profiles also carry `locked` / `model_kind` / `author` / `license_notice`) |
 | `/profiles/{name}/ref` | GET | Download a profile's reference audio (audio/wav) |
+| `/profiles/{name}/history` | GET | Weight version history |
+| `/profiles/{name}/rollback` | POST | Roll back to the previous weights (rejected for locked profiles) |
+| `/profiles/{name}/export` | GET | Export a package: `kind=source` (default, `.adrvoice` trainable source) or `kind=distribution` (`.adrmodel`: encrypted weights + signature + author, `author` required); locked profiles are rejected; guarded by "password required to export" |
+| `/profiles/import` | POST | Import `.adrvoice` / `.adrmodel` / `.zip`; a `.adrmodel` is verified, decrypted and stored as a locked profile |
 | `/tts` | POST+GET | Synthesize by profile name |
 | `/system/stats` | GET | Console overview: GPU / memory / disk / engine / training status |
 | `/call` | GET | Playground page (dual-endpoint parameter testing + code snippet generation) |
@@ -208,7 +220,15 @@ POST /api/v2/tts
 `engine_ready` (weights ready to synthesize) / `engine_stage` pre-warm sub-stage
 `queued → importing → loading → kernel → ready`, `failed` on error.
 Consumers should use `/health` for liveness; use `engine_stage` when you need to
-distinguish "service alive but engine not ready".
+distinguish "service alive but engine not ready". Training status also carries `cpu_train`
+(whether this run uses CPU), `progress` and `eta_sec` (remaining seconds estimated from
+weight-checkpoint intervals); `/models/download/status` carries `speed_mbps`, `eta_sec`,
+`downloaded_mb` and `total_mb`.
+
+`/train/start` device gate: when no usable NVIDIA GPU is detected, CPU training only runs
+if the setting `train.allow_cpu=true` (ticked as **Allow CPU training** on the training page
+or in Settings → Training & Downloads); otherwise the request returns `400` with a prompt to
+opt in first.
 
 Native synthesis request:
 
@@ -304,7 +324,7 @@ Once enabled, all endpoints require credentials; three equivalent ways to send t
   `ADR_ALLOW_QUERY_API_KEY=1` (the WS `?token=` is part of the v3 handshake and is not
   affected by this switch)
 - Keys are matched exactly (case sensitive); failures return `401 {"message": "unauthorized"}`
-- Exempt path: `GET /api/adr/v1/health` (for monitoring)
+- Exempt paths: `GET /api/adr/v1/health` and `GET /api/adr/v1/readyz` (monitoring probes), plus console static pages and their i18n/theme scripts
 - CORS preflight (OPTIONS) does not require credentials, so browser frontends can call
   cross-origin with credentials
 

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -30,6 +31,16 @@ class PretrainedInfo:
     size_mb: float = 0.0
     description: str = ""
     version: str = "1.0.0"
+
+
+def download_urls(info: PretrainedInfo) -> list[str]:
+    """下载源顺序: 国内镜像 hf-mirror 优先, 官方源兜底 (失败自动切换)。"""
+    urls: list[str] = []
+    if "//huggingface.co/" in info.url:
+        urls.append(info.url.replace("//huggingface.co/", "//hf-mirror.com/", 1))
+    if info.url not in urls:
+        urls.append(info.url)
+    return urls
 
 
 # ADR 框架支持的预训练模型清单
@@ -127,65 +138,47 @@ class PretrainedHub:
         self.log.info(f"  Size: ~{info.size_mb:.0f} MB")
         self.log.info(f"  To:   {target}")
 
-        # 用 urllib 下载
-        import urllib.request
+        # 内置多线程分段 + 断点续传下载器 (adr/core/downloader.py):
+        # 线程数取全局设置 download.threads (1~16, 默认 4); 进度行含
+        # 百分比 / 速度 / 预计剩余时间, 控制台按正则解析展示。
+        from adr.core import settings_store
+        from adr.core.downloader import DownloadCancelled
+        from adr.core.downloader import download as _dl_download, progress_line
 
-        # 原子下载 (批次40): 先写同目录 .part 临时文件, 校验全部通过后
-        # os.replace 原子改名; 失败只清理 .part, 不误删已存在的旧文件
-        part = target.with_suffix(target.suffix + ".part")
         try:
-            with urllib.request.urlopen(info.url, timeout=60) as resp:
-                total = int(resp.headers.get("Content-Length", 0))
-                downloaded = 0
-                chunk_size = 1024 * 1024  # 1MB
+            threads = int(settings_store.get_settings()["download"]["threads"])
+        except Exception:  # noqa: BLE001 - 设置读不到按默认 4 路
+            threads = 4
+        state = {"last": 0.0}
 
-                with open(part, "wb") as f:
-                    while True:
-                        chunk = resp.read(chunk_size)
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if progress and total > 0:
-                            pct = downloaded * 100 / total
-                            bar = "#" * int(pct / 2) + "-" * (50 - int(pct / 2))
-                            print(f"\r  [{bar}] {pct:.1f}% ({downloaded // 1024 // 1024} MB)", end="")
-                print()
+        def _on_progress(p: dict) -> None:
+            if not progress:
+                return
+            now = time.monotonic()
+            if now - state["last"] < 0.5 and (p.get("percent") or 0) < 100:
+                return
+            state["last"] = now
+            total = p.get("total") or int(info.size_mb * (1 << 20))
+            print(progress_line(p.get("percent"), p.get("downloaded", 0),
+                                total, p.get("speed_bps"), p.get("eta_sec")),
+                  flush=True)
 
-            # 完整性核对: 响应头带 Content-Length 时, 实际字节数必须一致
-            if total > 0 and downloaded != total:
-                raise RuntimeError(
-                    f"Truncated download for {name}: "
-                    f"expected {total} bytes, got {downloaded}"
-                )
-
-            # 批次66: 既无 sha256 又无 Content-Length 时无从校验, 拒收 (防截断体被当成模型)
-            if not info.sha256 and total <= 0:
-                raise RuntimeError(
-                    f"Unverifiable download for {name}: "
-                    f"no sha256 and no Content-Length"
-                )
-
-            # 验证 SHA256 (如果有) — 在 .part 上做, 通过后才替换正式文件
-            if info.sha256:
-                sha = hashlib.sha256()
-                with open(part, "rb") as f:
-                    for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                        sha.update(chunk)
-                actual = sha.hexdigest()
-                if actual != info.sha256:
-                    raise RuntimeError(
-                        f"SHA256 mismatch for {name}: "
-                        f"expected {info.sha256}, got {actual}"
-                    )
-
-            os.replace(part, target)
-        except RuntimeError:
-            part.unlink(missing_ok=True)  # 只清理临时文件, 不碰 target
-            raise
-        except Exception as e:
-            part.unlink(missing_ok=True)  # 只清理临时文件, 不碰 target
-            raise RuntimeError(f"Download failed: {e}") from e
+        last_err: Optional[Exception] = None
+        for i, url in enumerate(download_urls(info)):
+            if i:
+                self.log.info(f"  ↻ 改用备用源重试: {url}")
+            try:
+                _dl_download(url, target, sha256=info.sha256 or "",
+                             threads=threads, progress=_on_progress)
+                last_err = None
+                break
+            except DownloadCancelled:
+                raise
+            except Exception as e:  # noqa: BLE001 - 记录后切换下一个源
+                last_err = e
+                self.log.info(f"  ! 源下载失败: {e}")
+        if last_err is not None:
+            raise RuntimeError(f"Download failed: {last_err}") from last_err
 
         self.log.info(f"  ✓ Downloaded {name} ({target.stat().st_size // 1024 // 1024} MB)")
         return target

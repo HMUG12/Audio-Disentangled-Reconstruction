@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -235,31 +236,38 @@ def save_voice(
 def _save_voice_locked(vdir, name, ref_audio, prompt_text, t2s_weights,
                        vits_weights, rvc_weights, rvc_index, style, language,
                        source, consent) -> Path:
+    created = not vdir.exists()
     vdir.mkdir(parents=True, exist_ok=True)
-    dst = vdir / "ref.wav"
-    _materialize_ref(ref_audio, dst)
-    # sampling 属档案级手工调优项 (批次20): 重建档案时保留, 不被覆盖
-    prev_sampling = None
     try:
-        prev_sampling = json.loads(
-            (vdir / "meta.json").read_text(encoding="utf-8")).get("sampling")
-    except Exception:
-        pass
-    meta = {
-        "name": name,
-        "prompt_text": prompt_text,
-        "t2s_weights": t2s_weights,
-        "vits_weights": vits_weights,
-        "rvc_weights": rvc_weights,
-        "rvc_index": rvc_index,
-        "style": style,
-        "language": (language or "zh").lower(),
-        "source": source or None,    # 批次62: 素材来源声明 (旧档案无此键, 读侧 .get)
-        "consent": consent,          # 批次62: 声纹单独同意 {granted, at, statement}
-        "sampling": prev_sampling,
-        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-    }
-    _write_meta(vdir, meta)
+        dst = vdir / "ref.wav"
+        _materialize_ref(ref_audio, dst)
+        # sampling 属档案级手工调优项 (批次20): 重建档案时保留, 不被覆盖
+        prev_sampling = None
+        try:
+            prev_sampling = json.loads(
+                (vdir / "meta.json").read_text(encoding="utf-8")).get("sampling")
+        except Exception:
+            pass
+        meta = {
+            "name": name,
+            "prompt_text": prompt_text,
+            "t2s_weights": t2s_weights,
+            "vits_weights": vits_weights,
+            "rvc_weights": rvc_weights,
+            "rvc_index": rvc_index,
+            "style": style,
+            "language": (language or "zh").lower(),
+            "source": source or None,    # 批次62: 素材来源声明 (旧档案无此键, 读侧 .get)
+            "consent": consent,          # 批次62: 声纹单独同意 {granted, at, statement}
+            "sampling": prev_sampling,
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        _write_meta(vdir, meta)
+    except BaseException:
+        # 本次新建的目录建档失败不留残缺目录 (旧实现留下无 meta 的隐藏目录, 既看不到也删不掉)
+        if created:
+            shutil.rmtree(vdir, ignore_errors=True)
+        raise
     return vdir
 
 
@@ -290,6 +298,8 @@ def _bind_weights_locked(name, vits_weights, t2s_weights, sim, note) -> dict:
     if not meta_path.exists():
         raise ValueError(f"档案不存在: {name} (首次建档走微调建档或 save_voice)")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("locked"):
+        raise ValueError(f"档案「{name}」是分发式锁定模型, 禁止换权/续训")
     old_vits = meta.get("vits_weights")
     if not old_vits:
         raise ValueError(f"档案「{name}」无既有绑定权重, 无需版本化 (首绑走 save_voice)")
@@ -379,6 +389,8 @@ def _rollback_voice_locked(name: str) -> dict:
     if not meta_path.exists():
         raise ValueError(f"档案不存在: {name}")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("locked"):
+        raise ValueError(f"档案「{name}」是分发式锁定模型, 禁止回滚/换权")
     hist = meta.get("weights_history") or []
     # 末个非回滚条目 = 上一现行 ("redo" 条目是此前回滚时让位的版本, 跳过)
     idx = next((i for i in range(len(hist) - 1, -1, -1)
@@ -413,6 +425,214 @@ def list_voices() -> list[str]:
         return []
     return sorted(d.name for d in VOICES_DIR.iterdir()
                   if (d / "meta.json").exists() and (d / "ref.wav").exists())
+
+
+def inspect_voices() -> dict:
+    """扫描档案库, 返回 {"valid": [name...], "broken": [{name, reason}...]}。
+
+    broken 覆盖 list_voices() 看不到的损坏/残缺目录 (建档中断、meta 损坏、
+    ref 丢失), 供控制台展示与删除 — 此前这些目录藏在档案库里既看不到也删不掉。
+    reason: missing_meta / meta_corrupt / missing_ref。
+    """
+    _migrate_legacy_once()
+    valid: list[str] = []
+    broken: list[dict] = []
+    if not VOICES_DIR.exists():
+        return {"valid": valid, "broken": broken}
+    for d in sorted(VOICES_DIR.iterdir(), key=lambda p: p.name):
+        if not d.is_dir() or d.name.startswith((".", "_sweep_tmp")):
+            continue
+        meta_p, ref_p = d / "meta.json", d / "ref.wav"
+        if not meta_p.exists():
+            broken.append({"name": d.name, "reason": "missing_meta"})
+            continue
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError("meta.json 不是对象")
+        except (OSError, ValueError):
+            broken.append({"name": d.name, "reason": "meta_corrupt"})
+            continue
+        if not ref_p.exists():
+            broken.append({"name": d.name, "reason": "missing_ref"})
+            continue
+        valid.append(d.name)
+    return {"valid": valid, "broken": broken}
+
+
+_PRETRAINED_DIR_MARK = "pretrained_models"
+
+
+def _meta_weight_values(meta: dict) -> list[str]:
+    """meta 里引用的全部权重值 (现行绑定 + 版本历史 + RVC)。"""
+    out: list[str] = []
+    if not isinstance(meta, dict):
+        return out
+    for k in ("t2s_weights", "vits_weights", "rvc_weights"):
+        v = meta.get(k)
+        if isinstance(v, str) and v.strip():
+            out.append(v.strip())
+    for h in meta.get("weights_history") or []:
+        if isinstance(h, dict):
+            for k in ("t2s", "vits"):
+                v = h.get(k)
+                if isinstance(v, str) and v.strip():
+                    out.append(v.strip())
+    return out
+
+
+def _norm_weight_path(raw: str) -> Optional[str]:
+    resolved = resolve_weights(raw)
+    if not resolved:
+        return None
+    try:
+        return os.path.normcase(str(Path(resolved).resolve()))
+    except OSError:
+        return os.path.normcase(str(Path(resolved)))
+
+
+def _referenced_weight_paths(exclude: Optional[str] = None) -> set[str]:
+    """除 exclude 外其它档案 (含损坏档案里能读出的 meta) 引用的权重路径集合。"""
+    refs: set[str] = set()
+    try:
+        entries = list(VOICES_DIR.iterdir()) if VOICES_DIR.exists() else []
+    except OSError:
+        entries = []
+    for d in entries:
+        if (not d.is_dir() or d.name == exclude
+                or d.name.startswith((".", "_sweep_tmp"))):
+            continue
+        try:
+            meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(meta, dict):
+            continue
+        for raw in _meta_weight_values(meta):
+            np = _norm_weight_path(raw)
+            if np:
+                refs.add(np)
+    return refs
+
+
+def _is_deletable_weight(path: Path) -> bool:
+    """权重清理白名单: 只允许删权重搜索目录 (排除预训练底模) 下的文件。"""
+    try:
+        rp = path.resolve()
+    except OSError:
+        return False
+    if _PRETRAINED_DIR_MARK.lower() in {p.lower() for p in rp.parts}:
+        return False
+    for root in _weight_roots():
+        try:
+            rr = root.resolve()
+        except OSError:
+            continue
+        if rr in rp.parents:
+            return True
+    return False
+
+
+_CKPT_STEM_RE = re.compile(r"^(?P<pre>.+)_e\d+_s\d+$")
+
+
+def _sibling_checkpoints(path: Path) -> list[Path]:
+    """同一轮训练产出的其它 epoch 检查点 (如 X_e1_s25.pth..X_e8_s200.pth)。"""
+    m = _CKPT_STEM_RE.match(path.stem)
+    if not m:
+        return []
+    pre = m.group("pre")
+    try:
+        cands = list(path.parent.glob(f"{pre}_e*_s*{path.suffix}"))
+    except OSError:
+        return []
+    out = []
+    for c in cands:
+        cm = _CKPT_STEM_RE.match(c.stem)
+        if cm and cm.group("pre") == pre and c.is_file():
+            out.append(c)
+    return sorted(out)
+
+
+def delete_voice(name: str, delete_weights: bool = False) -> dict:
+    """删除音色档案 (有效或损坏/残缺目录均可)。
+
+    delete_weights=True 时一并清理该档案绑定的微调权重:
+    - 只删权重搜索目录内 (排除预训练底模) 且未被其它档案 (含版本历史) 引用的文件;
+    - 共用 / 受保护 / 删除失败的权重保留, 在 kept_weights 里列出原因
+      (shared / protected / missing / failed)。
+    返回 {"deleted": name, "removed_weights": [文件名...], "kept_weights": [{name, reason}...]}。
+    """
+    if not is_safe_name(name):
+        raise ValueError(f"音色档案名非法: {name!r}")
+    _migrate_legacy_once()
+    vdir = resolve_within(VOICES_DIR, name)
+    if vdir is None:
+        raise ValueError(f"音色名解析后越出档案库目录: {name!r}")
+    with profile_lock(name):
+        if not vdir.is_dir():
+            raise FileNotFoundError(f"档案不存在: {name}")
+        raw_weights: list[str] = []
+        shared: set[str] = set()
+        if delete_weights:
+            try:
+                meta = json.loads((vdir / "meta.json").read_text(encoding="utf-8"))
+                raw_weights = _meta_weight_values(meta)
+            except Exception:
+                raw_weights = []
+            shared = _referenced_weight_paths(exclude=name)
+        try:
+            shutil.rmtree(vdir)
+        except OSError as e:
+            raise OSError(f"删除档案目录失败 (文件可能正被占用): {e}") from e
+        removed: list[str] = []
+        kept: list[dict] = []
+        seen: set[str] = set()
+        removed_paths: list[Path] = []
+        for raw in raw_weights:
+            resolved = resolve_weights(raw)
+            if not resolved:
+                continue
+            np = _norm_weight_path(resolved)
+            if not np or np in seen:
+                continue
+            seen.add(np)
+            p = Path(resolved)
+            fname = p.name
+            if not p.is_file():
+                kept.append({"name": fname, "reason": "missing"})
+                continue
+            if np in shared:
+                kept.append({"name": fname, "reason": "shared"})
+                continue
+            if not _is_deletable_weight(p):
+                kept.append({"name": fname, "reason": "protected"})
+                continue
+            try:
+                p.unlink()
+                removed.append(fname)
+                removed_paths.append(p)
+            except OSError:
+                kept.append({"name": fname, "reason": "failed"})
+        # 训练留存的其它 epoch 检查点 (meta 只记最终权重, 旧检查点一并清理)
+        for p in removed_paths:
+            for sib in _sibling_checkpoints(p):
+                snp = _norm_weight_path(str(sib))
+                if not snp or snp in seen:
+                    continue
+                seen.add(snp)
+                if snp in shared:
+                    kept.append({"name": sib.name, "reason": "shared"})
+                    continue
+                if not _is_deletable_weight(sib):
+                    kept.append({"name": sib.name, "reason": "protected"})
+                    continue
+                try:
+                    sib.unlink()
+                    removed.append(sib.name)
+                except OSError:
+                    kept.append({"name": sib.name, "reason": "failed"})
+        return {"deleted": name, "removed_weights": removed, "kept_weights": kept}
 
 
 def load_voice(name: str) -> dict:

@@ -26,12 +26,27 @@ from __future__ import annotations
 import bisect
 import time
 import traceback
-from typing import Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence
 
 import torch
 from torch.cuda.graphs import CUDAGraph
 
-from AR.models.structs_cudagraph import T2SRequest, T2SResult, T2SSession
+if TYPE_CHECKING:   # 仅类型标注; 运行时按需惰性导入, 无 third_party 也能 import 本模块
+    from AR.models.structs_cudagraph import T2SRequest, T2SResult, T2SSession
+
+_AR_STRUCTS = None
+
+
+def _ar_structs():
+    """惰性导入 AR 结构 (批次100 P1-04): third_party/gpt_sovits 不入库, 顶层
+    import AR 会让无 AR 的干净检出在 import 本模块时直接失败。"""
+    global _AR_STRUCTS
+    if _AR_STRUCTS is None:
+        from AR.models.structs_cudagraph import (   # noqa: F401
+            T2SRequest as _Req, T2SResult as _Res, T2SSession as _Ses)
+        _AR_STRUCTS = (_Req, _Res, _Ses)
+    return _AR_STRUCTS
+
 
 _MAX_SEQ_LENGTH = 2500   # 官方 T2SDecoder 默认 max_seq_length
 _DECODE_CAP = 1500       # 官方循环上限
@@ -108,7 +123,8 @@ class BucketedGraphRunner:
             self.views[bucket] = v
         return v
 
-    def _handle_request(self, request: T2SRequest):
+    def _handle_request(self, request: "T2SRequest"):
+        _T2SRequest, _T2SResult, T2SSession = _ar_structs()
         with self.device:
             for i in self.kv_cache:
                 i.empty()
@@ -212,7 +228,8 @@ class BucketedGraphRunner:
 
             return session.y_results[: request.valid_length], infer_speed
 
-    def generate(self, request: T2SRequest) -> T2SResult:
+    def generate(self, request: "T2SRequest") -> "T2SResult":
+        _T2SRequest, T2SResult, _T2SSession = _ar_structs()
         try:
             result, infer_speed = self._handle_request(request)
             return T2SResult(result=result, infer_speed=infer_speed, status="Success")

@@ -13,13 +13,13 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
-  # 批次76 (#22): 发布门禁 — v* tag 不再直接构建推送。版本面 / tag 对齐 /
-  # 依赖漂移 / 语法 四项任一项红, build-push 不会启动, 因此不会产出正式镜像。
-  # 纯源码断言, 不装项目依赖, 十几秒即可跑完 (全量单测仍由 smoke.yml 负责)。
+  # 批次76 (#22) + 复审 #3/#5: 发布门禁 — tag 不再直接构建推送。
+  # 静态门禁 (版本/tag/依赖/语法/合规) + 全量单测 + 安全扫描 任一红,
+  # build-push 不会启动。单测/扫描在独立 job 里跑, 不拖慢静态门禁反馈。
   gate:
-    name: release gate (版本面 + tag + 依赖)
+    name: release gate (版本面 + tag + 依赖 + 安全扫描)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -46,9 +46,42 @@ jobs:
       - name: 语法编译门禁
         run: python -m compileall -q adr scripts
 
+      # 复审 #3: 发布前 SAST/SCA, 高危依赖漏洞或高危代码问题阻断出镜像
+      - name: 安装安全扫描器
+        run: python -m pip install bandit pip-audit
+      - name: SAST (bandit 高危)
+        run: bandit -q -r adr scripts -lll -x tests,third_party
+      - name: SCA (Python 依赖漏洞)
+        run: pip-audit -r docker/requirements-linux.txt --strict
+
+  # 复审 #5: 发布门禁必须包含测试 (此前只有静态断言, 坏包可带病出镜像)
+  test-gate:
+    name: release gate (全量单测)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: 安装依赖 (CPU torch + 全量 extras)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -c docker/requirements-linux.txt -e .[all,dev]
+      - name: 收集期 0 errors 硬断言
+        env:
+          NUMBA_CACHE_DIR: /tmp/numba_cache
+        run: pytest -q --collect-only
+      - name: 全量单测 (不降门槛)
+        env:
+          NUMBA_CACHE_DIR: /tmp/numba_cache
+        run: pytest -q --tb=short
+
   build-push:
     name: build & push (${{ matrix.variant }})
-    needs: gate
+    needs: [gate, test-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 150
     permissions:

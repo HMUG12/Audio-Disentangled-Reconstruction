@@ -2,7 +2,7 @@
 
 Each entry follows **Symptom → Cause → Fix**. Before diving in, do these three things — they solve most cases:
 
-1. Open **Pro → Overview** and click **Run diagnostics**. If fixable items appear, click **Fix issues**.
+1. Open the launcher, then **Maintenance → Environment diagnostics** in the left rail and click **Run diagnostics**. If fixable items appear, click **Fix issues**; you can also copy the full diagnostic report. The same maintenance section also has **Quick self-check**, **Restart engine**, **Logs folder**, and **Check for updates**.
 2. Read the tail of `logs/server.log` in your data folder, plus the training or synthesis log in the Pro console.
 3. Open `http://127.0.0.1:9881/api/adr/v1/health` and check `engine_ready`, `engine_stage`, and `engine_error`.
 
@@ -59,10 +59,10 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 **Fix**
 
 1. Wait. First prewarm includes download plus engine load; the page shows both stages.
-2. Network: in **Launcher → Settings → Model download source**, switch to **hf-mirror**, or set a download limit; save and restart the engine.
+2. Network: raise **Download threads** (1–16, default 4; downloads resume after interruption) in the console settings page under **Training & Downloads**, or switch **Launcher → Settings → Model download source** to **hf-mirror**, or set a download limit to avoid saturating bandwidth; the download page shows speed and estimated time remaining. Save and restart the engine.
 3. Model integrity: use **Check integrity** in the setup wizard or settings; missing parts are fetched on the next prewarm.
-4. numba: set **Advanced → NUMBA cache directory** to a writable path (for example `D:\adr_numba_cache`), then restart.
-5. Device: temporarily set **Inference device** to `cpu`. If it starts, the problem is CUDA/driver related.
+4. numba: set **Advanced → NUMBA cache directory** to a writable path (for example `D:\adr_numba_cache`), then restart. If prewarm stalls with no progress and the log stops inside imports such as `import librosa`, the numba cache directory is almost certainly unwritable (read-only folder, security software, or sandbox restrictions); you can also point the `NUMBA_CACHE_DIR` environment variable at the same writable folder and restart the engine.
+5. Device: run `scripts/ADRstudio设备检查 check-device.bat` (device check script in the source tree or install folder) to see the detected GPU, driver, and package match; then temporarily set **Inference device** to `cpu`. If it starts, the problem is CUDA/driver related.
 6. 13th/14th-gen Intel: enable **CPU compatibility mode** (slightly slower, avoids the crash).
 7. Read the last 50 lines of `logs/server.log`; `engine_error` usually summarizes the failing stage.
 8. If it is truly stuck, exit ADR from the tray and start again. The process-level watchdog restarts the engine after a permanent degradation.
@@ -82,14 +82,14 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 
 - The **CPU installer** is installed; it has no CUDA runtime.
 - The GPU package is installed, but the GPU generation does not match its CUDA channel (the cu130 package has no Pascal/Volta support; P106, GTX 10 series, MX150/250/350 and V100 need the cu126 legacy package).
-- The NVIDIA driver is too old, or the GPU is unsupported by the installed CUDA build. This commonly happens when an older card is stuck on a CUDA 11.x driver such as 511.69 (the diagnostic reports `The NVIDIA driver on your system is too old (found version 11060)`): the CUDA 12/13 wheels cannot initialize and the app falls back to CPU.
+- The NVIDIA driver is too old, or the GPU is unsupported by the installed CUDA build. This commonly happens when an older card is stuck on a CUDA 11.x driver such as 511.69 (the diagnostic reports `The NVIDIA driver on your system is too old (found version 11060)`): the CUDA 12/13 wheels cannot initialize and the app falls back to CPU. If the GPU architecture is listed as supported but kernels still fail, diagnostics reports “CUDA kernel execution failed … the NVIDIA driver is likely too old or mismatched for CUDA (upgrade to 560.76 / 580.00 or newer)” and falls back to CPU.
 - The GPU is full because of a game, hardware-accelerated browser, or another GPT-SoVITS service.
 - The 8 GB recipe is too large for a 4 GB card, or the input text/audio is too long.
 - `ADR_GPU_MEM_FRACTION` is set too low.
 
 **Fix**
 
-1. Check `runtime\BUILD_VARIANT.txt` in the install directory: `gpu` (cu130), `gpu-cu126` (legacy cu126), or `cpu`. If it is not the right GPU package, install the matching one.
+1. Run `scripts/ADRstudio设备检查 check-device.bat` for a quick view of the GPU, driver, and recommended package; or read `runtime\BUILD_VARIANT.txt` in the install directory: `gpu` (cu130), `gpu-cu126` (legacy cu126), or `cpu`. If it is not the right GPU package, install the matching one.
    - The three installers are `ADR-Studio-<version>-x64-setup.exe` (CPU), `-x64-gpu-setup.exe` (cu130) and `-x64-gpu-cu126-setup.exe` (legacy cu126).
    - If the launcher shows “GPU package but no NVIDIA GPU”, the machine has no NVIDIA driver—use the CPU package. If an NVIDIA card exists but the overview falls back to CPU, the card generation probably does not match this package; switch to the other GPU package. All three install in place and keep your voices and models.
 2. Run `nvidia-smi`. It should work and show a reasonably recent CUDA version. The GPU packages ship CUDA 12/13 wheels, so the Windows driver must be at least 580 (cu130) or 560.76 (cu126). If the diagnostic says the driver (e.g. 511.69) is too old with `found version 11060`, both the hardware and the installed package are fine—just update the NVIDIA driver from the official site. Pascal / Maxwell / Volta cards (GTX 10 series, MX150/250/350, P106, etc.) can install the **R580 branch (580.xx)**, the last NVIDIA driver branch supporting these architectures. Updating the driver does not require reinstalling the app or the GPU package; reboot afterwards. If the driver truly cannot be updated (e.g. an OEM/policy-locked driver), stay on CPU inference; see [GPU compatibility](../gpu-compat.md).
@@ -98,7 +98,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 5. For inference, set the device to `auto` or `cpu`. CPU works, just slower.
 6. If `ADR_GPU_MEM_FRACTION` was set during setup or via environment variable, clear it or raise it. Reaching the cap intentionally raises OOM instead of freezing the whole machine.
 7. Split long text into shorter sentences, or change the splitting method (`cut3` / `cut5`).
-8. Without an NVIDIA GPU, this machine can only do CPU inference. Train on an NVIDIA machine or cloud GPU, then export a `.adrvoice` package and import it here.
+8. Without an NVIDIA GPU, this machine can only do CPU inference by default. If you must train locally, tick and confirm **Allow CPU training** on the training page (off by default, very slow; also switchable in Settings → Training & Downloads); otherwise train on an NVIDIA machine or cloud GPU, then export and import a `.adrvoice` package here.
 
 ---
 
@@ -147,6 +147,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 - Disk full or output directory not writable.
 - Training scripts missing because the installation is incomplete.
 - Training timeout (`ADR_TRAIN_TIMEOUT`) or the user pressed stop.
+- No usable NVIDIA GPU and **Allow CPU training** is not ticked: starting training is blocked with a prompt to opt in first. CPU training is very slow and may hit the training timeout.
 - Too many epochs causing overfitting, or the quality gate was disabled.
 
 **Fix**
@@ -159,6 +160,24 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 6. Keep the **quality gate** on (auto-stop at similarity 0.80) instead of piling on epochs.
 7. A failed run does not destroy existing profiles. Retry, or roll back to the previous weight version.
 8. Attach the tail of the training log to your issue — it usually names the failing stage.
+
+### Training shows “Material rejected”
+
+**Symptom**
+
+- The training state becomes **Rejected** (not **Failed**), and the log contains `[[STAGE]] 素材检查未通过` or `[reject]`.
+- The UI asks for a clear single-speaker recording of 1 minute or more, or lists problem slices such as empty text, repeated text, or clips that are too short/silent.
+
+**Cause**
+
+- After automatic slicing and ASR review, too few slices are usable (by default at least 2 valid slices and at least 10 seconds of valid audio in total).
+- The material is too short, silent, multi-speaker, or heavy on background music.
+
+**Fix**
+
+1. Prefer replacing the material with a clean single-speaker recording of 1 minute or more and little background music. You can upload several files in batches (up to 32 merged per training run); click **✕ Clear selected recordings** in the training panel if you picked a wrong file.
+2. If you believe the review is overly strict, tick **Continue training even if the material check fails (not recommended)** and start again. Even when ticked, a run with zero usable slices is still rejected — at least one valid slice is required.
+3. After fixing the material, click **Start training** again; no reinstall or profile rebuild is needed.
 
 ### Why restarting, resetting, updating, or retrying prewarm is blocked during training or synthesis
 
@@ -265,6 +284,7 @@ Each entry follows **Symptom → Cause → Fix**. Before diving in, do these thr
 
 - Inspect the proxy's rate-limit configuration and response headers (`Retry-After`, `X-RateLimit-*`).
 - ADR's own overload signal is **503 `busy: synthesis queue full`**, not 429. For 503, reduce concurrency or retry later; do not treat it as a bad request and retry in a tight loop.
+- The synthesis queue, coalescing queue and streaming queue are all bounded (`ADR_TTS_MAX_QUEUE`, `ADR_TTS_COALESCE_QUEUE_MAX`, `ADR_TTS_STREAM_QUEUE_MAX`; the last two default to 256): a full queue fails fast with 503 or `EngineStalledError` instead of growing memory without limit, and a stalled stream consumer is treated as an engine stall.
 
 ---
 

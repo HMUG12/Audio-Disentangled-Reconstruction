@@ -8,9 +8,15 @@ rem  ADR Studio 设备要求 / 安装包推荐 检测脚本
 rem  用法: 双击运行, 或 check-device.bat --no-pause 跳过结尾暂停
 rem ============================================================
 
-rem ---- 鍚姩鍔ㄧ敾: 鑹烘湳瀛楀眳涓�愬眰鎵弿, 鍐嶆粦鍚戝乏涓婅 ----
-set "PS_ANIM=$ErrorActionPreference='SilentlyContinue'; $art=@('     _      ____    ____            _                 _   _         ','    / \    |  _ \  |  _ \     ___  | |_   _   _    __| | (_)   ___  ','   / _ \   | | | | | |_) |   / __| | __| | | | |  / _` | | |  / _ \ ','  / ___ \  | |_| | |  _ <    \__ \ | |_  | |_| | | (_| | | | | (_) |',' /_/   \_\ |____/  |_| \_\   |___/  \__|  \__,_|  \__,_| |_|  \___/ ','                                                                    '); $AW=68; $AH=$art.Count; if([Console]::IsOutputRedirected){ for($i=0;$i -lt $art.Count;$i++){[Console]::WriteLine($art[$i])}; [Console]::WriteLine(''); exit 0 }; $CW=[Console]::WindowWidth; $CH=[Console]::WindowHeight; if(($CW -lt ($AW+4)) -or ($CH -lt ($AH+4))){ for($i=0;$i -lt $art.Count;$i++){[Console]::WriteLine($art[$i])}; [Console]::WriteLine(''); exit 0 }; $cx=[int](($CW-$AW)/2); if($cx -lt 2){$cx=2}; if($cx -gt ($CW-$AW-1)){$cx=$CW-$AW-1}; $cy=[int](($CH-$AH)/2)-1; if($cy -lt 1){$cy=1}; $old=[Console]::ForegroundColor; try{ [Console]::CursorVisible=$false; [Console]::Clear(); for($c=0;$c -lt $AW;$c+=2){ [Console]::ForegroundColor='Green'; for($r=0;$r -lt $AH;$r++){ [Console]::SetCursorPosition($cx+$c,$cy+$r); [Console]::Write('|') }; Start-Sleep -Milliseconds 35; [Console]::ForegroundColor='Cyan'; for($r=0;$r -lt $AH;$r++){ $seg=$art[$r].Substring($c,[Math]::Min(2,$AW-$c)); [Console]::SetCursorPosition($cx+$c,$cy+$r); [Console]::Write($seg) }; Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds 450; $fx=$cx;$fy=$cy;$tx=2;$ty=1; for($t=1;$t -le 12;$t++){ $pr=$t/12; $e=1-[Math]::Pow(1-$pr,2); $nx=[int][Math]::Round($cx+($tx-$cx)*$e); $ny=[int][Math]::Round($cy+($ty-$cy)*$e); for($r=0;$r -lt $AH;$r++){ [Console]::SetCursorPosition($fx,$fy+$r); [Console]::Write((' ' * $AW)) }; [Console]::ForegroundColor='Cyan'; for($r=0;$r -lt $AH;$r++){ [Console]::SetCursorPosition($nx,$ny+$r); [Console]::Write($art[$r]) }; $fx=$nx;$fy=$ny; Start-Sleep -Milliseconds 30 }; Start-Sleep -Milliseconds 150; [Console]::ForegroundColor=$old; [Console]::CursorVisible=$true; [Console]::SetCursorPosition(0,$ty+$AH+1) }catch{ try{ [Console]::ForegroundColor=$old; [Console]::CursorVisible=$true; [Console]::SetCursorPosition(0,0); for($i=0;$i -lt $art.Count;$i++){[Console]::WriteLine($art[$i])}; [Console]::WriteLine('') }catch{} }"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "%PS_ANIM%" 2>nul
+rem ---- 启动/加载动画: 由同目录 check-device-anim.ps1 在后台绘制，检测同时进行 ----
+set "UI_RUN="
+set "UI_DONE=%TEMP%\adr_cd_ui_done_%RANDOM%_%RANDOM%.tmp"
+set "UI_EXIT=%TEMP%\adr_cd_ui_exit_%RANDOM%_%RANDOM%.tmp"
+del /q "!UI_DONE!" "!UI_EXIT!" 2>nul
+if exist "%~dp0check-device-anim.ps1" (
+  start "" /b powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0check-device-anim.ps1" -DoneFile "!UI_DONE!" -ExitFile "!UI_EXIT!"
+  set "UI_RUN=1"
+)
 
 set "NEED_CU126=560076"
 set "NEED_CU130=580000"
@@ -398,6 +404,15 @@ rem  5) 输出
 rem ============================================================
 set /a TOTAL_N=OK_N+WARN_N+FAIL_N+INFO_N
 
+rem ---- 检测已完成: 通知后台动画收尾，等待其清理加载行后再输出 ----
+if defined UI_RUN (
+  type nul > "!UI_DONE!"
+  for /l %%i in (1,1,40) do (
+    if not exist "!UI_EXIT!" ping -n 1 -w 1 127.0.0.1 >nul
+  )
+  del /q "!UI_DONE!" "!UI_EXIT!" 2>nul
+)
+
 echo [ 检测结论 ]
 echo.
 echo   推荐安装包:  !REC_FILE!
@@ -432,7 +447,7 @@ if "!CAP_SHOW!"=="1" call :row "info" "可用能力    " "!CAP_VAL!"
 call :row "!INST_FLAG!" "当前安装    " "!INST_VAL!"
 echo.
 echo ------------------------------------------------------------
-echo   提示  1. 安装后可在软件内 "专业控制台 / 总览 / 一键诊断" 复核本机状态
+echo   提示  1. 安装后可在软件内 "启动器左栏 / 维护 / 环境诊断" 复核本机状态
 echo         2. 驱动门槛 cu126 ≥ 560.76，cu130 ≥ 580；老卡可用 R580 分支（580.xx）
 echo         3. 升级 NVIDIA 驱动无需重装本软件；无法升级驱动时继续用 CPU 推理
 echo ------------------------------------------------------------
@@ -559,3 +574,26 @@ echo.
 if "%PAUSE_FLAG%"=="1" pause
 endlocal
 exit /b 0
+rem ===ADR-SIG-V1-BEGIN===
+rem ALG=SHA256-RSA-PKCS1
+rem HASH=lil9szXiK1MyYwf23dDIFJxapVf/Yg7R0ITyyZLnybs=
+rem SIG=NmVxNB3cHjrKQm/WztXdjOZelFCrN3F1Yaz3NmeHsK/IOjoyu5wdUkuH9Z8Qal6xm3v5A4TJb4Pu8c6xHhkGytsccgcjrZB27w9YBSm5CokrKfVNqf/JSuXgDiDud4j5ngiF6kHZ4xgKpuBeVua1iKIocLKM6c5lAV3QeNrYfDIs/8BJHn4tMoWjYPqgGIeEWkQU3fzWGpQUUjpWSJlG68YY1aJRNjSrG7de0z7ur5Pev5DjOJOJmlfdNydCDzSXFHCk2r3fB+ynq8ZQe0rU9dEBTOsGPFXwBVJ+n1hG/qDa4QM+HuOxx/yzlYN+KdNxbACTL/hfpLUjQj2C/2Jwh/ocrFaTcb6/UBF+0MklsJPOWHeTB3n87GrfzW2KGDKICjnTmj3TL9aA9jPCPsoNi7LDPxEpUBNOW2vif95mXqblacL+b11UGCP+dCwhGwk1QqvIAvDETgsfSxM4CjVLdwIHYIuuv689Ujzrr4hlAnb9ARnx3VjyVMv0sGPM0vD9
+rem CERT.BEGIN
+rem MIIEaDCCAtCgAwIBAgIQXqmYu+qtH7RKCQNlpQpYVTANBgkqhkiG9w0BAQsFADBMMQswCQYDVQQGEwJDTjEUMBIGA1UECwwL
+rem T3BlbiBTb3VyY2UxFjAUBgNVBAoMDU9wZW5DbGFzcy1Cb3gxDzANBgNVBAMMBkhNVUcxMjAeFw0yNjA5MjYwNDU2MDNaFw0y
+rem OTA5MjYwNTA2MDNaMEwxCzAJBgNVBAYTAkNOMRQwEgYDVQQLDAtPcGVuIFNvdXJjZTEWMBQGA1UECgwNT3BlbkNsYXNzLUJv
+rem eDEPMA0GA1UEAwwGSE1VRzEyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAz+4x0MWKY6IDOZNwr/Wt+VLRnld5
+rem nNBbT+3N+X8wMbi43xJXt3wscK1XSUUUWDq8WAaPWouFZC98luOX1aB0FR0uAW6jmKBGNc/Cf5I+bGdoyX6bfKemOkH0vM+y
+rem M5b+TVXlrePMQzPAt7SkGoLbLWAJUjmtiGyRnup/iAuYlNBPMB9X+XRi6ThxSo27TYcJQrH1DQ2dyehxINATg3S0/Pws4SeZ
+rem 7QT80XCfOHu4u4l9OnOPqc5NN5+/U+/kIDPt4mPSWtG0pR2mT6GRq1SS3LmZ6FOKyA3SYVdCSQ/jaEWnPEwUrCV/tlk8X7Xj
+rem wY9QKfREITCgBKBThz6IhZ8B6VwOqnt9/kL2fUQeIkwCyuKy6gdERMW7qQzAfP2THtBUgbclxV3q1JGZnbQenViVlxtL4akm
+rem Pj1/BK/duFmcr2kopH1LGJxIn+pNcyShR0jpp2iW0HSu4TTYkVbANpxDvwgVQpWzYCw0EFqmQDOtQmhpdOegDhQRJdwfuRX5
+rem 0flNAgMBAAGjRjBEMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAzAdBgNVHQ4EFgQU8a1KyM+pTCZ2yyA8
+rem rC4P4m3qZAQwDQYJKoZIhvcNAQELBQADggGBABLpnUEPLR0+Zh/L+58pcZtaI16augOF32GQeOINkmQUceXLdSRwmczba4Qi
+rem ly4nMPNBVtqBkLhLC4rFNe4bhGFvJ879YreL+sFr7ymqql7KOrdr7ULCZHg/frISGtqSnISZ8xcojsvD5tHmK8BApRKfKg6E
+rem eYECmT5GDOjyNe/Co6ViigE2kuaUlbh25uFEExndY43lCtNH6Kx7IhK+KvkrFZvCf98qM7lPBvkrIJEd0ygcIwFVKVfEHWjq
+rem tGia1eTjsZ8APKMk7Mnz3doNPhD74FnPvmsSIAPQzQb7FB8duqcdQvWyJohxqfLt62sqkc5V48xwResGspTL/ioMRzrCZWOL
+rem 5jjUJya+iCuAvykbM4tCzzWfUx2sNbp47IVAiDtJY2gKzZE3Kty3BRZO91oxpEQBUmiLk2RNB+/xWuQB7lvZF0oPUEmIuve0
+rem W/wM40frOtJB0UP8Gz68ZGyCGgXke5w7ZcWn2kq6CRb6mSkI8FgeS5mCyb+jP4/nrTb7qQ==
+rem CERT.END
+rem ===ADR-SIG-V1-END===

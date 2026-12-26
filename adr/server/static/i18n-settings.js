@@ -167,5 +167,13 @@ const I18N_DICT = {
   "settings.err_http": ["请求失败（HTTP {s}）。", "Request failed (HTTP {s})."],
   "settings.err_empty": ["请填写所有数值字段。", "Fill in every numeric field."],
   "settings.err_int": ["候选数量与随机种子必须是整数。", "Top-k and seed must be whole numbers."],
-  "settings.err_number": ["数值格式不正确。", "That number is not valid."]
+  "settings.err_number": ["数值格式不正确。", "That number is not valid."],
+  "settings.sec_train_dl": ["训练与下载", "Training & Downloads"],
+  "settings.sec_train_dl_desc": ["没有 NVIDIA 显卡时可选 CPU 训练（很慢）；下载线程数用于模型下载加速，支持断点续传。", "CPU training is optional without an NVIDIA GPU (slow). Download threads speed up model downloads with resume support."],
+  "settings.train_allow_cpu": ["允许 CPU 训练", "Allow CPU training"],
+  "settings.train_allow_cpu_hint": ["默认关闭。没有可用 NVIDIA 显卡时，需在训练页勾选并确认后才能用 CPU 训练（速度很慢）。", "Off by default. Without a usable NVIDIA GPU you must tick and confirm on the training page before CPU training starts (very slow)."],
+  "settings.dl_threads": ["下载线程数", "Download threads"],
+  "settings.dl_threads_hint": ["1–16 路并行分段下载，默认 4；在此修改并保存即视为完成首次选择。", "1–16 parallel segments, default 4. Saving here counts as the first-time choice."],
+  "settings.export_author": ["导出作者署名", "Export author"],
+  "settings.export_author_hint": ["导出模型时的默认作者署名（最多 64 个字符）；分发式模型必填，导出时仍可修改。", "Default author name embedded in exported models (max 64 chars). Required for distribution models; editable when exporting."]
 };

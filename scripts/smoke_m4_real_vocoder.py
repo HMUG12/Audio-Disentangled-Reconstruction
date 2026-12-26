@@ -5,8 +5,11 @@
 import sys, time, json
 from pathlib import Path
 
-REPO = Path(r"E:\新创意构思\新建文件夹\ADR")
+REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
+
+from adr.core.config import adr_data_dir   # noqa: E402
+VOC_DIR = str(Path(adr_data_dir()) / "bigvgan")
 
 import torch
 from adr.data.phoneme_dict import load_default_phoneme_dict
@@ -58,13 +61,13 @@ except Exception as e:
 wav_cb = WavQualityCallback(
     n_samples=3, n_timesteps=5, patience=3,
     use_placeholder_vocoder=False,
-    vocoder_path=r"F:\ADR_data\bigvgan",
+    vocoder_path=VOC_DIR,
 )
 asr_cb = ASRCallback(
     n_samples=3, n_timesteps=5,
     patience=2, asr_model_size="tiny", asr_language="zh",
     use_real_vocoder=True,
-    vocoder_path=r"F:\ADR_data\bigvgan",
+    vocoder_path=VOC_DIR,
 )
 trainer.callbacks = [wav_cb, asr_cb]
 

@@ -7,7 +7,7 @@ import types
 import pytest
 
 from adr.core import load_config
-from adr.core.config import ADRConfig, DataConfig, TrainConfig, adr_data_dir
+from adr.core.config import ADRConfig, adr_data_dir
 
 
 def test_default_config_loads():

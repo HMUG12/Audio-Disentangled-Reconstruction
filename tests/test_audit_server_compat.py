@@ -370,11 +370,14 @@ def test_export_missing_profile_404(client, voice_dir):
 
 def test_export_other_valueerror_400(client, voice_dir, monkeypatch):
     from adr.models import voice_package
+    from adr.server import local_account
 
-    def _raise(name, out):
+    def _raise(name, out, *a, **k):
         raise ValueError("权重文件不存在: x.pth")   # 文案含"不存在"也不再误判 404
     monkeypatch.setattr(voice_package, "export_voice", _raise)
-    r = client.get("/api/adr/v1/profiles/demo/export")
+    monkeypatch.setattr(local_account, "verify_password", lambda p: p == "pw")
+    r = client.get("/api/adr/v1/profiles/demo/export",
+                   headers={"x-adr-password": "pw"})
     assert r.status_code == 400 and r.json()["code"] == "export_failed"
 
 

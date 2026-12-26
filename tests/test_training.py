@@ -17,6 +17,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from adr.data.pipeline import TrainSample
 
 
 def _make_dummy_sample(idx: int) -> "TrainSample":
@@ -164,7 +168,6 @@ def test_dataset_speaker_ids_length_mismatch():
 
 def test_dataset_from_npz_dir(tmp_path, requires_default_dict):
     """从 npz 目录加载。"""
-    from adr.data.pipeline import TrainSample
     from adr.training.dataset import VoiceCloneDataset
 
     # 写 3 个虚拟 npz

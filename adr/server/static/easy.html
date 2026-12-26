@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'">
 <title>ADR · 我的语音小助手</title>
-<script src="/theme.js"></script>
-<script src="/i18n.js"></script>
-<script src="/i18n-easy.js"></script>
+<script src="/theme.js?v=1.3.2"></script>
+<script src="/i18n.js?v=1.3.2"></script>
+<script src="/i18n-easy.js?v=1.3.2"></script>
 <style>
   /* classic: 原绿色系浅色 (变量取原值) */
   :root {
     color-scheme: light;
     --bg: #f6f7fb; --card: #ffffff; --line: #e5e9f2;
-    --txt: #1f2937; --sub: #6b7280; --dim: #9ca3af;
+    --txt: #1f2937; --sub: #4b5563; --dim: #6b7280;
     --green: #10b981; --green-d: #059669; --blue: #3b82f6;
     --red: #ef4444; --amber: #f59e0b;
     --glow1: #d1fae5aa; --glow2: #dbeafeaa;
@@ -32,7 +32,7 @@
   [data-theme="default"] {
     color-scheme: light;
     --bg: #F0F7FF; --card: #FFFFFF; --line: #DCEBFB;
-    --txt: #1A202C; --sub: #718096; --dim: #7A8AA0;
+    --txt: #1A202C; --sub: #64748B; --dim: #5A6B80;
     --green: #5EAAF7; --green-d: #2B6CB0; --blue: #2B6CB0;
     --red: #DC2626; --amber: #B7791F;
     --glow1: rgba(94, 170, 247, 0.18); --glow2: rgba(43, 108, 176, 0.10);
@@ -223,7 +223,7 @@
   .mini { font-size: 12.5px; color: var(--dim); text-align: center; margin-top: 18px; }
   .mini a { color: var(--blue); cursor: pointer; text-decoration: none; font-weight: 600; }
 </style>
-<link rel="stylesheet" href="/app-shell.css">
+<link rel="stylesheet" href="/app-shell.css?v=1.3.2">
 </head>
 <body data-adr-page="easy">
 
@@ -262,12 +262,18 @@
       <div class="desc" data-i18n-html="easy.pick_desc">点一下想用的声音。第一次用？点下面的 <b>创建新声音</b>，一分钟就好。</div>
       <div class="voices" id="vGrid"></div>
       <!-- 批次91: 音色包导入/导出 — 换电脑或备份, 一个文件带走声音本体 -->
-      <div style="margin-top:16px;display:flex;gap:12px">
+      <div style="margin-top:16px;display:flex;gap:12px;flex-wrap:wrap">
         <button class="btn w sm" id="vExportBtn" data-i18n="easy.pkg_export">📦 导出当前声音</button>
         <button class="btn w sm" id="vImportBtn" data-i18n="easy.pkg_import">📥 导入音色包</button>
-        <input type="file" id="vImportFile" accept=".adrvoice,.zip" style="display:none">
+        <button class="btn w sm" id="vDeleteBtn" disabled title="删除选中的声音档案及其绑定的微调权重 (不可恢复)" data-i18n="easy.pkg_delete" data-i18n-title="easy.pkg_delete_tt">🗑 删除当前声音</button>
+        <input type="file" id="vImportFile" accept=".adrvoice,.adrmodel,.zip" style="display:none">
       </div>
       <div class="mini" id="vPkgHint" data-i18n="easy.pkg_hint">音色包可以备份、也能换电脑用；里面是这个声音的模型文件，请只发给自己信任的人。</div>
+      <!-- 损坏/残缺的声音模型 (建档或训练中断残留): 列表里看不到的坏档案在这里清理 -->
+      <div id="vBroken" class="hidden" style="margin-top:14px;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:var(--soft)">
+        <div style="font-size:13px;font-weight:700;color:var(--red);margin-bottom:8px" data-i18n="easy.broken_title">发现了损坏/训练失败的声音模型，可以点清理删掉：</div>
+        <div id="vBrokenList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
       <div style="margin-top:20px">
         <button class="btn g big" id="goStep2" disabled data-i18n="easy.next_typing">下一步：打字 →</button>
       </div>
@@ -308,6 +314,14 @@
         <input type="checkbox" id="vForce" style="accent-color:var(--green);margin-top:3px;flex:none">
         <span data-i18n="easy.force_material">素材检查没通过也继续训练（不推荐；仅进阶训练生效）</span>
       </label>
+      <!-- CPU 训练提示: 仅在检测不到可用 NVIDIA 显卡时显示; 不勾选则训练被拦下并提示 -->
+      <div id="eCpuBox" class="hidden" style="margin-top:12px;padding:10px 12px;border:1.5px solid var(--amber);border-radius:12px;background:rgba(245,158,11,.08)">
+        <div style="font-size:12.5px;line-height:1.6;color:var(--txt)" data-i18n="easy.cpu_notice">未检测到可用的 NVIDIA 显卡：默认无法开始训练。CPU 也能训练，但速度很慢。</div>
+        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px;line-height:1.6;color:var(--muted);cursor:pointer">
+          <input type="checkbox" id="eAllowCpu" style="accent-color:var(--green);margin-top:3px;flex:none">
+          <span data-i18n="easy.cpu_allow">允许 CPU 训练（很慢）</span>
+        </label>
+      </div>
       <div style="margin-top:20px;display:flex;gap:12px">
         <button class="btn w" id="cBack" data-i18n="easy.prev">← 上一步</button>
         <button class="btn g" id="cGo" style="flex:1" disabled data-i18n="easy.c_go">开始学习这个声音</button>
@@ -395,6 +409,10 @@ function adrKey() {
   let k = sessionStorage.getItem("adr_api_key");
   if (!k) {
     k = new URLSearchParams(location.search).get("api_key");
+    // 壳导航用 URL 片段传 key (#adr_k=...): 不随请求发往服务端/不进 Referer 与日志
+    if (!k && location.hash.indexOf("adr_k=") >= 0) {
+      k = new URLSearchParams(location.hash.slice(1)).get("adr_k");
+    }
     if (k) sessionStorage.setItem("adr_api_key", k);
   }
   return k || "";
@@ -405,13 +423,19 @@ function hdr(extra) {
   if (k) h["X-API-Key"] = k;
   return h;
 }
-(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉
+(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉 (查询串兼容 + 壳片段)
   adrKey();
   const u = new URL(location.href);
-  if (u.searchParams.has("api_key")) {
-    u.searchParams.delete("api_key");
-    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  let dirty = false;
+  if (u.searchParams.has("api_key")) { u.searchParams.delete("api_key"); dirty = true; }
+  if (u.hash.indexOf("adr_k=") >= 0) {
+    const hp = new URLSearchParams(u.hash.slice(1));
+    hp.delete("adr_k");
+    const rest = hp.toString();
+    u.hash = rest ? "#" + rest : "";
+    dirty = true;
   }
+  if (dirty) history.replaceState(null, "", u.pathname + u.search + u.hash);
 })();
 const api = p => p;  // 凭据改走 X-API-Key 头, URL 不再拼接 api_key
 const $ = id => document.getElementById(id);
@@ -452,6 +476,38 @@ async function askPassword(ask) {
     ]
   });
   return ok === "ok" ? input.value : "";
+}
+/* ---- 全局设置缓存 (CPU 训练开关 / 导出作者署名) + GPU 可用性 ---- */
+let easySettings = null;
+let easyGpuOk = null;   // null=未知 / true=有可用 N 卡 / false=没有可用 N 卡
+function easyFmtEta(sec) {
+  if (sec == null) return "--:--";
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+               : `${m}:${String(s).padStart(2, "0")}`;
+}
+function easyCpuAllowed() {
+  return !!(easySettings && easySettings.train && easySettings.train.allow_cpu);
+}
+function refreshCpuBox() {
+  const box = $("eCpuBox");
+  if (!box) return;
+  box.classList.toggle("hidden", easyGpuOk !== false);
+  const cb = $("eAllowCpu");
+  if (cb) cb.checked = easyCpuAllowed();
+}
+async function loadEasySettings() {
+  try { easySettings = await jf("/api/adr/v1/settings"); } catch (_) { /* 失败不阻断 */ }
+  refreshCpuBox();
+}
+async function loadEasyGpu() {
+  try {
+    const st = await jf("/api/adr/v1/system/stats");
+    if (st.gpu) easyGpuOk = true;
+    else if (typeof st.cuda_available === "boolean") easyGpuOk = st.cuda_available;
+  } catch (_) { /* 未知则保持 null */ }
+  refreshCpuBox();
 }
 async function jf(url, opts) {
   const o = Object.assign({}, opts || {});
@@ -541,14 +597,48 @@ function showStep(n) {
 /* ================================================================
  * 第 1 步: 声音
  * ================================================================ */
-let voices = [], selected = "";
+let voices = [], selected = "", brokenVoices = [];
 
 async function loadVoices() {
   try {
     const d = await jf("/api/adr/v1/profiles");
-    voices = d.profiles;
+    voices = d.profiles || [];
+    brokenVoices = d.broken || [];
+    if (selected && !voices.some(p => p.name === selected)) {
+      selected = "";
+      $("goStep2").disabled = true;
+      $("curVoice").textContent = "—";
+    }
     renderVoices();
+    renderBrokenVoices();
   } catch (e) { toast(human(e)); }
+}
+function _brokenReason(r) {
+  const k = "easy.broken_reason_" + r;
+  const v = I.t(k);
+  return (v && v !== k) ? v : r;
+}
+function renderBrokenVoices() {
+  const box = $("vBroken"), host = $("vBrokenList");
+  if (!box || !host) return;
+  if (!brokenVoices.length) { box.classList.add("hidden"); host.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  host.innerHTML = brokenVoices.map(b =>
+    `<div style="display:flex;align-items:center;gap:10px;font-size:13.5px">` +
+    `<span style="flex:1;word-break:break-all"><b>${adrEsc(b.name)}</b> <span style="color:var(--sub);font-size:12px">(${adrEsc(_brokenReason(b.reason))})</span></span>` +
+    `<button class="btn w sm" data-broken="${encodeURIComponent(b.name)}" style="padding:6px 14px;font-size:13px">${adrEsc(I.t("easy.broken_remove"))}</button></div>`
+  ).join("");
+  host.querySelectorAll("button[data-broken]").forEach(btn => {
+    btn.onclick = async () => {
+      const nm = decodeURIComponent(btn.dataset.broken);
+      if (!await okConfirm(I.t("easy.broken_confirm", { name: nm }), true)) return;
+      try {
+        await jf("/api/adr/v1/profiles/" + encodeURIComponent(nm), { method: "DELETE" });
+        toast(I.t("easy.broken_done", { name: nm }));
+        loadVoices();
+      } catch (e) { toast(I.t("easy.pkg_delete_fail", { msg: human(e) })); }
+    };
+  });
 }
 function renderVoices() {
   const g = $("vGrid");
@@ -560,7 +650,7 @@ function renderVoices() {
         </svg>
       </div>
       <div class="nm">${adrEsc(p.name)}</div>
-      <div class="tag">${p.style ? adrEsc(p.style) : I.t("easy.tag_pick")}</div>
+      <div class="tag">${p.style ? adrEsc(p.style) : I.t("easy.tag_pick")}${(p.t2s_weights_missing || p.vits_weights_missing) ? " · " + I.t("easy.weights_missing") : ""}${p.locked ? " · " + I.t("easy.tag_locked") : ""}${p.author ? " · " + adrEsc(I.t("easy.pkg_authored", { a: p.author })) : ""}</div>
     </div>`).join("") + `
     <div class="vc add" id="addCard">
       <div class="plus">＋</div><b>${I.t("easy.add_title")}</b>
@@ -576,11 +666,16 @@ function renderVoices() {
     $("vCreate").classList.remove("hidden");
     // 批次50: 已选声音有微调权重 → 可切换"改进"模式 (续训)
     const v = voices.find(p => p.name === selected);
-    const can = !!(v && v.vits_weights);
+    const can = !!(v && v.vits_weights && !v.locked);   // 分发式锁定模型不可续训
     $("wImproveRow").style.display = can ? "" : "none";
     if (can) $("wImproveName").textContent = selected;
     syncImproveMode();
   };
+  const delBtn = $("vDeleteBtn");
+  if (delBtn) delBtn.disabled = !selected;
+  const curP = voices.find(p => p.name === selected);
+  const expBtn = $("vExportBtn");
+  if (expBtn) expBtn.disabled = !!(curP && curP.locked);
   if (selected) $("goStep2").disabled = false;
 }
 
@@ -657,11 +752,27 @@ $("cBack").onclick = () => {
   $("vCreate").classList.add("hidden");
   $("vList").classList.remove("hidden");
 };
+$("eAllowCpu").onchange = async (e) => {
+  const on = e.target.checked;
+  if (on && !await okConfirm(I.t("easy.cpu_confirm"))) { e.target.checked = false; return; }
+  try {
+    easySettings = await jf("/api/adr/v1/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ train: { allow_cpu: on } })
+    });
+    toast(I.t(on ? "easy.cpu_enabled" : "easy.cpu_disabled"));
+  } catch (err) {
+    e.target.checked = !on;
+    toast(human(err));
+  }
+  refreshCpuBox();
+};
 $("cGo").onclick = async () => {
   try {
     if (!$("vConsent").checked) { toast(I.t("easy.consent")); return; }
     const improve = $("wImproveRow").style.display !== "none" && $("wImprove").checked;
     if (improve) {
+      if (easyGpuOk === false && !easyCpuAllowed()) { toast(I.t("easy.cpu_block")); return; }
       // 批次50: 续训改进 — 旧权重初始化, 训完自动版本化绑回同一档案 (退化门兜底)
       await jf("/api/adr/v1/train/start", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -737,8 +848,10 @@ function pollWork() {
       const pct = d.state === "done" ? 100 : d.state === "running" ? Math.min(95, done / total * 100) : 0;
       $("wBar").style.width = pct + "%";
       $("wPct").textContent = Math.round(pct) + "%";
+      const etaTxt = (d.state === "running" && d.eta_sec != null)
+        ? " · " + I.t("easy.eta", { t: easyFmtEta(d.eta_sec) }) : "";
       $("wMsg").textContent = d.state === "running"
-        ? I.t("easy.train_round", {n: done + 1, total: total}) + (d.stage ? " · " + d.stage : "")
+        ? I.t("easy.train_round", {n: done + 1, total: total}) + (d.stage ? " · " + d.stage : "") + etaTxt
         : d.state === "done" ? I.t("easy.practice_done") : d.message || "…";
       if (d.state === "done") {
         $("wTitle").textContent = d.early_stop ? I.t("easy.w_early_title") : I.t("easy.practice_done");
@@ -810,6 +923,7 @@ async function pickRecipe() {
 }
 $("wTrain").onclick = async () => {
   try {
+    if (easyGpuOk === false && !easyCpuAllowed()) { toast(I.t("easy.cpu_block")); return; }
     await jf("/api/adr/v1/train/start", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -889,15 +1003,72 @@ $("playBtn").onclick = () => $("player").play().catch(() => {});
 $("rEdit").onclick = () => showStep(2);
 $("rVoice").onclick = () => showStep(1);
 
-/* 批次91: 音色包 (.adrvoice) 导入/导出 — 备份与换机搬家 */
+/* 导出分型对话框: 可训练源模型 (.adrvoice) / 分发式锁定模型 (.adrmodel) + 作者署名 */
+function easyAskExportOptions(name) {
+  return new Promise((resolve) => {
+    if (!window.ADRUI) { resolve(null); return; }
+    const body = document.createElement("div");
+    body.style.cssText = "display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.6";
+    const desc = document.createElement("div");
+    desc.textContent = I.t("easy.exp_kind_desc", { name });
+    body.appendChild(desc);
+    const mkRadio = (val, labelKey, checked) => {
+      const lab = document.createElement("label");
+      lab.style.cssText = "display:flex;gap:8px;align-items:flex-start;cursor:pointer";
+      const inp = document.createElement("input");
+      inp.type = "radio"; inp.name = "eExpKind"; inp.value = val; inp.checked = checked;
+      inp.style.cssText = "margin-top:3px;accent-color:var(--green)";
+      const span = document.createElement("span");
+      span.textContent = I.t(labelKey);
+      lab.appendChild(inp); lab.appendChild(span); body.appendChild(lab);
+    };
+    mkRadio("source", "easy.exp_kind_source", true);
+    mkRadio("distribution", "easy.exp_kind_dist", false);
+    const alab = document.createElement("label");
+    alab.style.cssText = "display:flex;flex-direction:column;gap:5px;margin-top:4px;font-size:12.5px;color:var(--muted)";
+    const atxt = document.createElement("span"); atxt.textContent = I.t("easy.exp_author");
+    const ainput = document.createElement("input");
+    ainput.type = "text"; ainput.maxLength = 64;
+    ainput.value = (easySettings && easySettings.export && easySettings.export.author) || "";
+    ainput.style.cssText = "padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--txt);font:inherit";
+    alab.appendChild(atxt); alab.appendChild(ainput); body.appendChild(alab);
+    ADRUI.modal({
+      title: I.t("easy.exp_title"), body,
+      actions: [
+        { text: I.t("easy.exp_cancel"), value: null },
+        { text: I.t("easy.exp_go"), primary: true, value: "go" },
+      ],
+    }).then((v) => {
+      if (v !== "go") { resolve(null); return; }
+      const kind = body.querySelector('input[name="eExpKind"]:checked');
+      resolve({ kind: kind ? kind.value : "source", author: ainput.value.trim() });
+    });
+  });
+}
+
+/* 批次91: 音色包 (.adrvoice 源模型 / .adrmodel 分发式锁定模型) 导入/导出 */
 $("vExportBtn").onclick = async () => {
   if (!selected) { toast(I.t("easy.pkg_pick_first")); return; }
+  const prof = voices.find(p => p.name === selected);
+  if (prof && prof.locked) { toast(I.t("easy.exp_locked_block")); return; }
+  const opt = await easyAskExportOptions(selected);
+  if (!opt) return;
+  if (opt.kind === "distribution" && !opt.author) { toast(I.t("easy.exp_author_required")); return; }
   if (!await okConfirm(I.t("easy.pkg_export_confirm", { name: selected }))) return;
+  // 记住作者署名, 下次导出默认带上
+  if (opt.author && !(easySettings && easySettings.export && easySettings.export.author === opt.author)) {
+    jf("/api/adr/v1/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ export: { author: opt.author } })
+    }).then((r) => { easySettings = r; }).catch(() => {});
+  }
   toast(I.t("easy.pkg_exporting"));
   try {
     const ctrl = new AbortController();
     const kill = setTimeout(() => ctrl.abort(), 600000);
-    const exportUrl = api("/api/adr/v1/profiles/" + encodeURIComponent(selected) + "/export");
+    const qs = "?kind=" + encodeURIComponent(opt.kind)
+      + (opt.author ? "&author=" + encodeURIComponent(opt.author) : "");
+    const exportUrl = api("/api/adr/v1/profiles/" + encodeURIComponent(selected) + "/export" + qs);
     const doFetch = (pwd) => {
       const hs = hdr();
       if (pwd) hs["X-ADR-Password"] = pwd;
@@ -928,7 +1099,7 @@ $("vExportBtn").onclick = async () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = selected + ".adrvoice";
+    a.download = selected + (opt.kind === "distribution" ? ".adrmodel" : ".adrvoice");
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     toast(I.t("easy.pkg_export_done"));
@@ -974,9 +1145,30 @@ $("vImportFile").onchange = async () => {
   } catch (e) { toast(I.t("easy.pkg_import_fail_msg", { msg: human(e) })); }
 };
 
+/* 删除选中的声音档案 (含训练坏掉的权重模型): 一并清理绑定的微调权重 (共用权重后端自动保留) */
+$("vDeleteBtn").onclick = async () => {
+  if (!selected) { toast(I.t("easy.pkg_pick_first")); return; }
+  const name = selected;
+  if (!await okConfirm(I.t("easy.pkg_delete_confirm", { name }), true)) return;
+  try {
+    const r = await jf("/api/adr/v1/profiles/" + encodeURIComponent(name) + "?weights=true",
+                       { method: "DELETE" });
+    const n = (r.removed_weights || []).length;
+    const kept = (r.kept_weights || []).length;
+    selected = "";
+    $("goStep2").disabled = true;
+    $("curVoice").textContent = "—";
+    toast(I.t("easy.pkg_delete_ok", { name }) + (n ? ` · -${n}` : ""));
+    if (kept) setTimeout(() => toast(I.t("easy.pkg_delete_kept", { n: kept })), 1200);
+    await loadVoices();
+  } catch (e) { toast(I.t("easy.pkg_delete_fail", { msg: human(e) })); }
+};
+
 /* 启动 */
 showStep(1);
+loadEasySettings();
+loadEasyGpu();
 </script>
-<script src="/app-shell.js"></script>
+<script src="/app-shell.js?v=1.3.2"></script>
 </body>
 </html>

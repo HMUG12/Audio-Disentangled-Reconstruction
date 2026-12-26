@@ -28,7 +28,7 @@ sys.path.insert(0, str(REPO))
 
 # numba 缓存必改道: 默认 TEMP 下 librosa 导入时 ensure_cache_path 被
 # 安全软件拦截可卡死导入 (py-spy 取证确认)。须在 import numpy/librosa 前设置。
-os.environ.setdefault("NUMBA_CACHE_DIR", "E:\\adr_numba_cache")
+os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.environ.get("TEMP") or os.environ.get("TMP") or "/tmp", "adr_numba_cache"))
 
 # 基准测真实合成: 段缓存必关 (否则预热腿填缓存, 测量腿全 0.00s 假数据)
 os.environ["ADR_SEG_CACHE"] = "0"

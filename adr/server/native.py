@@ -25,6 +25,8 @@ from adr.models import voice_library
 from adr.server import pathsafe
 from adr.core.exceptions import EngineStalledError
 from adr.server.exceptions import (
+    BUSY,
+    DELETE_FAILED,
     EXPORT_FAILED,
     IMPORT_FAILED,
     INVALID_NAME,
@@ -141,15 +143,18 @@ async def engine_restart(request: Request):
 @router.get("/profiles", summary="音色档案清单")
 async def profiles():
     out = []
-    for name in voice_library.list_voices():
+    broken = []
+    scan = voice_library.inspect_voices()
+    for name in scan["valid"]:
         try:
             meta = voice_library.load_voice(name)
         except Exception:
-            # 批次66: 坏档案仍跳过 (行为不变), 但留日志便于定位
+            # 批次66: 坏档案仍跳过, 但留日志便于定位; 同时归入 broken 供前端管理/删除
             # S6: 档案名可能是人名 — 日志只留指纹
             from adr.core.audit import text_fp
             logger.warning("profiles: load_voice(fp=%s) failed, skipped",
                            text_fp(name), exc_info=True)
+            broken.append({"name": name, "reason": "load_failed"})
             continue
         out.append({
             "name": name,
@@ -159,13 +164,53 @@ async def profiles():
             "language": meta.get("language", "zh"),   # 批次53: 语种标记
             "t2s_weights": meta.get("t2s_weights"),
             "vits_weights": meta.get("vits_weights"),
+            # 绑定权重文件缺失 (训练产物被删/换机丢失) — UI 标注并可删除该档案
+            "t2s_weights_missing": bool(meta.get("t2s_weights_missing")),
+            "vits_weights_missing": bool(meta.get("vits_weights_missing")),
             "created_at": meta.get("created_at", ""),
             # 批次50: 版本化 — 现行版次 = 历史数 + 1; 退化标记供 UI 警示
             "last_sim": meta.get("last_sim"),
             "degraded": meta.get("degraded"),
             "versions": len(meta.get("weights_history") or []) + 1,
+            # 分发式锁定模型: 仅可合成/删除, 禁止续训/换权/再导出
+            "locked": bool(meta.get("locked")),
+            "model_kind": meta.get("model_kind") or "source",
+            "author": meta.get("author") or "",
+            "license_notice": meta.get("license_notice") or "",
         })
-    return {"profiles": out}
+    broken.extend(scan["broken"])
+    if scan["broken"]:
+        # 残缺档案同样留指纹日志 (S6: 不落原名), 便于定位清理
+        from adr.core.audit import text_fp
+        for b in scan["broken"]:
+            logger.warning("profiles: bad profile(fp=%s, reason=%s), listed in broken",
+                           text_fp(b["name"]), b["reason"])
+    return {"profiles": out, "broken": broken}
+
+
+@router.delete("/profiles/{name}", summary="删除音色档案 (含损坏档案清理)")
+async def profile_delete(name: str, weights: bool = False):
+    """删除音色档案目录; weights=true 时顺带清理该档案绑定且未共用的微调权重。"""
+    if not pathsafe.is_safe_name(name):
+        return json_error(400, f"invalid profile name: {name}", INVALID_NAME)
+    # 训练/建档正占用该音色时拒绝删除, 防止任务收尾把目录又写回来
+    from adr.server import console as _console
+    if _console.profile_busy(name):
+        return json_error(409, f"音色「{name}」正在训练或建档中, 请等待完成后再删除", BUSY)
+    try:
+        res = await asyncio.to_thread(voice_library.delete_voice, name, weights)
+    except FileNotFoundError as e:
+        return json_error(404, str(e), PROFILE_NOT_FOUND)
+    except ValueError as e:
+        return json_error(400, str(e), INVALID_NAME)
+    except OSError as e:
+        logger.exception("profile_delete failed: %s", e)
+        return json_error(500, str(e), DELETE_FAILED)
+    return {
+        "deleted": res["deleted"],
+        "removed_weights": res["removed_weights"],
+        "kept_weights": res["kept_weights"],
+    }
 
 
 @router.get("/profiles/{name}/history", summary="档案权重版本历史 (批次50)")
@@ -202,10 +247,14 @@ async def profile_ref(name: str):
     return FileResponse(str(ref), media_type="audio/wav", filename="ref.wav")
 
 
-@router.get("/profiles/{name}/export", summary="导出音色档案包 (.adrvoice, 含权重)")
-async def profile_export(name: str, request: Request):
-    """导出 .adrvoice 包 (参考音频 + 绑定微调权重)。
+@router.get("/profiles/{name}/export", summary="导出音色档案包 (.adrvoice 源模型 / .adrmodel 分发式锁定模型)")
+async def profile_export(name: str, request: Request, kind: str = "source",
+                         author: str = ""):
+    """导出音色档案包 (参考音频 + 绑定微调权重)。
 
+    kind=source       → .adrvoice 可训练源模型 (可换机恢复/续训)
+    kind=distribution → .adrmodel 分发式模型 (权重加密+署名签名, 导入后不可训练/不可再导出)
+    author: 作者署名 (缺省取 settings.export.author; 分发式必填)。
     注意: 权重即声音本体, 包内含生物特征性质数据, 分享时自行斟酌。
     """
     import asyncio
@@ -217,22 +266,28 @@ async def profile_export(name: str, request: Request):
 
     if not pathsafe.is_safe_name(name):
         return json_error(400, f"invalid profile name: {name}", INVALID_NAME)
+    if kind not in ("source", "distribution"):
+        return json_error(400, f"未知导出类型: {kind}", EXPORT_FAILED)
     # 批次66: 404 由档案存在性直接判定, 不再匹配异常文案 "不存在"
     if name not in voice_library.list_voices():
         return json_error(404, f"档案不存在: {name}", EXPORT_FAILED)
-    # P1: 导出模型包二次验证 (每次导出都验, 不在会话内免验)
+    # P1: 导出模型包二次验证 (每次导出都验, 不在会话内免验; 两种类型都验)
     from adr.core import settings_store
     from adr.server import local_account
-    if settings_store.get_settings()["security"]["protect_export"]:
+    st = settings_store.get_settings()
+    if st["security"]["protect_export"]:
         pwd = request.headers.get("x-adr-password", "")
         if not pwd:
             return json_error(403, "导出模型包需要本机账号密码", "password_required")
         if not local_account.verify_password(pwd):
             return json_error(403, "本机账号密码不正确", "password_invalid")
-    fd, tmp = tempfile.mkstemp(suffix=".adrvoice")
+    author = (author or st.get("export", {}).get("author") or "").strip()[:64]
+    suffix = voice_package.DIST_EXT if kind == "distribution" else ".adrvoice"
+    fd, tmp = tempfile.mkstemp(suffix=suffix)
     os.close(fd)
     try:
-        await asyncio.to_thread(voice_package.export_voice, name, tmp)
+        await asyncio.to_thread(
+            lambda: voice_package.export_voice(name, tmp, kind=kind, author=author))
     except ValueError as e:
         os.unlink(tmp)
         return json_error(400, str(e), EXPORT_FAILED)
@@ -244,7 +299,7 @@ async def profile_export(name: str, request: Request):
             pass
         raise
     return FileResponse(tmp, media_type="application/zip",
-                        filename=f"{name}.adrvoice",
+                        filename=f"{name}{suffix}",
                         background=BackgroundTask(os.unlink, tmp))
 
 

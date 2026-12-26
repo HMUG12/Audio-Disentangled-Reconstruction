@@ -30,7 +30,7 @@ from adr.core.config import adr_data_dir
 
 _log = logging.getLogger("adr.core.settings_store")
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # 默认值 (字段集合即契约, 只增不改)
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -55,7 +55,19 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "onboarding_done": False,
     },
     "security": {
-        "protect_export": False,
+        # 安全复审 #10: 默认开启导出密码保护 (含声纹权重的包默认需要本机账号密码);
+        # 关掉属于降级, settings_api 要求二次验证本机账号密码。
+        "protect_export": True,
+    },
+    "train": {
+        "allow_cpu": False,
+    },
+    "download": {
+        "threads": 4,
+        "threads_chosen": False,
+    },
+    "export": {
+        "author": "",
     },
 }
 
@@ -121,6 +133,19 @@ def _v_str(name: str) -> Callable[[Any], str]:
     return _check
 
 
+def _v_str_max(name: str, max_len: int) -> Callable[[Any], str]:
+    def _check(value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError(  # noqa: TRY004
+                f"{name} 必须是字符串 (收到 {value!r})")
+        value = value.strip()
+        if len(value) > max_len:
+            raise ValueError(f"{name} 过长 (最多 {max_len} 个字符)")
+        return value
+
+    return _check
+
+
 _MAX_SEED = 2**31 - 1
 
 _VALIDATORS: dict[str, dict[str, Callable[[Any], Any]]] = {
@@ -146,6 +171,16 @@ _VALIDATORS: dict[str, dict[str, Callable[[Any], Any]]] = {
     },
     "security": {
         "protect_export": _v_bool("security.protect_export"),
+    },
+    "train": {
+        "allow_cpu": _v_bool("train.allow_cpu"),
+    },
+    "download": {
+        "threads": _v_int("download.threads", 1, 16),
+        "threads_chosen": _v_bool("download.threads_chosen"),
+    },
+    "export": {
+        "author": _v_str_max("export.author", 64),
     },
 }
 
@@ -232,7 +267,16 @@ def _load_unlocked() -> dict[str, Any]:
             raise ValueError("顶层必须是 JSON 对象")  # noqa: TRY004
         # schema_version 缺失/更小: _normalize 以默认值做底, 即合并迁移;
         # 未来版本 (更大) 也按已知字段解析, 未知字段忽略。
-        return _normalize(raw)
+        out = _normalize(raw)
+        try:
+            ver = int(raw.get("schema_version", 1))
+        except (TypeError, ValueError):
+            ver = 1
+        if ver < 2:
+            # 迁移 (schema v2): 旧版默认 protect_export=False 等于默认免密导出;
+            # 升到 v2 一律先打开保护, 想关必须输入本机账号密码 (二次验证降级)。
+            out["security"]["protect_export"] = True
+        return out
     except ValueError as exc:
         _backup_bad(path, exc)
         return _defaults()

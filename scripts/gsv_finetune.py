@@ -300,6 +300,9 @@ def main():
                     help="C3 训完自动把最新权重绑定到该音色档案")
     ap.add_argument("--allow-material-reject", action="store_true",
                     help="素材未通过检查时仍允许继续训练 (前端勾选; 结果可能变差)")
+    ap.add_argument("--allow-cpu-train", action="store_true",
+                    help="无可用 NVIDIA GPU 时允许用 CPU 训练 (速度很慢; "
+                         "默认关闭, 由用户在训练页显式开启后传入)")
     args = ap.parse_args()
 
     exp = args.exp
@@ -385,8 +388,12 @@ def main():
         print(f"[device] NVIDIA CUDA: {torch.cuda.get_device_name(0)} — 全功能 (训练+推理)"
               + ("" if fp16_ok else " [该卡不支持 fp16, 数据准备/推理用 fp32]"))
     else:
-        print("[device] 未检测到可用 NVIDIA GPU — 本轮仅允许数据准备; "
-              "训练 (s2/s1) 需要 NVIDIA GPU (AMD/Intel 显卡暂不支持训练, 可用 CPU 推理+门禁)")
+        if args.allow_cpu_train:
+            print("[device] 未检测到可用 NVIDIA GPU — 已按「允许 CPU 训练」以 CPU 模式继续 "
+                  "(关闭半精度; 速度很慢)", flush=True)
+        else:
+            print("[device] 未检测到可用 NVIDIA GPU — 本轮仅允许数据准备; "
+                  "训练 (s2/s1) 需要 NVIDIA GPU (AMD/Intel 显卡暂不支持训练, 可用 CPU 推理+门禁)")
     # ct2 无静默回退: CPU+float16 直接 LOAD FAIL; Maxwell 5.x 亦无 fp16
     asr_prec = "float16" if (has_cuda and fp16_ok) else "int8"
     is_half = "True" if (has_cuda and fp16_ok) else "False"  # BERT/HuBERT half CPU/旧卡不支持
@@ -503,12 +510,14 @@ def main():
             print(f"[merge] {src.name} -> {dst.name} (overwrite)", flush=True)
 
     if start <= 5:
-        # s2/s1 训练必须 CUDA (torch 原生训练无 AMD/Intel Windows 可靠路径)
-        if not has_cuda:
+        # s2/s1 默认必须 CUDA; 用户显式允许 (--allow-cpu-train) 时走 CPU:
+        # 关闭半精度/混合精度, 上游 s2/s1 脚本自带 CPU 分支 (很慢)。
+        if not has_cuda and not args.allow_cpu_train:
             raise SystemExit(
                 "[abort] 训练步骤需要 NVIDIA GPU (CUDA)。当前无 NVIDIA 环境。\n"
                 "  已完成的切片/ASR/特征产物已缓存, 换 NVIDIA 环境后 "
-                f"--skip-to s2 可直接续跑训练。")
+                f"--skip-to s2 可直接续跑训练。\n"
+                "  如确需用 CPU 训练, 请在控制台训练页勾选「允许 CPU 训练」后重试。")
         # s2 (SoVITS/VITS 声学) 微调
         os.makedirs(logs / "logs_s2_v2", exist_ok=True)  # ckpt 保存需要
         # 清残留 STOP: 上次门禁早停的信号文件若不删, 本次第 1 轮就会假早停
@@ -519,7 +528,7 @@ def main():
         cfg = json.loads(open(GSV / "GPT_SoVITS" / "configs" / "s2.json").read())
         cfg["train"]["batch_size"] = args.batch_size
         cfg["train"]["epochs"] = args.s2_epochs
-        cfg["train"]["fp16_run"] = True
+        cfg["train"]["fp16_run"] = bool(has_cuda and fp16_ok)   # CPU 训练关闭半精度
         cfg["train"]["pretrained_s2G"] = resume_s2g or str(PRE_GSV / "s2G2333k.pth")
         cfg["train"]["pretrained_s2D"] = str(PRE_GSV / "s2D2333k.pth")
         cfg["train"]["if_save_latest"] = True
@@ -591,7 +600,7 @@ def main():
                                   encoding="utf-8"))
         cfg["train"]["batch_size"] = args.batch_size
         cfg["train"]["epochs"] = args.s1_epochs
-        cfg["train"]["precision"] = "16-mixed"
+        cfg["train"]["precision"] = "16-mixed" if has_cuda else "32"   # CPU 训练 fp32
         cfg["pretrained_s1"] = str(PRE_GSV / "s1bert25hz-5kh-longer-epoch=12-step=369668.ckpt")
         cfg["train"]["save_every_n_epoch"] = 1
         cfg["train"]["if_save_every_weights"] = True
@@ -621,4 +630,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        # 子步骤失败给一行中文错误即可, 不再整屏 traceback (子进程已打印细节)
+        print(f"[error] {e}", flush=True)
+        raise SystemExit(1)

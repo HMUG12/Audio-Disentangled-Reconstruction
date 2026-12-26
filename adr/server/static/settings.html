@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'">
 <title>ADR Studio · 设置</title>
-<script src="/theme.js"></script>
-<script src="/i18n.js"></script>
-<script src="/i18n-settings.js"></script>
+<script src="/theme.js?v=1.3.2"></script>
+<script src="/i18n.js?v=1.3.2"></script>
+<script src="/i18n-settings.js?v=1.3.2"></script>
 <style>
   /* classic: 原绿色系浅色 (变量取原值) */
   :root {
     color-scheme: light;
     --bg: #f6f7fb; --card: #ffffff; --line: #e5e9f2;
-    --txt: #1f2937; --sub: #6b7280; --dim: #9ca3af;
+    --txt: #1f2937; --sub: #4b5563; --dim: #6b7280;
     --green: #10b981; --green-d: #059669; --blue: #3b82f6;
     --red: #ef4444; --amber: #f59e0b;
     --glow1: #d1fae5aa; --glow2: #dbeafeaa;
@@ -28,7 +28,7 @@
   [data-theme="default"] {
     color-scheme: light;
     --bg: #F0F7FF; --card: #FFFFFF; --line: #DCEBFB;
-    --txt: #1A202C; --sub: #718096; --dim: #7A8AA0;
+    --txt: #1A202C; --sub: #64748B; --dim: #5A6B80;
     --green: #5EAAF7; --green-d: #2B6CB0; --blue: #2B6CB0;
     --red: #DC2626; --amber: #B7791F;
     --glow1: rgba(94, 170, 247, 0.18); --glow2: rgba(43, 108, 176, 0.10);
@@ -146,7 +146,7 @@
     .actions .btn { width: 100%; }
   }
 </style>
-<link rel="stylesheet" href="/app-shell.css">
+<link rel="stylesheet" href="/app-shell.css?v=1.3.2">
 </head>
 <body data-adr-page="settings">
 
@@ -318,6 +318,53 @@
     </div>
   </section>
 
+  <!-- ================= 训练与下载 ================= -->
+  <section class="card">
+    <h2 data-i18n="settings.sec_train_dl">训练与下载</h2>
+    <p class="desc" data-i18n="settings.sec_train_dl_desc">没有 NVIDIA 显卡时可选 CPU 训练（很慢）；下载线程数用于模型下载加速，支持断点续传。</p>
+
+    <div class="srow">
+      <div class="meta">
+        <div class="name" data-i18n="settings.train_allow_cpu">允许 CPU 训练</div>
+        <div class="hint" data-i18n="settings.train_allow_cpu_hint">默认关闭。没有可用 NVIDIA 显卡时，需在训练页勾选并确认后才能用 CPU 训练（速度很慢）。</div>
+      </div>
+      <div class="ctrl">
+        <label class="switch">
+          <input type="checkbox" id="f_train_allow_cpu">
+          <span class="track" aria-hidden="true"></span>
+          <span class="state" id="f_train_allow_cpu_state">已关闭</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="srow">
+      <div class="meta">
+        <div class="name" data-i18n="settings.dl_threads">下载线程数</div>
+        <div class="hint" data-i18n="settings.dl_threads_hint">1–16 路并行分段下载，默认 4；在此修改并保存即视为完成首次选择。</div>
+      </div>
+      <div class="ctrl">
+        <select id="f_download_threads">
+          <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+          <option value="4" selected>4</option><option value="5">5</option><option value="6">6</option>
+          <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+          <option value="10">10</option><option value="11">11</option><option value="12">12</option>
+          <option value="13">13</option><option value="14">14</option><option value="15">15</option>
+          <option value="16">16</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="srow">
+      <div class="meta">
+        <div class="name" data-i18n="settings.export_author">导出作者署名</div>
+        <div class="hint" data-i18n="settings.export_author_hint">导出模型时的默认作者署名（最多 64 个字符）；分发式模型必填，导出时仍可修改。</div>
+      </div>
+      <div class="ctrl wide">
+        <input type="text" id="f_export_author" maxlength="64" autocomplete="off">
+      </div>
+    </div>
+  </section>
+
   <!-- ================= 高级 ================= -->
   <section class="card">
     <h2 data-i18n="settings.sec_adv">高级</h2>
@@ -391,6 +438,10 @@ function adrKey() {
   let k = sessionStorage.getItem("adr_api_key");
   if (!k) {
     k = new URLSearchParams(location.search).get("api_key");
+    // 壳导航用 URL 片段传 key (#adr_k=...): 不随请求发往服务端/不进 Referer 与日志
+    if (!k && location.hash.indexOf("adr_k=") >= 0) {
+      k = new URLSearchParams(location.hash.slice(1)).get("adr_k");
+    }
     if (k) sessionStorage.setItem("adr_api_key", k);
   }
   return k || "";
@@ -401,13 +452,19 @@ function hdr(extra) {
   if (k) h["X-API-Key"] = k;
   return h;
 }
-(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉
+(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉 (查询串兼容 + 壳片段)
   adrKey();
   const u = new URL(location.href);
-  if (u.searchParams.has("api_key")) {
-    u.searchParams.delete("api_key");
-    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  let dirty = false;
+  if (u.searchParams.has("api_key")) { u.searchParams.delete("api_key"); dirty = true; }
+  if (u.hash.indexOf("adr_k=") >= 0) {
+    const hp = new URLSearchParams(u.hash.slice(1));
+    hp.delete("adr_k");
+    const rest = hp.toString();
+    u.hash = rest ? "#" + rest : "";
+    dirty = true;
   }
+  if (dirty) history.replaceState(null, "", u.pathname + u.search + u.hash);
 })();
 const $ = id => document.getElementById(id);
 
@@ -511,6 +568,8 @@ function fillProfileOptions() {
 function syncSwitches() {
   $("f_motion_state").textContent = I.t($("f_motion").checked ? "settings.on" : "settings.off");
   $("f_onboarding_state").textContent = I.t($("f_onboarding").checked ? "settings.on" : "settings.off");
+  if ($("f_train_allow_cpu_state"))
+    $("f_train_allow_cpu_state").textContent = I.t($("f_train_allow_cpu").checked ? "settings.on" : "settings.off");
 }
 
 function updateUiValues() {
@@ -581,6 +640,12 @@ function fill(d) {
   const ui = d.ui || {};
   $("f_motion").checked = ui.motion !== false;
   $("f_onboarding").checked = !!ui.onboarding_done;
+  const trn = d.train || {};
+  $("f_train_allow_cpu").checked = !!trn.allow_cpu;
+  const dl = d.download || {};
+  $("f_download_threads").value = String(dl.threads || 4);
+  const ex = d.export || {};
+  $("f_export_author").value = ex.author || "";
   syncSwitches();
 
   meta = { schema: d.schema_version, updated: d.updated_at || null, loaded: true };
@@ -616,6 +681,16 @@ function collect() {
     },
     security: {
       protect_export: $("f_protect_export").checked
+    },
+    train: {
+      allow_cpu: $("f_train_allow_cpu").checked
+    },
+    download: {
+      threads: parseInt($("f_download_threads").value, 10) || 4,
+      threads_chosen: true   // 在设置页明确选择即视为完成首次选择
+    },
+    export: {
+      author: $("f_export_author").value.trim()
     }
   };
 }
@@ -711,6 +786,7 @@ $("save").onclick = save;
 $("reset").onclick = reset;
 $("f_motion").onchange = syncSwitches;
 $("f_onboarding").onchange = syncSwitches;
+$("f_train_allow_cpu").onchange = syncSwitches;
 $("f_default_profile").onchange = () => { selectedProfile = $("f_default_profile").value; };
 $("themeSwitch").onclick = () => {
   if (window.adrTheme) adrTheme.toggle();
@@ -737,6 +813,6 @@ loadSettings();
 loadProfiles();
 loadAbout();
 </script>
-<script src="/app-shell.js"></script>
+<script src="/app-shell.js?v=1.3.2"></script>
 </body>
 </html>

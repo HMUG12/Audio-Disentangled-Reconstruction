@@ -12,7 +12,11 @@ if FISH_VENV_SITE.exists():
     sys.path.insert(0, str(FISH_VENV_SITE))
 
 # 把 BigVGAN 源码加到 path
-BIGVGAN_DIR = Path(r"F:\ADR_data\bigvgan")
+_R = Path(__file__).resolve().parent.parent
+if str(_R) not in sys.path:
+    sys.path.insert(0, str(_R))
+from adr.core.config import adr_data_dir   # noqa: E402
+BIGVGAN_DIR = Path(adr_data_dir()) / "bigvgan"
 sys.path.insert(0, str(BIGVGAN_DIR))
 
 

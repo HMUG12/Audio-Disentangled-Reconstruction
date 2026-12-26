@@ -178,7 +178,14 @@ class _Coalescer:
 
     def __init__(self, engine):
         self._engine = engine
-        self._queue: "queue.Queue[_Job]" = queue.Queue()
+        # 复审 #6: 队列有界 (默认 256, ADR_TTS_COALESCE_QUEUE_MAX 可调), 满时
+        # submit 立即以 EngineStalledError(503) 拒绝而不是无限堆请求; 绝不阻塞
+        # 提交方 (提交方可能持引擎锁/请求线程), 不存在旧 maxsize 死锁风险。
+        try:
+            q_max = max(1, int(os.environ.get("ADR_TTS_COALESCE_QUEUE_MAX", "256")))
+        except ValueError:
+            q_max = 256
+        self._queue: "queue.Queue[_Job]" = queue.Queue(maxsize=q_max)
         self._thread: Optional[threading.Thread] = None
         self._spawn_lock = threading.Lock()
 
@@ -186,7 +193,12 @@ class _Coalescer:
 
     def submit(self, inputs: dict) -> Future:
         job = _Job(inputs)
-        self._queue.put(job)
+        try:
+            self._queue.put_nowait(job)
+        except queue.Full:
+            job.future.set_exception(EngineStalledError(
+                "coalesce queue full (ADR_TTS_COALESCE_QUEUE_MAX)"))
+            return job.future
         self._ensure_thread()
         return job.future
 

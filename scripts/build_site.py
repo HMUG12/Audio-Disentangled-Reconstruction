@@ -9,8 +9,8 @@
 
 用法::
 
-    D:\\pyhon\\python.exe scripts\\build_site.py           # 生成 site/ 并自检
-    D:\\pyhon\\python.exe scripts\\build_site.py --check   # 只自检已生成产物
+    python scripts/build_site.py           # 生成 site/ 并自检
+    python scripts/build_site.py --check   # 只自检已生成产物
 """
 from __future__ import annotations
 

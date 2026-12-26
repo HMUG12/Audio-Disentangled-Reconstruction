@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'">
 <title>ADR Studio · 调用控制台</title>
-<script src="/theme.js"></script>
-<script src="/i18n.js"></script>
-<script src="/i18n-call.js"></script>
+<script src="/theme.js?v=1.3.2"></script>
+<script src="/i18n.js?v=1.3.2"></script>
+<script src="/i18n-call.js?v=1.3.2"></script>
 <style>
   /* classic: 原暗色配色 (变量取原值) */
   :root {
@@ -123,7 +123,7 @@
   td { color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--row-line); }
   td.ok { color: var(--brand); } td.err { color: var(--err); }
 </style>
-<link rel="stylesheet" href="/app-shell.css">
+<link rel="stylesheet" href="/app-shell.css?v=1.3.2">
 </head>
 <body data-adr-page="call">
 <header>
@@ -283,6 +283,10 @@ function adrKey() {
   let k = sessionStorage.getItem("adr_api_key");
   if (!k) {
     k = new URLSearchParams(location.search).get("api_key");
+    // 壳导航用 URL 片段传 key (#adr_k=...): 不随请求发往服务端/不进 Referer 与日志
+    if (!k && location.hash.indexOf("adr_k=") >= 0) {
+      k = new URLSearchParams(location.hash.slice(1)).get("adr_k");
+    }
     if (k) sessionStorage.setItem("adr_api_key", k);
   }
   return k || "";
@@ -293,13 +297,19 @@ function hdr(extra) {
   if (k) h["X-API-Key"] = k;
   return h;
 }
-(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉
+(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉 (查询串兼容 + 壳片段)
   adrKey();
   const u = new URL(location.href);
-  if (u.searchParams.has("api_key")) {
-    u.searchParams.delete("api_key");
-    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  let dirty = false;
+  if (u.searchParams.has("api_key")) { u.searchParams.delete("api_key"); dirty = true; }
+  if (u.hash.indexOf("adr_k=") >= 0) {
+    const hp = new URLSearchParams(u.hash.slice(1));
+    hp.delete("adr_k");
+    const rest = hp.toString();
+    u.hash = rest ? "#" + rest : "";
+    dirty = true;
   }
+  if (dirty) history.replaceState(null, "", u.pathname + u.search + u.hash);
 })();
 const api = p => p;  // 凭据改走 X-API-Key 头, URL 不再拼接 api_key
 const LANGS = ["all_zh", "auto", "all_ja", "all_ko", "zh", "en", "ja", "ko", "yue"];
@@ -613,6 +623,6 @@ renderCode();
 pollEngine();
 setInterval(() => { if (!document.hidden) pollEngine(); }, 4000);
 </script>
-<script src="/app-shell.js"></script>
+<script src="/app-shell.js?v=1.3.2"></script>
 </body>
 </html>

@@ -3,7 +3,12 @@ import os
 import sys
 from pathlib import Path
 
-TARGET = Path(r"F:\ADR_data\opencpop")
+_REPO = Path(__file__).resolve().parent.parent
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from adr.core.config import adr_data_dir  # noqa: E402
+
+TARGET = Path(adr_data_dir()) / "opencpop"
 CACHE = TARGET / "_cache"
 TARGET.mkdir(parents=True, exist_ok=True)
 CACHE.mkdir(parents=True, exist_ok=True)

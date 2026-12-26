@@ -43,7 +43,7 @@ sys.path.insert(0, str(REPO))
 
 # numba 缓存必改道 (同 bench_sync_ab): librosa 导入期 ensure_cache_path
 # 被安全软件拦截可卡死。须在 import numpy/librosa 前设置。
-os.environ.setdefault("NUMBA_CACHE_DIR", "E:\\adr_numba_cache")
+os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.environ.get("TEMP") or os.environ.get("TMP") or "/tmp", "adr_numba_cache"))
 # 基准测真实合成: 段缓存必关 (否则 A 腿填缓存 B 腿走捷径, 计时失真)
 os.environ["ADR_SEG_CACHE"] = "0"
 # 调度并发是引擎构造期快照 (GSVEngine.__init__ → SynthesisScheduler(cap),

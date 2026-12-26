@@ -10,11 +10,10 @@
 """
 from __future__ import annotations
 
-import numpy as np
 import pytest
 import torch
 
-from adr.data.phoneme_dict import encode_phonemes, load_default_phoneme_dict
+from adr.data.phoneme_dict import encode_phonemes
 
 
 def _npz_dir():

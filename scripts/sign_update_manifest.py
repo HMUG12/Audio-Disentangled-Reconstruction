@@ -40,7 +40,7 @@ try:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 except ImportError:  # pragma: no cover - 发布机环境缺依赖时给明确指引
-    sys.exit("需要 cryptography: D:\\pyhon\\python.exe -m pip install cryptography")
+    sys.exit("需要 cryptography: python -m pip install cryptography")
 
 REPO = Path(__file__).resolve().parents[1]
 RUST_UPDATE = REPO / "desktop" / "src-tauri" / "src" / "update.rs"

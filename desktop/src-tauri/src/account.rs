@@ -2,21 +2,24 @@
 //!
 //! - 存储: `<数据目录>\.local_account` (JSON)。口令按 PBKDF2-HMAC-SHA256
 //!   (16B 随机盐, 120k 轮) 派生后落盘, 明文永不写盘。
-//! - 默认账号: 账号文件不存在时仍保留内置默认 (`ADR` / `Adr12345@`) 作为
-//!   旧装机兼容, 但首启向导强制改密; 仍在使用默认口令时禁止进入控制台
+//! - 默认账号: 旧装机可能仍用内置默认口令 (`ADR` / `Adr12345@`), 仅用于
+//!   识别并强制改密; 新逻辑**不再接受默认口令登录** (无账号文件时必须走
+//!   首启向导设置密码), 仍在使用默认口令时禁止进入控制台
 //!   (`using_default_password`), 直到用户在设置里改掉。
+//! - 失败锁定: 连续 5 次口令错误锁定 60 秒 (`MAX_FAILS` / `LOCK_MS`)。
 //! - 会话: 登录态存进程内 (`LOGGED_IN`), 退出应用即失效。控制台启动命令
 //!   (`enter_console` / `launch_console`) 校验登录态, 未登录直接拒绝 —
 //!   纯前端遮罩会被绕过, 必须壳侧兜一道。
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// 默认账号 (未创建账号文件时生效)。
+/// 默认账号名 (未创建账号文件时只用于展示/预填, 不再作为可登录口令)。
 pub const DEFAULT_USER: &str = "ADR";
+/// 历史内置默认口令: 只用于识别旧装机并强制改密, **不再接受用它登录**。
 pub const DEFAULT_PASS: &str = "Adr12345@";
 /// 口令最小长度 (首启向导 / 设置中心同口径)。
 pub const MIN_PASS_LEN: usize = 6;
@@ -25,6 +28,35 @@ const ITERATIONS: u32 = 120_000;
 
 /// 进程内登录态 (退出应用即失效)。
 static LOGGED_IN: AtomicBool = AtomicBool::new(false);
+
+/// 连续失败锁定: 5 次错误锁 60 秒 (本地账号防在线爆破)。
+const MAX_FAILS: u32 = 5;
+const LOCK_MS: u64 = 60_000;
+static FAIL_COUNT: AtomicU32 = AtomicU32::new(0);
+static LOCK_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+fn lock_remaining_secs() -> Option<u64> {
+    let until = LOCK_UNTIL_MS.load(Ordering::Relaxed);
+    let now = now_ms();
+    if until > now {
+        Some((until - now + 999) / 1000)
+    } else {
+        None
+    }
+}
+
+fn note_failure() {
+    let n = FAIL_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    if n >= MAX_FAILS {
+        LOCK_UNTIL_MS.store(now_ms() + LOCK_MS, Ordering::Relaxed);
+        FAIL_COUNT.store(0, Ordering::Relaxed);
+    }
+}
+
+fn note_success() {
+    FAIL_COUNT.store(0, Ordering::Relaxed);
+    LOCK_UNTIL_MS.store(0, Ordering::Relaxed);
+}
 
 /// 「记住我」免密时长 (天)。
 const REMEMBER_DAYS: u64 = 7;
@@ -221,7 +253,8 @@ pub(crate) fn using_default_password() -> bool {
     }
 }
 
-/// 校验用户名 + 口令。账号文件不存在时按内置默认账号比对。
+/// 校验用户名 + 口令。账号文件不存在 → 一律 false (不再接受内置默认口令登录,
+/// 必须先经首启向导 / account_set 设置自己的口令)。
 fn verify(username: &str, password: &str) -> bool {
     match load_account() {
         Some(acc) => {
@@ -232,11 +265,7 @@ fn verify(username: &str, password: &str) -> bool {
             let p_ok = ct_eq(&calc, &stored);
             u_ok & p_ok
         }
-        None => {
-            let u_ok = ct_eq(DEFAULT_USER.as_bytes(), username.trim().as_bytes());
-            let p_ok = ct_eq(DEFAULT_PASS.as_bytes(), password.as_bytes());
-            u_ok & p_ok
-        }
+        None => false,
     }
 }
 
@@ -263,6 +292,9 @@ pub fn account_info() -> serde_json::Value {
 #[tauri::command]
 pub fn account_set(username: String, password: String,
                    old_password: Option<String>) -> Result<(), String> {
+    if let Some(secs) = lock_remaining_secs() {
+        return Err(format!("尝试次数过多，请 {secs} 秒后再试"));
+    }
     let user = username.trim().to_string();
     if user.is_empty() {
         return Err("用户名不能为空".into());
@@ -276,13 +308,17 @@ pub fn account_set(username: String, password: String,
     if password == DEFAULT_PASS {
         return Err("请勿使用内置默认口令，换一个只有你知道的密码".into());
     }
-    // 改密必须验旧密码 (首启/忘记密码时没有账号文件, 不需要)
+    // 改密必须验旧密码 (首启时没有账号文件, 不需要)
     if let Some(acc) = load_account() {
+        if let Some(secs) = lock_remaining_secs() {
+            return Err(format!("尝试次数过多，请 {secs} 秒后再试"));
+        }
         let old = old_password.unwrap_or_default();
         let salt = hex_decode(&acc.salt).unwrap_or_default();
         let calc = pbkdf2_sha256(old.as_bytes(), &salt, acc.iterations);
         let stored = hex_decode(&acc.hash).unwrap_or_default();
         if !ct_eq(&calc, &stored) {
+            note_failure();
             return Err("旧密码不正确".into());
         }
     }
@@ -297,6 +333,7 @@ pub fn account_set(username: String, password: String,
     };
     save_account(&acc)?;
     clear_session();   // 改密后旧免密令牌立即失效
+    note_success();
     LOGGED_IN.store(true, Ordering::Relaxed);
     crate::lifecycle::proc_log("account", &format!("本地账号已更新: {}", acc.username));
     Ok(())
@@ -307,7 +344,11 @@ pub fn account_set(username: String, password: String,
 #[tauri::command]
 pub fn account_login(username: String, password: String,
                      remember: Option<bool>) -> Result<(), String> {
+    if let Some(secs) = lock_remaining_secs() {
+        return Err(format!("尝试次数过多，请 {secs} 秒后再试"));
+    }
     if verify(&username, &password) {
+        note_success();
         LOGGED_IN.store(true, Ordering::Relaxed);
         if remember.unwrap_or(false) {
             if let Some(acc) = load_account() {
@@ -318,22 +359,33 @@ pub fn account_login(username: String, password: String,
         }
         Ok(())
     } else {
+        note_failure();
         Err("用户名或密码错误".into())
     }
 }
 
 /// 校验当前账号口令 (供「进入设置 / 导出模型」二次验证; 不改变登录态)。
+/// 无账号文件 / 锁定期间一律 false。
 #[tauri::command]
 pub fn account_verify(password: String) -> bool {
-    match load_account() {
+    if lock_remaining_secs().is_some() {
+        return false;
+    }
+    let ok = match load_account() {
         Some(acc) => {
             let salt = hex_decode(&acc.salt).unwrap_or_default();
             let calc = pbkdf2_sha256(password.as_bytes(), &salt, acc.iterations);
             let stored = hex_decode(&acc.hash).unwrap_or_default();
             ct_eq(&calc, &stored)
         }
-        None => ct_eq(DEFAULT_PASS.as_bytes(), password.as_bytes()),
+        None => false,
+    };
+    if ok {
+        note_success();
+    } else {
+        note_failure();
     }
+    ok
 }
 
 /// 退出登录 (清会话态与免密令牌; 账号文件保留)。
@@ -343,11 +395,27 @@ pub fn account_logout() {
     clear_session();
 }
 
-/// 忘记密码: 清除本机账号文件并退出登录态。
+/// 重置本机账号: 必须验证当前口令 (防任意页面脚本无鉴权清账号)。
 /// 只删 `<数据目录>\.local_account`, 不动声音档案、模型与训练产物;
 /// 前端随后引导用户立即设置新口令 (不回到内置默认口令)。
+/// 真的忘记密码时, 由用户手动删除数据目录下的 `.local_account` 文件后重启。
 #[tauri::command]
-pub fn account_reset() -> Result<(), String> {
+pub fn account_reset(current_password: String) -> Result<(), String> {
+    if let Some(secs) = lock_remaining_secs() {
+        return Err(format!("尝试次数过多，请 {secs} 秒后再试"));
+    }
+    if let Some(acc) = load_account() {
+        let salt = hex_decode(&acc.salt).unwrap_or_default();
+        let calc = pbkdf2_sha256(current_password.as_bytes(), &salt, acc.iterations);
+        let stored = hex_decode(&acc.hash).unwrap_or_default();
+        if !ct_eq(&calc, &stored) {
+            note_failure();
+            return Err(
+                "当前密码不正确；若确实已忘记，可手动删除数据目录下的 .local_account 文件后重启应用"
+                    .into(),
+            );
+        }
+    }
     let p = account_path().ok_or_else(|| "数据目录不可用, 无法重置账号".to_string())?;
     match std::fs::remove_file(&p) {
         Ok(()) => {}
@@ -356,6 +424,7 @@ pub fn account_reset() -> Result<(), String> {
     }
     LOGGED_IN.store(false, Ordering::Relaxed);
     clear_session();
+    note_success();
     // 账号重置 = 回到首次启动: 连同首启引导标记一起清掉, 否则重设密码后
     // 向导不再出现 (用户实测「重置账户后引导没有重置」)。模型/声音档案/
     // 训练产物都在数据目录的其他位置, 不受影响。

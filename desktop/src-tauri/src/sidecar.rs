@@ -64,7 +64,7 @@ fn pump_server_log<R: std::io::Read>(reader: R,
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 if let Some(file) = &file {
-                    let mut f = file.lock().unwrap();
+                    let mut f = file.lock().unwrap_or_else(|e| e.into_inner());
                     let _ = f.write_all(&line);
                 }
             }
@@ -75,7 +75,7 @@ fn pump_server_log<R: std::io::Read>(reader: R,
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let mut f = file.lock().unwrap();
+        let mut f = file.lock().unwrap_or_else(|e| e.into_inner());
         let _ = writeln!(f, "\n===== [server {tag} {ts}] stream closed =====");
     }
 }
@@ -105,7 +105,7 @@ pub(crate) fn launch_blocking(
 
     // 服务互斥: 切换前杀旧 sidecar, 等端口释放
     kill_current(&state); // 置 Stopped (批次37 状态机); start_server 成功后转 Starting
-    *state.mode.lock().unwrap() = mode.clone();
+    *state.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode.clone();
     state.expose.store(expose, Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(600));
 
@@ -150,7 +150,7 @@ pub(crate) fn start_and_wait(
     // 维持不变式 "Prewarming: 服务已 healthy" — 此前本路径 Phase 停在 Starting。
     // 前端零感知: Starting/Prewarming 在 engine_status 中都映射 "loading"。
     state.set_phase(Phase::Prewarming);
-    let base = state.base_url.lock().unwrap().clone().unwrap_or_default();
+    let base = state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
     // ?desktop=1: 控制台页据此显示"返回启动器" (壳内标记; 浏览器直开不带)
     // shell_origin: 把壳地址回传给控制台页 — 控制台页是远程 origin, 拿不到壳的
     // IPC, 硬编码 tauri.localhost 在 dev 下命中空资源表 ("asset not found:
@@ -171,9 +171,12 @@ pub(crate) fn start_and_wait(
     if let Some(t) = app.tray_by_id("adr-tray") {
         let _ = t.set_tooltip(Some(format!("ADR Studio — {target}{expose_tip}")));
     }
-    // 批次66: 控制台页导航带 api_key (页面从 ?api_key= 读 key)
+    // 批次66: 控制台页导航带 api_key。安全复审 #2: 凭据改走 URL 片段
+    // (`#adr_k=...`, 不会发往服务端/不进 Referer 与服务端访问日志), 页面
+    // 首屏读一次转存 sessionStorage 后立刻从地址栏抹掉; 不再拼 `?api_key=`。
+    // _v: 版本缓存破除参数 — 必须留在查询串 (# 之后不参与缓存键)。
     let key = console_key_query();
-    let nav_url = format!("{target}{key}");
+    let nav_url = format!("{target}&_v={}{}", env!("CARGO_PKG_VERSION"), key);
     // 服务健康不等于引擎已加载 (冷启动/训练后要 1~2 分钟): 还在预热就停在
     // 加载页等就绪, 避免直接落进"引擎未加载"的控制台。
     // 2026-11-28: 只要引擎未就绪就等 (含 loading=false 的启动空窗与 failed),
@@ -200,7 +203,8 @@ pub(crate) fn console_key_query() -> String {
     key_query(&raw)
 }
 
-/// 纯函数 (单测覆盖): 逗号分隔 key 串 → "&api_key=<首个非空项, 百分号编码>" 或空串。
+/// 纯函数 (单测覆盖): 逗号分隔 key 串 → `#adr_k=<首个非空项, 百分号编码>` 或空串。
+/// 片段不会随 HTTP 请求发送, 也不进 Referer / 服务端访问日志。
 pub(crate) fn key_query(raw: &str) -> String {
     let Some(k) = raw.split(',').map(str::trim).find(|k| !k.is_empty()) else {
         return String::new();
@@ -213,7 +217,7 @@ pub(crate) fn key_query(raw: &str) -> String {
             enc.push_str(&format!("%{b:02X}"));
         }
     }
-    format!("&api_key={enc}")
+    format!("#adr_k={enc}")
 }
 
 /// 启动 sidecar 并探活 (不导航, 预热流程与 launch_console 共用)。
@@ -350,7 +354,7 @@ fn start_server_once(
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             {
-                let mut f = file.lock().unwrap();
+                let mut f = file.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = writeln!(f, "\n===== [server {ts}] stream open =====");
             }
             file
@@ -364,7 +368,7 @@ fn start_server_once(
         std::thread::spawn(move || pump_server_log(err, file, "stderr"));
     }
     state.pid.store(child.id(), Ordering::Relaxed);
-    *state.base_url.lock().unwrap() = Some(base.clone());
+    *state.base_url.lock().unwrap_or_else(|e| e.into_inner()) = Some(base.clone());
     // 不变式 (批次37): pid 写入 → Starting
     state.set_phase(Phase::Starting);
 
@@ -378,7 +382,7 @@ fn start_server_once(
         // 探活 180s 内 pid 可能被新的 launch_console 接管, 此时不能清掉接管方的状态
         if state.pid.load(Ordering::Relaxed) == child.id() {
             state.pid.store(0, Ordering::Relaxed);
-            *state.base_url.lock().unwrap() = None;
+            *state.base_url.lock().unwrap_or_else(|e| e.into_inner()) = None;
             // 不变式 (批次37): pid 清零 → Stopped
             state.set_phase(Phase::Stopped);
         }

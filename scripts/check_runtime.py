@@ -33,6 +33,9 @@ runtime 1.78GB。本脚本固化排除规则, 防止垃圾再混入。
     训练管线 2/7 ASR 步骤直接 ModuleNotFoundError, 训练必挂)
 13. 不得残留字节码缓存 (批次75: 安装包不应带 .pyc / __pycache__ 临时文件;
     自有代码树出现即 FAIL, site-packages 只统计告警)
+14. runtime 源码树必须与仓库一致 (build_installer.ps1 只打包现有 runtime,
+    不同步仓库源码; 1.3.2 三包因 runtime 陈旧整体漏掉最新修复 — 仅对
+    仓库 build/ 下的真实构建产物生效, 测试用临时 runtime 跳过)
 
 用法:
   python scripts/check_runtime.py                 # 自动探测 build/runtime-cpu|gpu
@@ -42,6 +45,7 @@ runtime 1.78GB。本脚本固化排除规则, 防止垃圾再混入。
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from pathlib import Path
 
@@ -74,6 +78,101 @@ def _default_runtime() -> Path:
         if p.is_dir():
             return p
     return DEFAULT_RUNTIME
+
+
+# 文档中心白名单 (与 build_runtime.ps1 Step5 / docs_api.py DOC_CATALOG 同口径)
+DOC_WHITELIST = (
+    "README.md",
+    "docs/quickstart.md", "docs/guide.md", "docs/troubleshooting.md",
+    "docs/tts-api-spec.md", "docs/neko.md", "docs/device-requirements.md",
+    "docs/settings-tutorial.md",
+    "docs/en/quickstart.md", "docs/en/guide.md", "docs/en/troubleshooting.md",
+    "docs/en/tts-api-spec.md", "docs/en/neko.md", "docs/en/device-requirements.md",
+    "docs/en/settings-tutorial.md",
+)
+# third_party/gpt_sovits 排除口径 (与 build_runtime.ps1 Step5 robocopy 一致)
+GSV_EXCLUDED_DIRS = frozenset((
+    "__pycache__", ".git", ".github", "Docker", "docs", "logs", "output",
+    "TEMP", "pretrained_models", "G2PWModel", "GPT_weights", "GPT_weights_v2",
+    "GPT_weights_v3", "GPT_weightsSoVITS", "SoVITS_weights",
+    "SoVITS_weights_v2", "SoVITS_weights_v3",
+))
+GSV_EXCLUDED_NAMES = frozenset(("G2PWModel_1.1.zip",))
+
+
+def _sha(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _collect(root: Path, skip_dirs: frozenset[str],
+             skip_prefix: str = "",
+             skip_names: frozenset[str] = frozenset()) -> dict[str, Path]:
+    out: dict[str, Path] = {}
+    if not root.is_dir():
+        return out
+    for p in root.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root).as_posix()
+        if skip_prefix and rel.startswith(skip_prefix):
+            continue
+        if (any(part in skip_dirs for part in rel.split("/")[:-1])
+                or p.name in skip_names or p.suffix == ".pyc"):
+            continue
+        out[rel] = p
+    return out
+
+
+def _diff_trees(rt_files: dict[str, Path], repo_files: dict[str, Path]
+                ) -> tuple[list[str], list[str], list[str]]:
+    missing = sorted(k for k in repo_files if k not in rt_files)
+    extra = sorted(k for k in rt_files if k not in repo_files)
+    stale = sorted(k for k in repo_files
+                   if k in rt_files and _sha(repo_files[k]) != _sha(rt_files[k]))
+    return missing, stale, extra
+
+
+def _fmt_drift(tree: str, missing: list[str], stale: list[str],
+               extra: list[str]) -> str:
+    def brief(xs: list[str]) -> str:
+        return ", ".join(xs[:4]) + (" ..." if len(xs) > 4 else "")
+
+    parts = []
+    if missing:
+        parts.append(f"缺 {len(missing)} ({brief(missing)})")
+    if stale:
+        parts.append(f"旧 {len(stale)} ({brief(stale)})")
+    if extra:
+        parts.append(f"多 {len(extra)} ({brief(extra)})")
+    return f"{tree}: " + " / ".join(parts)
+
+
+def _source_drift(rt: Path) -> list[str]:
+    """runtime 自有源码树 / 文档白名单 / GSV 源码 与仓库逐文件比对。"""
+    problems: list[str] = []
+    skip = frozenset(("__pycache__",))
+    for name in ("adr", "configs", "scripts"):
+        missing, stale, extra = _diff_trees(
+            _collect(rt / name, skip), _collect(REPO / name, skip))
+        if missing or stale or extra:
+            problems.append(_fmt_drift(name, missing, stale, extra))
+    docs_repo = {rel: REPO / rel for rel in DOC_WHITELIST if (REPO / rel).is_file()}
+    docs_rt = {rel: rt / rel for rel in docs_repo if (rt / rel).is_file()}
+    missing, stale, _extra = _diff_trees(docs_rt, docs_repo)
+    if missing or stale:
+        problems.append(_fmt_drift("docs", missing, stale, []))
+    gsv_repo = _collect(REPO / "third_party" / "gpt_sovits", GSV_EXCLUDED_DIRS,
+                        "tools/asr/models/", GSV_EXCLUDED_NAMES)
+    gsv_rt = _collect(rt / "third_party" / "gpt_sovits", GSV_EXCLUDED_DIRS,
+                      "tools/asr/models/", GSV_EXCLUDED_NAMES)
+    missing, stale, _extra = _diff_trees(gsv_rt, gsv_repo)
+    if missing or stale:
+        problems.append(_fmt_drift("third_party/gpt_sovits", missing, stale, []))
+    return problems
 
 
 def main() -> int:
@@ -210,12 +309,14 @@ def main() -> int:
     if py.is_file():
         import subprocess
         gsv = rt / GSV_ROOT
+        # 首次 import modelscope/funasr/torch 在低配或磁盘繁忙时可能 >5 分钟
+        # (1.3.2 cu126 打包实测偶发 300s 超时误杀), 放宽到 600s。
         probe = subprocess.run(
             [str(py), "-B", "-c",
              "import sys; sys.path[:0]=['.']; import modelscope, funasr; "
              "import tools.asr.fasterwhisper_asr"],
             cwd=str(gsv) if gsv.is_dir() else None,
-            capture_output=True, text=True, timeout=300)
+            capture_output=True, text=True, timeout=600)
         if probe.returncode != 0:
             fails.append("ASR 入口链不可用 (训练 2/7 将直接失败; modelscope 缺失 / "
                          "funasr 缺失都会 ModuleNotFoundError): "
@@ -239,6 +340,17 @@ def main() -> int:
     if pyc_total:
         warns.append(f"runtime 残留 .pyc ×{pyc_total} (纯缓存, 首次 import 会重建; "
                      "build_runtime Step8 应已清理)")
+
+    # 14) 源码树一致性 (build_installer.ps1 不把仓库源码同步进 runtime, runtime
+    #     陈旧时旧代码会原样进安装包 — 1.3.2 三包曾整体漏掉最新修复。只对仓库
+    #     build/ 下的真实构建产物校验, 测试用临时 runtime 跳过)
+    if (rt.parent == (REPO / "build").resolve()
+            and (REPO / "pyproject.toml").is_file()
+            and (REPO / "desktop").is_dir()):
+        drift = _source_drift(rt)
+        if drift:
+            fails.append("runtime 源码与仓库不一致 (打包前先同步/重建 runtime): "
+                         + "; ".join(drift))
 
     for w in warns:
         print(f"[WARN] {w}")

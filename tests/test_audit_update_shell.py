@@ -212,7 +212,8 @@ def test_console_pages_format_backend_error():
 
     for page in ("pro.html", "easy.html", "call.html"):
         src = (static / page).read_text(encoding="utf-8")
-        assert '<script src="/i18n.js"></script>' in src, page
+        # 允许带版本查询 (?v=...) 破除升级后的 WebView 旧缓存
+        assert '<script src="/i18n.js' in src, page
         assert "adrErrMsg(" in src, page
         # 旧写法: 数组 detail 会被当成字符串直接拼进 Error
         assert "j.detail ||" not in src, page

@@ -265,7 +265,7 @@ pub(crate) fn busy_reason(base: &str) -> Option<String> {
 /// 文件 — 训练期间被清 base_url 也不能放行重启/重置。
 pub(crate) fn interrupt_guard(app: &AppHandle) -> Option<String> {
     let state: State<ServerState> = app.state();
-    let base = state.base_url.lock().unwrap().clone();
+    let base = state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match base {
         Some(b) if !b.trim().is_empty() => busy_reason(&b),
         _ => local_train_reason(),
@@ -301,7 +301,7 @@ pub(crate) async fn enter_console(
     }
     let state: State<ServerState> = app.state();
     let pid = state.pid.load(Ordering::Relaxed);
-    let base = state.base_url.lock().unwrap().clone();
+    let base = state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(base) = base {
         // 热通道前提: 守护进程登记的 pid 仍存活 + 监听模式与请求一致。
         // pid==0 表示 supervise 已判定退出: 控制台页由服务自身提供, 探活没有
@@ -353,7 +353,10 @@ pub(crate) async fn enter_console(
                     _ => format!("{base}/call?desktop=1{sop}"),
                 };
                 // 批次66: 导航带 api_key (返回值/托盘提示仍用不含 key 的 target)
-                let nav_url = format!("{target}{}", console_key_query());
+                // 安全复审 #2: key 走片段 (#adr_k=), 查询串只留版本缓存破除参数
+                // _v: 版本缓存破除 (防覆盖安装后命中 WebView2 旧控制台页缓存)
+                let nav_url = format!("{target}&_v={}{}", env!("CARGO_PKG_VERSION"),
+                                      console_key_query());
                 // 2026-11-28: 只要引擎尚未就绪就不能直接导航 — 服务启动到
                 // 预热线程把阶段置为 loading 之间有短暂空窗 (engine_loading
                 // 仍为 false), 直接进控制台就是"引擎未加载"。failed 阶段也走
@@ -434,7 +437,7 @@ pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
             Phase::Starting | Phase::Prewarming => "loading",
             Phase::Ready => "ready",
         };
-        let base = state.base_url.lock().unwrap().clone();
+        let base = state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
         (phase, base)
     };
     if phase != "ready" {
@@ -484,7 +487,7 @@ pub(crate) async fn engine_status(app: AppHandle) -> serde_json::Value {
 pub(crate) async fn engine_stats(app: AppHandle) -> Result<serde_json::Value, String> {
     let base = {
         let state: State<ServerState> = app.state();
-        let v = state.base_url.lock().unwrap().clone();
+        let v = state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
         v
     }
     .ok_or_else(|| "引擎未就绪".to_string())?;
@@ -703,7 +706,15 @@ pub(crate) fn save_shell_settings(settings: ShellSettings) -> Result<(), String>
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
-    let body = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    // 敏感字段 (api_key) 落盘加密: Windows 下 DPAPI 绑定当前用户, 不写明文
+    let mut disk = settings.clone();
+    if let Some(k) = disk.api_key.as_deref() {
+        let t = k.trim();
+        if !t.is_empty() {
+            disk.api_key = Some(crate::config::seal_secret(t));
+        }
+    }
+    let body = serde_json::to_string_pretty(&disk).map_err(|e| e.to_string())?;
     // 批次132: 原子写 (同目录 .tmp + rename) — 直写时断电/崩溃会留下半截
     // JSON, 下次启动 reload_shell_config 解析失败回落默认值 = 设置全丢。
     let tmp = path.with_extension("json.tmp");
@@ -724,7 +735,7 @@ pub(crate) fn lan_info(app: AppHandle) -> serde_json::Value {
     let state: State<ServerState> = app.state();
     serde_json::json!({
         "ip": local_lan_ip().unwrap_or_default(),
-        "url": state.base_url.lock().unwrap().clone(),
+        "url": state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         "expose": state.expose.load(Ordering::Relaxed),
     })
 }
@@ -1038,7 +1049,7 @@ pub(crate) fn factory_reset(app: AppHandle) -> Result<(), String> {
     }
     {
         let state: State<ServerState> = app.state();
-        *state.base_url.lock().unwrap() = None;
+        *state.base_url.lock().unwrap_or_else(|e| e.into_inner()) = None;
         state.set_phase(Phase::Stopped);
     }
 

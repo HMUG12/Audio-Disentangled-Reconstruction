@@ -17,7 +17,6 @@ sys.path.insert(0, str(REPO))
 
 import numpy as np
 import pytest
-import torch
 
 from adr.data.pipeline import TrainSample
 from adr.models.sovits import SoVITS, SoVITSConfig

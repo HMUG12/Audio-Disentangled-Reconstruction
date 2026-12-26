@@ -30,14 +30,30 @@ adr doctor                                        # 环境体检; 实测 8 ok 1 
 
 > 版本口径：`adr/__init__.py` 为唯一来源；预发布构建号为 `<当前正式版>-beta.<N>`，正式发版去掉后缀成为 `1.3.2`。文档中的版本串可能落后于当前构建，一律以命令实测输出为准。
 
-## 2. 测试套件（实测：1103 passed + 3 skipped，约 450s）
+## 2. 测试套件（实测：1182 passed + 8 skipped，约 540s）
 
 ```powershell
-$env:NUMBA_CACHE_DIR = "F:\ADR_data\numba_cache"
-python -m pytest --basetemp=F:\ADR_data\tmp_pytest -p no:cacheprovider
+$env:NUMBA_CACHE_DIR = "<可写目录>\numba_cache"
+python -m pytest --basetemp=<可写目录>\tmp_pytest -p no:cacheprovider
 ```
 
-默认跳过需下载模型的 ASR 真实推理用例（`pytest --run-asr` 显式开启）。
+默认跳过 ASR 真实推理用例（`--run-asr`）、慢速性能回归（`--run-slow`）与真实 HTTP 集成用例（`--run-integration`）。分开执行：
+
+```powershell
+python -m pytest -q --collect-only                                      # 收集期 0 errors
+python -m pytest -q tests/integration -m integration --run-integration --basetemp=<可写目录>\tmp_int
+python -m pytest -q tests/test_perf_reliability.py --run-slow --basetemp=<可写目录>\tmp_perf
+```
+
+静态与安全检查（CI 已接入 `lint` / `security` job，本地按需安装工具）：
+
+```powershell
+python -m ruff check adr scripts tests --select E9,F63,F7,F82   # 致命级阻断
+python -m bandit -q -r adr scripts -lll -x tests,third_party    # 高危项阻断（CI）
+python -m pip_audit -r docker/requirements-linux.txt --strict   # 依赖漏洞阻断（CI）
+```
+
+性能基线（先启动服务）：`python scripts/bench_http.py --ref-fa <wav> --concurrency 1,2,4 --requests 20`，输出各档位 p50/p95/p99 与 QPS；加 `--max-p95-ms <ms>` 可在超标时返回退出码 2。
 
 Rust 壳单测（实测 24 passed，增量 ~15s）：
 

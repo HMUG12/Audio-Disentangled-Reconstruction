@@ -103,8 +103,12 @@ try {
 (function bootSyncLang() {
   function apiKey() {
     try {
-      return sessionStorage.getItem("adr_api_key")
+      var k = sessionStorage.getItem("adr_api_key")
         || new URLSearchParams(location.search).get("api_key") || "";
+      if (!k && location.hash.indexOf("adr_k=") >= 0) {
+        k = new URLSearchParams(location.hash.slice(1)).get("adr_k") || "";
+      }
+      return k;
     } catch (_) { return ""; }
   }
   try {

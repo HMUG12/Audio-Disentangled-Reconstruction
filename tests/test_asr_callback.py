@@ -15,7 +15,6 @@ sys.path.insert(0, str(REPO))
 
 import numpy as np
 import pytest
-import torch
 
 from adr.data.pipeline import TrainSample
 from adr.models.sovits import SoVITS, SoVITSConfig
@@ -28,6 +27,19 @@ from adr.training.callbacks import (
 )
 from adr.training.dataset import VoiceCloneDataset
 from adr.training.trainer import Trainer, TrainerConfig
+
+
+@pytest.fixture(autouse=True)
+def _isolate_faster_whisper():
+    """复审 #8: 隔离 sys.modules['faster_whisper'] 替身, 测试结束即还原/清除,
+    避免假 ASR 模块泄漏到后续用例 (此前直写全局 sys.modules 造成顺序依赖)。"""
+    sentinel = object()
+    prev = sys.modules.get("faster_whisper", sentinel)
+    yield
+    if prev is sentinel:
+        sys.modules.pop("faster_whisper", None)
+    else:
+        sys.modules["faster_whisper"] = prev
 
 
 # ============================================================
@@ -255,7 +267,6 @@ class TestASRCallbackRunWithoutASR:
     def test_skips_when_asr_unavailable(self, monkeypatch, tmp_path):
         """ASR 不可用时, 回调应 skip 而不抛异常。"""
         # 模拟 faster_whisper 导入失败
-        import sys as _sys
 
         # 替换 ASR 加载为失败
         cb = ASRCallback(

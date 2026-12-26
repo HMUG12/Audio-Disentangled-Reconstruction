@@ -106,3 +106,19 @@ target-version = "py310"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-v --tb=short"
+markers = [
+    "slow: 耗时 > 5s 的测试 (默认跳过, 传 --run-slow 才运行)",
+    "integration: 需真实服务/真实引擎/外部依赖的集成测试 (默认跳过, 传 --run-integration 才运行)",
+    "e2e: 端到端用户旅程测试 (真实 HTTP/前端链路)",
+    "asr: 需要真实 faster-whisper 模型的测试 (默认跳过, 传 --run-asr 才运行)",
+]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+follow_imports = "skip"
+warn_unused_ignores = false
+check_untyped_defs = false
+
+[tool.bandit]
+exclude_dirs = ["tests", "third_party", "build", "dist", "runtime"]

@@ -10,8 +10,6 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -307,23 +305,25 @@ def test_sovits_freeze():
         assert p.requires_grad is False
 
 
-def test_model_loading_local_bigvgan():
-    """尝试加载用户已有的 BigVGAN 权重 (数据目录, ADR_DATA_DIR 推导)。"""
+def test_model_loading_local_bigvgan(tmp_path):
+    """BigVGAN 加载行为真断言 (复审 #8: 旧版只打印/异常即 skip, 永不失败)。
+
+    1) 权重缺失目录 → 必须抛 FileNotFoundError;
+    2) 本机数据目录确有权重时 → 加载后 is_loaded() 必须为 True (失败即红)。
+    """
     from pathlib import Path
 
     from adr.core.config import adr_data_dir
     from adr.vocoder.bigvgan import BigVGANVocoder
 
+    with pytest.raises(FileNotFoundError):
+        BigVGANVocoder.from_pretrained(tmp_path / "nope", device="cpu")
+
     bigvgan_dir = Path(adr_data_dir()) / "bigvgan"
     if not (bigvgan_dir / "bigvgan_generator.pt").exists():
         pytest.skip("BigVGAN weights not available locally")
-
-    try:
-        v = BigVGANVocoder.from_pretrained(bigvgan_dir, device="cpu")
-        # 即使加载失败也是 graceful 的
-        print(f"  BigVGAN loaded: {v.is_loaded()}")
-    except Exception as e:
-        pytest.skip(f"BigVGAN load failed: {e}")
+    v = BigVGANVocoder.from_pretrained(bigvgan_dir, device="cpu")
+    assert v.is_loaded() is True
 
 
 # ─── 批次38: F0 采样率语义 (P0-2 歌唱时长错位修复) ───

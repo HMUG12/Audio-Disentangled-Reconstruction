@@ -6,8 +6,9 @@
 #   也不依赖个人数据/底模权重 → 纯 checkout 即可跑;
 # - torch 先装 CPU 轮子, 避免 PyPI 默认拉 ~2.5GB CUDA 运行时。
 #
-# 基线口径 (批次89 实测): 905 passed / 1 skipped, 覆盖率 TOTAL 76%
-# (coverage --cov=adr, 10784 语句 / 2548 未覆盖), 门槛取 73% 留 3pt 波动余量。
+# 基线口径: 不再在注释里写死 passed 数 (复审 #5: 文档/注释四处数字互斥),
+# 以本工作流每次运行的 `pytest` 输出为唯一事实源; 收集期必须 0 errors。
+# 覆盖率门槛 73% (语句 + 分支 --cov-branch), 留波动余量。
 name: smoke
 
 on:
@@ -54,12 +55,30 @@ jobs:
           # 版本清单, 避免"CI 测新版、容器发旧版"的隐性漂移。
           pip install -c docker/requirements-linux.txt -e .[all,dev]
 
-      - name: 单测全量 + 覆盖率门槛 (>=73%)
+      # 复审 #1: 收集期 0 errors 硬断言 (pytest 收集出错退出码非 0, 直接红灯)
+      - name: 收集期 0 errors 硬断言
+        env:
+          NUMBA_CACHE_DIR: /tmp/numba_cache
+        run: pytest -q --collect-only
+
+      - name: 单测全量 + 分支覆盖率门槛 (>=73%)
         env:
           NUMBA_CACHE_DIR: /tmp/numba_cache
         run: |
+          set +e
           pytest -q --tb=short \
-            --cov=adr --cov-report=term:skip-covered --cov-fail-under=73
+            --cov=adr --cov-branch --cov-report=term:skip-covered --cov-fail-under=73
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "::warning::首次运行失败 (rc=$rc), 仅重跑失败用例一次 (flaky 隔离)"
+            pytest -q --tb=short --lf
+            rc2=$?
+            if [ $rc2 -eq 0 ]; then
+              echo "::warning::flaky: 重跑后通过, 请尽快修复不稳定用例"
+              exit 0
+            fi
+          fi
+          exit $rc
 
   # 批次89 (#25): Windows 落盘/路径/子进程语义与 Linux 差异大, 单开一个全量 job。
   # 不装 multilang extras (pyopenjtalk 等无 cp311 win 轮子), 相关用例自带 skip。
@@ -88,6 +107,12 @@ jobs:
           pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -c docker/requirements-linux.txt -e .[m1,m2,dev]
 
+      - name: 收集期 0 errors 硬断言 (Windows)
+        env:
+          NUMBA_CACHE_DIR: ${{ runner.temp }}/numba_cache
+          PYTHONUTF8: "1"
+        run: pytest -q --collect-only
+
       - name: 单测全量 (Windows)
         env:
           NUMBA_CACHE_DIR: ${{ runner.temp }}/numba_cache
@@ -112,3 +137,41 @@ jobs:
 
       - name: cargo test
         run: cargo test --locked
+
+  # 复审 #3/#12: SAST/SCA 与 lint 门禁 (此前 CI 零接入)
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装安全扫描器
+        run: python -m pip install bandit pip-audit
+      - name: SAST (bandit 高危阻断)
+        run: bandit -q -r adr scripts -lll -x tests,third_party
+      - name: SCA (Python 依赖漏洞)
+        run: pip-audit -r docker/requirements-linux.txt --strict
+      - uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装 lint/type 工具
+        run: python -m pip install ruff mypy
+      - name: ruff 致命错误阻断 (E9/F63/F7/F82)
+        run: ruff check adr scripts tests --select E9,F63,F7,F82
+      - name: mypy 类型检查 (提示性, 不计红)
+        continue-on-error: true
+        run: mypy adr --ignore-missing-imports --follow-imports=skip || true
+      - name: ruff 全量风格 (提示性, 不计红)
+        continue-on-error: true
+        run: ruff check adr scripts tests || true

@@ -51,9 +51,17 @@ const TAURI_ORIGIN: &str = "tauri://localhost";
 /// 环境创建会失败并返回 HRESULT 0x8007139F (ERROR_INVALID_STATE), 用户侧
 /// 表现就是"通知无效无反应"。因此两个窗口都传同一份参数 (含 Tauri 默认的
 /// disable-features, 避免丢失默认行为)。
+///
+/// 同时关闭后台节流: 主窗最小化/被遮挡时 Chromium 会把定时器降到 1s~1min,
+/// 甚至判定窗口被遮挡(invisibility), 导致启动器轮询卡住、训练完成/失败等
+/// 顶部桌面通知长时间弹不出来 (Tauri 的 background_throttling 在 Windows
+/// 上不生效, 只能靠 WebView2 参数)。
 #[cfg(windows)]
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-                            --autoplay-policy=no-user-gesture-required";
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+                            --autoplay-policy=no-user-gesture-required \
+                            --disable-background-timer-throttling \
+                            --disable-renderer-backgrounding \
+                            --disable-backgrounding-occluded-windows";
 
 /// 主窗口逻辑尺寸: 目标 1040×640, 按主屏工作区收敛 (下限 980×520)。
 ///
@@ -238,7 +246,7 @@ pub(crate) fn desktop_notice_ex(
         _ => "info",
     };
     {
-        let mut q = NOTICE_QUEUE.lock().unwrap();
+        let mut q = NOTICE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         // 队列上限 8 条: 服务反复崩溃时也不会无限堆积, 只保留最近的提醒。
         if q.len() >= 8 {
             q.pop_front();
@@ -259,7 +267,7 @@ fn pump_notice(app: &AppHandle) {
     if NOTICE_SHOWING.swap(true, Ordering::SeqCst) {
         return; // 已有通知在显示, 新通知排队等待
     }
-    let next = NOTICE_QUEUE.lock().unwrap().pop_front();
+    let next = NOTICE_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
     let Some(payload) = next else {
         NOTICE_SHOWING.store(false, Ordering::SeqCst);
         if let Some(w) = app.get_webview_window("notify") {

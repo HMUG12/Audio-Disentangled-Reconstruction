@@ -160,6 +160,8 @@ _STATE: dict = {
     "file": "",
     "downloaded": 0,
     "total": 0,
+    "speed_bps": 0.0,      # 实时速度 (字节/秒), 供耗时预估展示
+    "eta_sec": None,       # 预计剩余秒数 (None = 未知)
     "error": "",
 }
 
@@ -218,6 +220,9 @@ def _clear_parts(entry: dict) -> None:
     for p in d.glob(entry["zip_name"] + ".*.part"):
         p.unlink(missing_ok=True)
     (d / (entry["zip_name"] + ".part")).unlink(missing_ok=True)   # 固定续传名
+    pdir = d / (entry["zip_name"] + ".parts")                      # 多线程分块目录
+    if pdir.is_dir():
+        shutil.rmtree(pdir, ignore_errors=True)
 
 
 def _clear_legacy_parts(entry: dict) -> None:
@@ -317,76 +322,38 @@ def _bootstrap_lock():
         fh.close()
 
 
-def _download(url: str, dest: Path, sha256: str = "", no_proxy: bool = False) -> None:
-    """单源下载 (断点续传 + 限速 + sha256 校验), 失败抛异常由调用方换源重试。
+def _download_threads() -> int:
+    """多线程下载路数: settings.json 的 download.threads (1~16, 默认 4)。"""
+    try:
+        from adr.core import settings_store
+        n = int(settings_store.get_settings()["download"]["threads"])
+    except Exception:  # noqa: BLE001 - 设置读不到按默认 4 路
+        n = 4
+    return max(1, min(16, n))
 
-    批次83 (#15): 结束校验 sha256, 挡 CDN 错误页/代理替换/等长损坏。
-    批次95: 固定 ``<dest>.part`` 作续传位, 中断后下次请求带 ``Range`` 续传
-    (源不支持 Range 返回 200 则自动从头下); 内容型错误 (sha 不符 / 416)
-    丢弃残留, 网络类错误保留残片供下次续传。``ADR_DOWNLOAD_RATE_MBPS``
-    可限速, 不影响校验与进度显示。
+
+def _download(url: str, dest: Path, sha256: str = "", no_proxy: bool = False) -> None:
+    """单源下载 (多线程分段 + 断点续传 + 限速 + sha256 校验), 失败抛异常换源。
+
+    委托 adr.core.downloader (纯标准库): 进度/速度/预计剩余写入 _STATE,
+    供 gsv_engine.stage_text() 组装成人读文案; ``ADR_DOWNLOAD_RATE_MBPS``
+    仍按聚合限速生效。sha256 不符会清理全部残留 (坏数据不可续传);
+    网络中断/取消保留已完成的块, 下次 (换源/重启) 断点续传。
     """
-    part = dest.with_name(dest.name + ".part")
-    opener = _NO_PROXY_OPENER if no_proxy else urllib.request.build_opener()
-    resume_from = part.stat().st_size if part.exists() else 0
-    while True:
-        headers = {"User-Agent": "adr-bootstrap/1.0"}
-        if resume_from:
-            headers["Range"] = f"bytes={resume_from}-"
-        req = urllib.request.Request(url, headers=headers)
-        try:
-            resp = opener.open(req, timeout=60)
-            break
-        except urllib.error.HTTPError as e:
-            # 416: 本地残片比远端还长 (换版本/坏残留) → 丢弃重来
-            if e.code == 416 and resume_from:
-                part.unlink(missing_ok=True)
-                resume_from = 0
-                continue
-            raise
-    with resp:
-        status = _resp_status(resp)
-        if resume_from and status != 206:
-            resume_from = 0          # 源忽略 Range (200) → 从头下
-        total = _resp_total(resp, resume_from)
-        digest = hashlib.sha256()
-        if resume_from:
-            with open(part, "rb") as f:
-                for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                    digest.update(chunk)
-        done = resume_from
-        limit = _rate_limit_mbps()
-        started = time.monotonic()
-        _set_state(stage="downloading", file=dest.name, total=total or done,
-                   downloaded=done)
-        try:
-            with open(part, "ab" if resume_from else "wb") as f:
-                while True:
-                    chunk = resp.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    digest.update(chunk)
-                    done += len(chunk)
-                    _set_state(downloaded=done, total=total or done)
-                    if limit:
-                        delay = _throttle_delay(done - resume_from,
-                                                time.monotonic() - started, limit)
-                        if delay > 0:
-                            time.sleep(delay)
-        except BaseException:
-            # 网络中断: 保留 .part, 下次 (换源/重启) 从断点续传
-            raise
-        if total > 0 and done != total:
-            raise RuntimeError(
-                f"truncated download: expected {total}, got {done}")
-        got = digest.hexdigest()
-        if sha256 and got != sha256:
-            # 内容型错误: 残片不可信, 丢弃避免下次继续续传坏字节
-            part.unlink(missing_ok=True)
-            raise RuntimeError(
-                f"sha256 mismatch: expected {sha256}, got {got} (源返回内容被替换或损坏)")
-        os.replace(str(part), str(dest))
+    from adr.core.downloader import download as _dl
+
+    def _on_progress(p: dict) -> None:
+        _set_state(stage="downloading", file=dest.name,
+                   downloaded=int(p.get("downloaded") or 0),
+                   total=int(p.get("total") or 0),
+                   speed_bps=p.get("speed_bps") or 0.0,
+                   eta_sec=p.get("eta_sec"))
+
+    _set_state(stage="downloading", file=dest.name, downloaded=0, total=0,
+               speed_bps=0.0, eta_sec=None)
+    _dl(url, dest, sha256=sha256, threads=_download_threads(),
+        timeout=60, no_proxy=no_proxy, progress=_on_progress,
+        throttle_mbps=_rate_limit_mbps())
 
 
 def _remove_path(path: Path) -> None:

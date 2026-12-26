@@ -371,11 +371,11 @@ def docs_check():
             try:
                 _ot, online_text, _ostamp = _read_online(rel)
             except HTTPException as e:
-                return slug, None, e
-            return slug, _sha(online_text), None
+                return slug, None, local_sha, e
+            return slug, _sha(online_text), local_sha, None
 
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for slug, online_sha, err in pool.map(_fetch, targets):
+            for slug, online_sha, local_sha, err in pool.map(_fetch, targets):
                 if err is not None:
                     if err.status_code == 404:
                         continue  # 官方仓库暂无该篇 (未发布/路径不同), 跳过而不影响整体比对

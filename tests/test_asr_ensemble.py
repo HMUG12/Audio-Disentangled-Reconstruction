@@ -16,13 +16,25 @@ sys.path.insert(0, str(REPO))
 
 import numpy as np
 import pytest
-import torch
 
 from adr.data.pipeline import TrainSample
 from adr.models.sovits import SoVITS, SoVITSConfig
 from adr.training.callbacks import ASRCallback
 from adr.training.dataset import VoiceCloneDataset
 from adr.training.trainer import Trainer, TrainerConfig
+
+
+@pytest.fixture(autouse=True)
+def _isolate_faster_whisper():
+    """复审 #8: 隔离 sys.modules['faster_whisper'] 替身, 用例结束还原/清除,
+    不把假 ASR 模块泄漏给其他测试文件。"""
+    sentinel = object()
+    prev = sys.modules.get("faster_whisper", sentinel)
+    yield
+    if prev is sentinel:
+        sys.modules.pop("faster_whisper", None)
+    else:
+        sys.modules["faster_whisper"] = prev
 
 
 def make_dataset(n: int = 20):

@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 # numba 缓存必改道 (默认 TEMP 会被安全软件拦截卡死导入), 须在 import 前设置
-os.environ.setdefault("NUMBA_CACHE_DIR", "E:\\adr_numba_cache")
+os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.environ.get("TEMP") or os.environ.get("TMP") or "/tmp", "adr_numba_cache"))
 
 TEXT = "您好，请问有什么可以帮您的吗？"
 # 交替序列: 3x E8 + 2x E1, 判定配置效应 vs 跑序漂移

@@ -135,7 +135,7 @@ with open("out.wav", "wb") as f:
 | 422 | 请求体字段校验失败 | `{"detail": [...], "message": "text: Field required", "code": "validation_error"}` |
 | 500 | 服务端内部故障 | `{"message": "tts failed", "Exception": "...", "code": "internal_error"}` |
 | 503 | 依赖缺失/设备/模型不可用 | `{"message": "tts failed", "Exception": "...", "code": "dependency_missing"}` |
-| 503 | 合成队列已满 | `{"message": "busy: synthesis queue full", "code": "busy"}` |
+| 503 | 合成/合批/流式队列已满 | `{"message": "busy: synthesis queue full", "code": "busy"}`（队列上限可用 `ADR_TTS_MAX_QUEUE`、`ADR_TTS_COALESCE_QUEUE_MAX`、`ADR_TTS_STREAM_QUEUE_MAX` 调整，后两者默认 256） |
 | 503 | 引擎仍在预热 | `{"message": "合成引擎正在预热, 请稍后重试", "code": "engine_loading", "stage": "..."}`，带 `Retry-After: 5` |
 
 `Exception` 字段仅在 v2 合成失败时出现（GSV wire 兼容，逐字保留）。客户端应按 `code` 决定是否重试 —— 500/503 是服务端问题，不要当成 400 参数错误反复重试。
@@ -194,18 +194,20 @@ POST /api/v2/tts
 |---|---|---|
 | `/health` | GET | 服务/引擎/当前权重状态（免鉴权） |
 | `/readyz` | GET | 就绪检查；引擎不可用或卡死时返回 503（免鉴权） |
-| `/profiles` | GET | 档案清单（名称/ref_audio 绝对路径/prompt/风格/权重/创建时间） |
+| `/profiles` | GET | 档案清单（名称/ref_audio 绝对路径/prompt/风格/权重/创建时间；分发式锁定档案另带 `locked` / `model_kind` / `author` / `license_notice`） |
 | `/profiles/{name}/ref` | GET | 下载档案参考音频（audio/wav） |
 | `/profiles/{name}/history` | GET | 档案权重版本历史 |
-| `/profiles/{name}/rollback` | POST | 回滚到上一版权重 |
-| `/profiles/{name}/export` | GET | 导出音色档案包（`.adrvoice`，含权重） |
-| `/profiles/import` | POST | 导入 `.adrvoice` 包 |
+| `/profiles/{name}/rollback` | POST | 回滚到上一版权重（锁定档案拒绝） |
+| `/profiles/{name}/export` | GET | 导出音色档案包：`kind=source`（默认，`.adrvoice` 可训练源模型）或 `kind=distribution`（`.adrmodel` 分发式模型：权重加密 + 签名 + 作者署名，`author` 必填）；锁定档案拒绝导出；受「导出模型包需要密码」保护 |
+| `/profiles/import` | POST | 导入 `.adrvoice` / `.adrmodel` / `.zip` 包；`.adrmodel` 验签解密后以锁定档案入库 |
 | `/tts` | POST+GET | 按档案名合成 |
 | `/engine/restart` | POST | 重启合成引擎（释放显存并重新预热） |
 | `/system/stats` | GET | 控制台总览：GPU/内存/磁盘/引擎状态/训练状态 |
 | `/call` | GET | 调用控制台页（双端点参数调试 + 代码片段生成） |
 
-`/system/stats` 引擎状态字段：`engine_loading`（后台预热中）/ `engine_ready`（权重就绪可合成）/ `engine_stage`（预热细分阶段 `queued → importing → loading → kernel → ready`，失败为 `failed`）。
+`/system/stats` 引擎状态字段：`engine_loading`（后台预热中）/ `engine_ready`（权重就绪可合成）/ `engine_stage`（预热细分阶段 `queued → importing → loading → kernel → ready`，失败为 `failed`）。训练状态另带 `cpu_train`（本次是否 CPU 训练）、`progress`、`eta_sec`（按权重写入间隔估算的剩余秒数）；`/models/download/status` 带 `speed_mbps`、`eta_sec`、`downloaded_mb`、`total_mb`。
+
+`/train/start` 设备门禁：检测不到可用 NVIDIA 显卡时，仅当设置 `train.allow_cpu=true`（训练页勾选「允许 CPU 训练」或设置页「训练与下载」）才走 CPU 训练，否则返回 `400` 并提示先勾选确认。
 
 消费方探活推荐 `/health`；需要区分“服务活着但引擎没好”时看 `engine_stage`；容器/编排器需要“不可恢复降级”判据时用 `/readyz`（非就绪一律 503）。
 
@@ -339,7 +341,7 @@ ADR 扩展字段（OpenAI 协议外，可选）：`text_lang`、`prompt_lang`、
 
 - `model` / `voice` 解析失败（名称笔误）会显式报错，不会静默换成默认人声；两者都是官方标准名时才回退 `ADR_TTS_DEFAULT_PROFILE`。
 - `stream=true` 的字节契约与 §3.3 相同：`response_format=wav` 时首块 44 字节 WAV 头 + 裸 PCM；`pcm` 为裸 s16le；非 wav 格式逐块独立编码，不能顺序拼成单流。
-- 错误响应改写为 OpenAI 风格：`{"error": {"message": "...", "type": "invalid_request_error"}}`。
+- 错误响应改写为 OpenAI 风格：`{"error": {"message": "...", "type": "<type>", "code": "<code>"}}`。`type` 按上游状态码映射：400/422 → `invalid_request_error`、401/403 → `authentication_error`、404 → `not_found_error`、429 → `rate_limit_error`、5xx → `server_error`；`code` 透传 v2 错误码（如 `engine_loading`、`busy`），503 预热响应同时保留 `Retry-After` 头。
 
 **模型列表**
 
@@ -393,7 +395,7 @@ meta.json  档案元数据
 
 档案名不存在 → `404 {"message": "profile not found: xxx", "code": "profile_not_found"}`。档案名含路径穿越或盘符成分 → `400`，档案解析面 `code` 为 `profile_invalid`，原生档案管理端点（历史/回滚/导出）为 `invalid_name`。
 
-建档方式：WebUI 录音建档，或调用 `adr.models.voice_library.save_voice()`；也可通过 `POST /api/adr/v1/profiles/import` 导入 `.adrvoice` 包。
+建档方式：WebUI 录音建档，或调用 `adr.models.voice_library.save_voice()`；也可通过 `POST /api/adr/v1/profiles/import` 导入 `.adrvoice` / `.adrmodel` 包。
 
 ## 7. 与 GPT-SoVITS 官方 api_v2 的差异
 

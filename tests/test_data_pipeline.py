@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import sys
 import tempfile
 import wave
 from pathlib import Path
@@ -38,7 +37,7 @@ def make_synthetic_wav(
 
 def test_audio_utils():
     """测试音频 I/O。"""
-    from adr.utils import load_audio, save_audio, compute_mel, AudioData
+    from adr.utils import load_audio, AudioData
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         tmp = f.name
@@ -70,7 +69,6 @@ def test_compute_mel_shape():
 def test_slice_silence_detection():
     """测试静音检测。"""
     from adr.data.slice import detect_silence_segments
-    from adr.utils.audio import AudioData
 
     sr = 24000
     # 1s 静音 + 2s 音频 + 1s 静音 + 2s 音频
@@ -178,7 +176,6 @@ def test_pipeline_with_synthetic_audio():
     """端到端: 合成 wav → pipeline。"""
     from adr.data.pipeline import DataPipeline, PipelineConfig
     from adr.data.slice import SliceConfig
-    from adr.data.asr import ASRConfig
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         tmp_wav = f.name

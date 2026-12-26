@@ -155,11 +155,12 @@ fn shell_settings_serde_roundtrip_and_defaults() {
 
 #[test]
 fn key_query_first_nonempty_encoded() {
-    // 批次66: 控制台导航 api_key 透传
+    // 安全复审 #2: 控制台导航 api_key 改走 URL 片段 (#adr_k=), 不进查询串
     assert_eq!(key_query(""), "");
     assert_eq!(key_query(" , "), "");
-    assert_eq!(key_query(" ,k1, k2"), "&api_key=k1");
-    assert_eq!(key_query("a b&c=d/é"), "&api_key=a%20b%26c%3Dd%2F%C3%A9");
+    assert_eq!(key_query(" ,k1, k2"), "#adr_k=k1");
+    assert_eq!(key_query("a b&c=d/é"), "#adr_k=a%20b%26c%3Dd%2F%C3%A9");
+    assert!(!key_query("k1").contains("api_key="));
 }
 
 #[test]

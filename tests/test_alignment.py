@@ -1,7 +1,6 @@
 """M9.1: MAS 单调对齐搜索测试。"""
 from __future__ import annotations
 
-import numpy as np
 import torch
 
 from adr.models.alignment import (

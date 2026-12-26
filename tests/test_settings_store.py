@@ -174,7 +174,8 @@ def test_reset_restores_defaults(tmp_path):
     assert ss.reset_settings() == ss.DEFAULT_SETTINGS
     assert ss.get_settings() == ss.DEFAULT_SETTINGS
     data = json.loads(_path(tmp_path).read_text(encoding="utf-8"))
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
+    assert data["security"]["protect_export"] is True
     assert data["ui"]["theme"] == "default"
     assert data["synth"]["top_k"] == 15
 

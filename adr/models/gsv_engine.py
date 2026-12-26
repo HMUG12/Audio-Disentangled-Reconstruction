@@ -61,6 +61,8 @@ _CHDIR_LOCK = threading.RLock()
 # 迟迟不退出, 消费端不能无限期等 _DONE (旧实现 q.get() 无超时 + join(30)
 # 超时后直接返回, worker 仍持引擎锁存活)。超时即标记引擎降级, 下次重建模型。
 _STREAM_DRAIN_SEC = 30.0
+# 复审 #6: 流式音频块队列背压上限 — 消费端停摆最多等这么久即判卡死 (防内存堆积+防持锁死等)
+_STREAM_QUEUE_WAIT_SEC = 60.0
 _STREAM_JOIN_SEC = 5.0
 
 # 批次86 (CON-01): 引擎锁等待上限。卡死的 worker 会长期持有 _lock, 旧实现用
@@ -1397,14 +1399,42 @@ class GSVEngine:
         # 合成体全程跑在单一 worker 线程 (chdir 窗口仍串行化, RLock 同线程
         # acquire/release), 音频块入队; 本生成器只在锁外取队列并 yield。
         # _admit/_RuntimeProbe/seg 缓存语义不变, 只是归属 worker 线程。
-        # 批次82 (#1): 无界队列 — 旧 maxsize=8 时消费端停止迭代 (半开连接/
-        # 浏览器取消后 generator 迟迟不被回收) 会让 worker 卡在 q.put 里,
-        # 而它正持着引擎 _lock, 后续所有合成被永久阻塞。无界后 put 永不阻塞,
-        # worker 总能跑完并释放锁; 代价是消费端慢时音频在内存里堆积
-        # (单请求级别, 可接受), cancel 检查仍会让断连请求尽早停。
-        q: "_queue.Queue" = _queue.Queue()
+        # 批次82 (#1): 旧 maxsize=8 时消费端停止迭代会让 worker 卡死在 q.put,
+        # 而它正持着引擎 _lock → 全站永久阻塞。复审 #6 收口: 改**有界 + 带时限
+        # 背压** — 音频块队列按 ADR_TTS_STREAM_QUEUE_MAX (默认 256) 封顶, 满时
+        # 生产者最多等 _STREAM_QUEUE_WAIT_SEC, 期间仍响应 cancel; 消费端彻底
+        # 停摆则判卡死抛 EngineStalledError 退出, 既不无限堆内存也不永久持锁。
+        # 控制帧 (异常/_DONE) 走 _put_ctl, 最多短等几秒绝不无限阻塞。
+        try:
+            q_max = max(16, int(os.environ.get("ADR_TTS_STREAM_QUEUE_MAX", "256")))
+        except ValueError:
+            q_max = 256
+        q: "_queue.Queue" = _queue.Queue(maxsize=q_max)
         cancel = threading.Event()
         _DONE = object()
+
+        def _put_ctl(item):
+            for _ in range(50):
+                try:
+                    q.put(item, timeout=0.1)
+                    return
+                except _queue.Full:
+                    if cancel.is_set():
+                        return
+
+        def _put_chunk(item):
+            deadline = time.perf_counter() + _STREAM_QUEUE_WAIT_SEC
+            while not cancel.is_set():
+                try:
+                    q.put(item, timeout=0.2)
+                    return
+                except _queue.Full:
+                    if time.perf_counter() >= deadline:
+                        raise EngineStalledError(
+                            f"stream consumer stalled: audio queue full for "
+                            f"{_STREAM_QUEUE_WAIT_SEC:.0f}s (max {q_max} chunks)")
+            # cancel 置位: 消费端已断连, 丢弃剩余块
+
 
         def _produce():
             try:
@@ -1462,8 +1492,9 @@ class GSVEngine:
                                         pcm, hit_sr = hit
                                         buf = np.frombuffer(pcm, dtype=np.int16)
                                         probe.chunk(len(buf), int(hit_sr))
-                                        q.put((buf.astype(np.float32) / 32767.0,
-                                               int(hit_sr)))
+                                        _put_chunk(
+                                            (buf.astype(np.float32) / 32767.0,
+                                             int(hit_sr)))
                                         continue
                                 seg_chunks: list = []
                                 seg_sr = 32000
@@ -1476,7 +1507,7 @@ class GSVEngine:
                                     seg_chunks.append(chunk)
                                     seg_sr = int(sr)
                                     probe.chunk(len(chunk), seg_sr)
-                                    q.put((chunk, int(sr)))
+                                    _put_chunk((chunk, int(sr)))
                                 if ckey is not None and seg_chunks:
                                     full = (seg_chunks[0] if len(seg_chunks) == 1
                                             else np.concatenate(seg_chunks))
@@ -1488,9 +1519,9 @@ class GSVEngine:
             except GeneratorExit:
                 pass   # 消费端已断连, 无人读错误
             except BaseException as e:   # noqa: BLE001 — 转发到消费线程重抛
-                q.put(("__error__", e))
+                _put_ctl(("__error__", e))
             finally:
-                q.put(_DONE)
+                _put_ctl(_DONE)
 
         worker = threading.Thread(target=_produce, name="adr-gsv-stream",
                                   daemon=True)
@@ -2013,8 +2044,16 @@ def stage_text() -> str:
         done, total = st.get("downloaded", 0), st.get("total", 0)
         mb = done / 1048576
         if total > 0:
-            return (f"正在下载 {st.get('file', '')} "
-                    f"{mb:.1f}/{total / 1048576:.1f} MB ({int(done * 100 / total)}%)")
+            txt = (f"正在下载 {st.get('file', '')} "
+                   f"{mb:.1f}/{total / 1048576:.1f} MB ({int(done * 100 / total)}%)")
+            spd = st.get("speed_bps") or 0
+            if spd > 0:
+                try:
+                    from adr.core.downloader import fmt_eta
+                    txt += f" · {spd / 1048576:.2f} MB/s · 剩余 {fmt_eta(st.get('eta_sec'))}"
+                except Exception:  # noqa: BLE001 - 文案附加项失败不影响主进度
+                    pass
+            return txt
         return f"正在下载 {st.get('file', '')} {mb:.1f} MB"
     if b == "extracting":
         return f"正在解压 {st.get('file', '')}…"

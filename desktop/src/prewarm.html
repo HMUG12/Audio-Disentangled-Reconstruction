@@ -668,7 +668,9 @@ try {
           <div class="rin">
             <div class="rtxt">
               重置后本机账号与已保存的密码会被清除，并重新运行首次引导（账号 / 硬件 / 存放三步）。
-              模型、声音档案与训练产物不受影响。
+              模型、声音档案与训练产物不受影响。需先输入当前密码确认身份；
+              若确实已忘记密码，可手动删除数据目录下的 <code>.local_account</code> 文件后重启应用。
+              <input type="password" id="rPass" placeholder="当前密码（确认重置）" autocomplete="current-password" style="margin-top:8px;width:100%;box-sizing:border-box;">
               <div class="racts">
                 <button type="button" class="mini danger" id="rOk">确认重置</button>
                 <button type="button" class="mini" id="rCancel">再想想</button>
@@ -1165,9 +1167,12 @@ $pw("rOk").addEventListener("click", async () => {
   const inv = window.__TAURI__?.core.invoke;
   if (!inv) return;
   const ok = $pw("rOk");
+  const cur = ($pw("rPass")?.value || "");
+  if (!cur) { uiError("请输入当前密码以确认重置"); return; }
   ok.disabled = true;
   try {
-    await inv("account_reset");
+    await inv("account_reset", { currentPassword: cur });
+    $pw("rPass").value = "";
     $pw("rbox").classList.remove("open");
     pwResetMode = false;
     pwMsg("");

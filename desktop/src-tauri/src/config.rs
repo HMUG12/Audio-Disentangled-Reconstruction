@@ -84,6 +84,133 @@ pub(crate) struct ShellSettings {
     pub(crate) autotune: Option<bool>,
 }
 
+/// 敏感字段落盘加密前缀 (Windows DPAPI, 绑定当前 Windows 用户, 换机/换用户不可解)。
+const SECRET_PREFIX: &str = "dpapi:v1:";
+
+#[cfg(windows)]
+mod dpapi {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptProtectData(
+            p_data_in: *const DataBlob,
+            sz_data_descr: *const u16,
+            p_optional_entropy: *const c_void,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *const c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const c_void,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *const c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+    }
+
+    fn call(protect: bool, input: &[u8]) -> Option<Vec<u8>> {
+        let in_blob = DataBlob {
+            cb_data: input.len() as u32,
+            pb_data: input.as_ptr() as *mut u8,
+        };
+        let mut out = DataBlob { cb_data: 0, pb_data: std::ptr::null_mut() };
+        let ok = unsafe {
+            if protect {
+                CryptProtectData(
+                    &in_blob, std::ptr::null(), std::ptr::null(),
+                    std::ptr::null_mut(), std::ptr::null(), 0, &mut out,
+                )
+            } else {
+                let mut descr: *mut u16 = std::ptr::null_mut();
+                CryptUnprotectData(
+                    &in_blob, &mut descr, std::ptr::null(),
+                    std::ptr::null_mut(), std::ptr::null(), 0, &mut out,
+                )
+            }
+        };
+        if ok == 0 || out.pb_data.is_null() {
+            return None;
+        }
+        let v = unsafe { std::slice::from_raw_parts(out.pb_data, out.cb_data as usize).to_vec() };
+        unsafe { LocalFree(out.pb_data as *mut c_void); }
+        Some(v)
+    }
+
+    pub fn protect(b: &[u8]) -> Option<Vec<u8>> { call(true, b) }
+    pub fn unprotect(b: &[u8]) -> Option<Vec<u8>> { call(false, b) }
+}
+
+#[cfg(not(windows))]
+mod dpapi {
+    pub fn protect(_b: &[u8]) -> Option<Vec<u8>> { None }
+    pub fn unprotect(_b: &[u8]) -> Option<Vec<u8>> { None }
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+fn from_hex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let b = s.as_bytes();
+    let val = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let mut i = 0;
+    while i < b.len() {
+        out.push((val(b[i])? << 4) | val(b[i + 1])?);
+        i += 2;
+    }
+    Some(out)
+}
+
+/// 落盘前加密敏感值 (api_key): Windows 下输出 `dpapi:v1:<hex>`; 加密不可用 → 原文。
+pub(crate) fn seal_secret(plain: &str) -> String {
+    match dpapi::protect(plain.as_bytes()) {
+        Some(b) => format!("{SECRET_PREFIX}{}", to_hex(&b)),
+        None => plain.to_string(),
+    }
+}
+
+/// 读取时解密敏感值: 带前缀才解, 解不开返回空串 (不回落密文当 key 用)。
+pub(crate) fn open_secret(stored: &str) -> String {
+    if !stored.starts_with(SECRET_PREFIX) {
+        return stored.to_string();
+    }
+    from_hex(&stored[SECRET_PREFIX.len()..])
+        .and_then(|b| dpapi::unprotect(&b))
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default()
+}
+
 static SHELL_CFG: std::sync::OnceLock<Mutex<ShellSettings>> = std::sync::OnceLock::new();
 
 pub(crate) fn shell_cell() -> &'static Mutex<ShellSettings> {
@@ -103,17 +230,28 @@ pub(crate) fn shell_settings_path() -> PathBuf {
 /// 从盘加载配置并刷新进程内缓存 (启动时 / 保存后调用; 平时读缓存避免
 /// 每条 proc_log 都碰文件系统)。坏 JSON / 读取失败 → 默认值。
 pub(crate) fn reload_shell_config() -> ShellSettings {
-    let cfg = std::fs::read_to_string(shell_settings_path())
+    let mut cfg = std::fs::read_to_string(shell_settings_path())
         .ok()
         .and_then(|s| serde_json::from_str::<ShellSettings>(&s).ok())
         .unwrap_or_default();
-    *shell_cell().lock().unwrap() = cfg.clone();
+    if let Some(raw) = cfg.api_key.clone() {
+        if !raw.trim().is_empty() && !raw.starts_with(SECRET_PREFIX) {
+            // 旧版明文 api_key 自动迁移: 加密后回写磁盘, 内存仍保留明文供注入/前端
+            let mut disk = cfg.clone();
+            disk.api_key = Some(seal_secret(raw.trim()));
+            if let Ok(body) = serde_json::to_string_pretty(&disk) {
+                let _ = std::fs::write(shell_settings_path(), body);
+            }
+        }
+        cfg.api_key = Some(open_secret(&raw));
+    }
+    *shell_cell().lock().unwrap_or_else(|e| e.into_inner()) = cfg.clone();
     cfg
 }
 
 /// 进程内缓存读取 (未加载过 → 读盘)。
 pub(crate) fn shell_config() -> ShellSettings {
-    shell_cell().lock().unwrap().clone()
+    shell_cell().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// shell.json → sidecar 环境变量映射 (纯函数, 单测覆盖)。

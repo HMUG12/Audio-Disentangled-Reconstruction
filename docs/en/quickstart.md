@@ -17,6 +17,7 @@ How to choose:
 - No NVIDIA GPU: use **CPU**.
 - NVIDIA GPU of unknown generation: start with **GPU (cu130)**. After installing, check **Settings → Inference device** or the console overview; if it falls back to CPU, switch to the **legacy (cu126)** package.
 - Known older card (GTX 10 series, MX series, P106, etc.): use the **legacy (cu126)** package directly.
+- Not sure which to pick: run `scripts\ADRstudio设备检查 check-device.bat` from the source tree or install folder; it lists the GPU, driver version, current package, and recommended installer.
 
 All three packages share the same AppId, so you can switch between them in place. Your voice profiles and downloaded base models are preserved; the installer removes the previous Python runtime tree so CUDA libraries from different channels never mix. The first wizard page states which package you are installing and which GPUs it targets.
 
@@ -31,8 +32,10 @@ All three packages share the same AppId, so you can switch between them in place
 The first run does three things:
 
 1. Shows the terms. You must accept before the engine will start.
-2. Asks for a **local account**. Defaults: username `ADR`, password `Adr12345@`. The password is stored only as a PBKDF2 hash in your data folder — no cloud account, no telemetry.
-3. Prewarms the engine: downloads the ~2 GB base model, then loads it. Progress is shown on the page. Only after this finishes does the launcher appear.
+2. Asks for a **local account**. Username defaults to `ADR`, and you set your own password (the legacy built-in `Adr12345@` is not accepted). The password is stored only as a PBKDF2 hash in your data folder — no cloud account, no telemetry.
+3. Prewarms the engine: downloads the ~2 GB base model, then loads it. Progress, speed and estimated time remaining are shown on the page, and an interrupted download resumes where it stopped. Only after this finishes does the launcher appear.
+4. The first time you enter the launcher for a given version, a **version introduction** appears once (version animation, release highlights, and known issues). Click **Get started** or close it; it will not appear again for that version.
+5. The **Maintenance** section in the left rail gives quick access to **Environment diagnostics**, **Quick self-check**, **Restart engine**, **Logs folder**, and more. **Market** is listed there but not available yet — clicking shows a coming-soon notice.
 
 After that, ADR works fully offline. You can change the account later in **Launcher → Settings → Local account**.
 
@@ -64,7 +67,7 @@ This gives you a zero-shot voice. To make it sound closer to the original, conti
 
 Training lives in **Pro → Voice cloning**.
 
-- Training requires an NVIDIA CUDA GPU. AMD, Intel, and CPU-only machines can synthesize but cannot train.
+- Training requires an NVIDIA CUDA GPU by default. Without a usable NVIDIA card the training page offers **Allow CPU training** (off by default; tick and confirm — very slow).
 - 4 GB of VRAM is enough; 8 GB is more comfortable.
 - Choose 8 GB (batch 4) or 4 GB (batch 1, clips ≤10 s) depending on your card.
 - Keep the quality gate on. It stops training automatically when similarity reaches 0.80.
@@ -97,7 +100,7 @@ In priority order:
 
 Voice profiles are under `data/voices/<name>/` (`ref.wav` + `meta.json`). Logs are under `logs/`.
 
-Back up a single voice by exporting a `.adrvoice` package, or copy the whole data folder while ADR is closed.
+Back up a single voice by exporting a `.adrvoice` package (trainable source), or export a `.adrmodel` distribution package (encrypted + signed, locked after import), or copy the whole data folder while ADR is closed.
 
 ## 9. Documentation
 

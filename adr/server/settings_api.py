@@ -76,6 +76,5 @@ async def write_settings(request: Request,
 @router.delete("/settings", summary="恢复控制台全局默认设置")
 async def reset_settings(request: Request,
                          _: None = Depends(require_browser_safe)):
-    # 默认值是「关闭保护」, 恢复默认同样是一次降级
-    _require_password_to_weaken(request)
+    # 默认值已是「开启导出密码保护」(schema v2), 恢复默认只会加强防护, 无需二次验证
     return _body(settings_store.reset_settings())

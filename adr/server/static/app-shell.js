@@ -72,6 +72,9 @@
       k = sessionStorage.getItem("adr_api_key") || "";
       if (!k) {
         k = new URLSearchParams(location.search).get("api_key") || "";
+        if (!k && location.hash.indexOf("adr_k=") >= 0) {
+          k = new URLSearchParams(location.hash.slice(1)).get("adr_k") || "";
+        }
         if (k) sessionStorage.setItem("adr_api_key", k);
       }
     } catch (e) { k = ""; }
@@ -644,14 +647,23 @@
       });
   }
 
-  /* 各页共享: 带 ?api_key= 打开时统一转存 sessionStorage, 并从地址栏摘掉
+  /* 各页共享: 带 ?api_key= 或 #adr_k= 打开时统一转存 sessionStorage, 并从地址栏摘掉
      (避免进入历史记录/截图/粘贴外发, 同时保证页面切换后业务接口仍有 key)。 */
   function persistKey() {
     try {
       var params = new URLSearchParams(location.search);
       var k = params.get("api_key") || "";
+      var hk = "";
+      if (location.hash.indexOf("adr_k=") >= 0) {
+        var hp = new URLSearchParams(location.hash.slice(1));
+        hk = hp.get("adr_k") || "";
+        hp.delete("adr_k");
+        var rest = hp.toString();
+        location.hash = rest ? "#" + rest : "";
+      }
+      if (!k) k = hk;
       if (k && !sessionStorage.getItem("adr_api_key")) sessionStorage.setItem("adr_api_key", k);
-      if (k) {
+      if (k || hk) {
         params.delete("api_key");
         var qs = params.toString();
         history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
@@ -769,6 +781,7 @@
       : "adr-dialog" + (o.danger ? " danger" : "") + (o.wide ? " wide" : ""));
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-modal", "true");
+    box.setAttribute("tabindex", "-1");
     if (o.title) box.setAttribute("aria-label", o.title);
 
     var fallback = o.kind === "confirm" ? false : null;
@@ -840,6 +853,28 @@
     var first = box.querySelector(".adr-btn.primary") ||
       box.querySelector("button, [href], input, select, textarea") || box;
     try { first.focus({ preventScroll: true }); } catch (e) { /* 老 webview 无 focus 参数 */ }
+    // 复审 #7: 完整焦点陷阱 — Tab/Shift+Tab 在层内循环, Esc 关闭, 焦点不逃到背后页面
+    function _focusables() {
+      var sel = "button:not([disabled]), [href], input:not([disabled]), " +
+        "select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+      return Array.prototype.slice.call(box.querySelectorAll(sel))
+        .filter(function (n) { return n.offsetParent !== null || n === document.activeElement; });
+    }
+    box.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        if (o.maskClose !== false) { ev.preventDefault(); close(); }
+        return;
+      }
+      if (ev.key !== "Tab") return;
+      var f = _focusables();
+      if (!f.length) { ev.preventDefault(); try { box.focus(); } catch (e) {} return; }
+      var firstEl = f[0], lastEl = f[f.length - 1], cur = document.activeElement;
+      if (ev.shiftKey && (cur === firstEl || !box.contains(cur))) {
+        ev.preventDefault(); lastEl.focus();
+      } else if (!ev.shiftKey && (cur === lastEl || !box.contains(cur))) {
+        ev.preventDefault(); firstEl.focus();
+      }
+    });
     done.then(function () {
       if (prev && prev.focus) { try { prev.focus({ preventScroll: true }); } catch (e) {} }
     });

@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'">
 <title>ADR Studio · 专业控制台</title>
-<script src="/theme.js"></script>
-<script src="/i18n.js"></script>
-<script src="/i18n-pro.js"></script>
+<script src="/theme.js?v=1.3.2"></script>
+<script src="/i18n.js?v=1.3.2"></script>
+<script src="/i18n-pro.js?v=1.3.2"></script>
 <style>
   /* classic: 原暗色配色 (变量取原值) */
   :root {
@@ -40,7 +40,7 @@
   [data-theme="default"] {
     color-scheme: light;
     --bg: #F0F7FF; --panel: #FFFFFF; --panel2: #F7FBFF; --line: #DCEBFB;
-    --txt: #1A202C; --sub: #4A5568; --dim: #718096;
+    --txt: #1A202C; --sub: #4A5568; --dim: #5A6B80;
     --accent: #2B6CB0; --accent2: #5EAAF7; --warn: #B7791F; --err: #C53030;
     --ok: #2F855A;
     --scroll: #BFDBFA; --glow1: rgba(94, 170, 247, 0.16); --glow2: rgba(43, 108, 176, 0.08);
@@ -216,7 +216,7 @@
   .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px;
     vertical-align: middle; margin-right: 5px; }
 </style>
-<link rel="stylesheet" href="/app-shell.css">
+<link rel="stylesheet" href="/app-shell.css?v=1.3.2">
 </head>
 <body data-adr-page="pro">
 
@@ -329,6 +329,14 @@
           <span data-i18n="pro.f_force_material">素材未通过检查时仍继续训练（不推荐）</span>
         </label>
       </div>
+      <!-- CPU 训练提示: 仅在检测不到可用 NVIDIA 显卡时显示; 不勾选则禁用训练并提示 -->
+      <div id="cpuTrainBox" style="display:none;margin-top:12px;padding:10px 12px;border:1px solid var(--warn,#b7791f);border-radius:10px;background:rgba(245,158,11,.08)">
+        <div style="font-size:12.5px;line-height:1.6;color:var(--warn,#b7791f)" data-i18n="pro.cpu_notice">未检测到可用的 NVIDIA 显卡：默认无法开始训练。CPU 也能训练，但速度很慢。</div>
+        <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub);cursor:pointer;margin-top:6px">
+          <input type="checkbox" id="tAllowCpu" style="accent-color:var(--accent);width:15px;height:15px">
+          <span data-i18n="pro.cpu_allow">允许 CPU 训练（很慢）</span>
+        </label>
+      </div>
       <div class="row end" style="margin-top:16px">
         <button class="btn danger" id="tStop" disabled data-i18n="pro.btn_stop">■ 停止</button>
         <button class="btn pri" id="tStart" data-i18n="pro.btn_start_train">▶ 开始训练</button>
@@ -374,8 +382,14 @@
         style="padding:2px 10px;font-size:11.5px;margin-left:8px" title="导入 .adrvoice 音色档案包" data-i18n="pro.btn_import_pkg" data-i18n-title="pro.tt_import">导入档案包</button>
         <button class="btn" id="pRollback"
         style="padding:2px 10px;font-size:11.5px;margin-left:8px" title="恢复到上一版微调权重 (现行版本自动入史, 可再次回滚逐版回退)" data-i18n="pro.btn_rollback" data-i18n-title="pro.tt_rollback">↩ 回滚上一版</button>
-        <input type="file" id="pImportFile" accept=".adrvoice,.zip" style="display:none"></label>
+        <button class="btn danger" id="pDel"
+        style="padding:2px 10px;font-size:11.5px;margin-left:8px" title="删除本机音色档案及其绑定的微调权重 (不可恢复)" data-i18n="pro.btn_delete" data-i18n-title="pro.tt_delete">删除档案</button>
+        <input type="file" id="pImportFile" accept=".adrvoice,.adrmodel,.zip" style="display:none"></label>
       <select id="pSel"><option value="" data-i18n="pro.loading">加载中…</option></select>
+      <div id="pBroken" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--danger-line);border-radius:10px;background:var(--no-bg)">
+        <div style="font-size:12px;color:var(--err);margin-bottom:6px" data-i18n="pro.broken_title">检测到损坏/残缺的声音模型（无法用于合成，可清理删除）</div>
+        <div id="pBrokenList" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
 
       <label class="f" for="sText" data-i18n="pro.f_text">合成文本</label>
       <textarea id="sText" placeholder="输入要合成的文字…" data-i18n-ph="pro.ph_text"></textarea>
@@ -480,6 +494,7 @@
       <tbody id="mBody"><tr><td colspan="6" class="empty" data-i18n="pro.loading">加载中…</td></tr></tbody>
     </table>
     <div class="hint" style="margin-top:10px" data-i18n="pro.import_hint">离线恢复：本地文件需与模型同名（如 bigvgan_22khz_80band.pt），导入时自动校验 SHA256。</div>
+    <div class="hint" id="mThreadHint" style="margin-top:8px"></div>
     <div class="prog" style="margin-top:14px; display:none" id="mProgBox">
       <i id="mProg"></i>
     </div>
@@ -506,6 +521,10 @@ function adrKey() {
   let k = sessionStorage.getItem("adr_api_key");
   if (!k) {
     k = new URLSearchParams(location.search).get("api_key");
+    // 壳导航用 URL 片段传 key (#adr_k=...): 不随请求发往服务端/不进 Referer 与日志
+    if (!k && location.hash.indexOf("adr_k=") >= 0) {
+      k = new URLSearchParams(location.hash.slice(1)).get("adr_k");
+    }
     if (k) sessionStorage.setItem("adr_api_key", k);
   }
   return k || "";
@@ -516,13 +535,19 @@ function hdr(extra) {
   if (k) h["X-API-Key"] = k;
   return h;
 }
-(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉
+(function () {  // 先落 sessionStorage, 再把 key 从地址栏/历史里抹掉 (查询串兼容 + 壳片段)
   adrKey();
   const u = new URL(location.href);
-  if (u.searchParams.has("api_key")) {
-    u.searchParams.delete("api_key");
-    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  let dirty = false;
+  if (u.searchParams.has("api_key")) { u.searchParams.delete("api_key"); dirty = true; }
+  if (u.hash.indexOf("adr_k=") >= 0) {
+    const hp = new URLSearchParams(u.hash.slice(1));
+    hp.delete("adr_k");
+    const rest = hp.toString();
+    u.hash = rest ? "#" + rest : "";
+    dirty = true;
   }
+  if (dirty) history.replaceState(null, "", u.pathname + u.search + u.hash);
 })();
 const api = p => p;  // 凭据改走 X-API-Key 头, URL 不再拼接 api_key
 const $ = id => document.getElementById(id);
@@ -573,6 +598,29 @@ const askPassword = async (ask) => {
   });
   return ok ? input.value : "";
 };
+
+/* ---- 全局设置缓存 (CPU 训练开关 / 下载线程数 / 导出作者署名) ---- */
+let uiSettings = null;
+let gpuAvailable = null;   // null=未知 / true=有可用 N 卡 / false=没有可用 N 卡
+function fmtEta(sec) {
+  if (sec == null) return "--:--";
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+               : `${m}:${String(s).padStart(2, "0")}`;
+}
+function applyCpuUi() {
+  const box = $("cpuTrainBox");
+  if (!box) return;
+  box.style.display = gpuAvailable === false ? "block" : "none";
+  const cb = $("tAllowCpu");
+  if (cb) cb.checked = !!(uiSettings && uiSettings.train && uiSettings.train.allow_cpu);
+}
+async function loadUiSettings() {
+  try { uiSettings = await jfetch("/api/adr/v1/settings"); } catch (e) { /* 失败不阻断页面 */ }
+  applyCpuUi();
+  refreshDlThreadsHint();
+}
 
 /* ---- 返回启动器 (仅桌面壳内: 壳导航带 ?desktop=1) ----
    远程控制台页不在 Tauri capability 授权内, invoke 会被 ACL 拒绝,
@@ -694,6 +742,9 @@ const TRAIN_STATE_TXT = () => ({ idle: I.t("pro.st_idle"), starting: I.t("pro.st
 async function loadStats() {
   try {
     const d = await jfetch("/api/adr/v1/system/stats");
+    if (d.gpu) gpuAvailable = true;
+    else if (typeof d.cuda_available === "boolean") gpuAvailable = d.cuda_available;
+    applyCpuUi();
     if (d.gpu) {
       gpuHist.push({ used: d.gpu.used_gb, total: d.gpu.total_gb });
       if (gpuHist.length > 60) gpuHist.shift();
@@ -829,6 +880,23 @@ async function pickFiles(fileList) {
 
 $("tEp").oninput = e => $("tEpV").textContent = e.target.value;
 
+/* CPU 训练开关: 勾选需二次确认「很慢」(默认关闭; 不勾选时开始训练被拦下并提示) */
+$("tAllowCpu").onchange = async (e) => {
+  const on = e.target.checked;
+  if (on && !await okConfirm(I.t("pro.cpu_confirm"))) { e.target.checked = false; return; }
+  try {
+    uiSettings = await jfetch("/api/adr/v1/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ train: { allow_cpu: on } })
+    });
+    toast(on ? I.t("pro.cpu_enabled") : I.t("pro.cpu_disabled"));
+  } catch (err) {
+    e.target.checked = !on;
+    toast(err.message, true);
+  }
+  applyCpuUi();
+};
+
 async function loadBindOptions() {
   try {
     const d = await jfetch("/api/adr/v1/profiles");
@@ -836,6 +904,7 @@ async function loadBindOptions() {
     sel.innerHTML = '<option value="__auto__">' + I.t("pro.bind_auto") + '</option>' +
       '<option value="">' + I.t("pro.bind_none") + '</option>' +
       d.profiles.map(p => {
+        if (p.locked) return "";   // 分发式锁定模型: 不可作为训练绑定/续训目标
         // 批次50: 有微调权重的档案可续训 — 用新录音在旧权重基础上练, 效果迭代
         const tag = p.last_sim != null ? ` · sim ${Number(p.last_sim).toFixed(2)}` : "";
         const ver = p.versions > 1 ? ` · v${p.versions}` : "";
@@ -850,6 +919,9 @@ loadBindOptions();
 
 $("tStart").onclick = async () => {
   if (!audioPaths.length) { toast(I.t("pro.toast_need_audio"), true); return; }
+  if (gpuAvailable === false && !(uiSettings && uiSettings.train && uiSettings.train.allow_cpu)) {
+    toast(I.t("pro.cpu_block"), true); return;
+  }
   const v = $("tBind").value;
   const body = {
     audio_path: audioPaths[0].path,
@@ -918,14 +990,19 @@ function updateTrain(d) {
   st.style.fontSize = "16px";
   $("tBest").textContent = d.best_sim != null ? d.best_sim.toFixed(3) : "—";
   $("tBase").textContent = d.zero_shot != null ? d.zero_shot.toFixed(3) : "—";
-  const progPct = running ? Math.min((d.gate_curve.length / Math.max(d.epochs, 1)) * 100, 100) :
-    d.state === "done" ? 100 : 0;
+  const progPct = running
+    ? (d.progress != null ? d.progress
+       : Math.min((d.gate_curve.length / Math.max(d.epochs, 1)) * 100, 100))
+    : d.state === "done" ? 100 : 0;
   $("tProg").style.width = progPct + "%";
   const mins = d.elapsed_sec != null ? I.t("pro.mins_secs", { m: Math.floor(d.elapsed_sec / 60), s: Math.round(d.elapsed_sec % 60) }) : "";
+  const eta = (running && d.eta_sec != null)
+    ? " · " + I.t("pro.t_eta", { t: fmtEta(d.eta_sec) }) : "";
   $("tMeta").textContent = d.exp
     ? I.t("pro.t_meta", { exp: d.exp, recipe: d.recipe, epochs: d.epochs }) +
+      (d.cpu_train ? " · " + I.t("pro.t_cpu_mode") : "") +
       (d.resume_round > 1 ? I.t("pro.t_resume", { n: d.resume_round }) : "") +
-      (mins ? I.t("pro.t_elapsed", { t: mins }) : "") +
+      (mins ? I.t("pro.t_elapsed", { t: mins }) : "") + eta +
       (d.exit_code != null ? I.t("pro.t_exit", { code: d.exit_code }) : "")
     : I.t("pro.not_started");
   if (d.log_tail.length) {
@@ -1029,30 +1106,88 @@ pollTrain();
 /* ================================================================
  * 语音合成
  * ================================================================ */
+let _profilesCache = [];
+function syncProfileBtns() {
+  const cur = _profilesCache.find(p => p.name === $("pSel").value);
+  $("pRollback").disabled = !cur || cur.versions <= 1 || !!cur.locked;
+  // 分发式锁定模型: 禁止再导出 (按钮置灰, 仍可合成/删除)
+  $("pExport").disabled = !!(cur && cur.locked);
+  $("pDel").disabled = !cur;
+}
+$("pSel").onchange = syncProfileBtns;
+
+function brokenReason(r) {
+  const k = "pro.broken_reason_" + r;
+  const v = I.t(k);
+  return (v && v !== k) ? v : r;
+}
+function renderBroken(list) {
+  const box = $("pBroken"), host = $("pBrokenList");
+  if (!list || !list.length) { box.style.display = "none"; host.innerHTML = ""; return; }
+  box.style.display = "";
+  host.innerHTML = list.map(b =>
+    `<div style="display:flex;align-items:center;gap:8px;font-size:12.5px">` +
+    `<span style="flex:1;word-break:break-all">${esc(b.name)} <span style="color:var(--dim)">(${esc(brokenReason(b.reason))})</span></span>` +
+    `<button class="btn danger" data-broken="${esc(b.name)}" style="padding:2px 10px;font-size:11.5px">${esc(I.t("pro.btn_delete_broken"))}</button></div>`
+  ).join("");
+  host.querySelectorAll("button[data-broken]").forEach(btn => {
+    btn.onclick = async () => {
+      const nm = btn.getAttribute("data-broken");
+      if (!await okConfirm(I.t("pro.confirm_delete_broken", { name: nm }), true)) return;
+      try {
+        await jfetch("/api/adr/v1/profiles/" + encodeURIComponent(nm), { method: "DELETE" });
+        toast(I.t("pro.toast_deleted_broken", { name: nm }));
+        loadProfiles();
+      } catch (e) { toast(I.t("pro.toast_delete_fail", { msg: e.message }), true); }
+    };
+  });
+}
+
 async function loadProfiles() {
   try {
     const d = await jfetch("/api/adr/v1/profiles");
     const sel = $("pSel");
+    renderBroken(d.broken);
     if (!d.profiles.length) {
+      _profilesCache = [];
       sel.innerHTML = '<option value="">' + I.t("pro.no_profiles") + '</option>';
+      syncProfileBtns();
       return;
     }
+    _profilesCache = d.profiles;
     const prev = sel.value;
     sel.innerHTML = d.profiles.map(p => {
-      // 批次50: 版次/相似度/退化标注
+      // 批次50: 版次/相似度/退化标注; 绑定权重缺失同样标注 (训练产物丢失的坏模型)
       const tag = p.versions > 1 ? ` (v${p.versions})` : "";
       const sim = p.last_sim != null ? ` · sim ${Number(p.last_sim).toFixed(2)}` : "";
-      const warn = p.degraded ? I.t("pro.warn_degraded") : "";
-      return `<option value="${esc(p.name)}">${esc(p.name)}${tag}${sim}${warn}${p.style ? " · " + esc(p.style) : ""}</option>`;
+      const warn = (p.degraded ? I.t("pro.warn_degraded") : "")
+        + ((p.t2s_weights_missing || p.vits_weights_missing) ? I.t("pro.warn_weights_missing") : "");
+      return `<option value="${esc(p.name)}">${esc(p.name)}${tag}${sim}${warn}${p.style ? " · " + esc(p.style) : ""}${p.locked ? I.t("pro.opt_locked_suffix", { a: p.author || "—" }) : ""}</option>`;
     }).join("");
     if (prev) sel.value = prev;
+    syncProfileBtns();
     const cur = d.profiles.find(p => p.name === sel.value);
-    $("pRollback").disabled = !cur || cur.versions <= 1;
     if (cur && cur.degraded)
       toast(I.t("pro.toast_profile_degraded", { name: cur.name, new_sim: Number(cur.degraded.new_sim).toFixed(2), old_sim: Number(cur.degraded.old_sim).toFixed(2) }), true);
   } catch (e) { toast(I.t("pro.toast_profiles_fail", { msg: e.message }), true); }
 }
 $("pRefresh").onclick = loadProfiles;
+
+/* 删除音色档案 (含训练坏掉的权重模型): 一并清理绑定的微调权重 (共用权重后端自动保留) */
+$("pDel").onclick = async () => {
+  const name = $("pSel").value;
+  if (!name) { toast(I.t("pro.toast_pick_profile"), true); return; }
+  if (!await okConfirm(I.t("pro.confirm_delete_profile", { name }), true)) return;
+  try {
+    const r = await jfetch("/api/adr/v1/profiles/" + encodeURIComponent(name) + "?weights=true",
+                           { method: "DELETE" });
+    toast(I.t("pro.toast_deleted_profile", { name, n: (r.removed_weights || []).length }));
+    if ((r.kept_weights || []).length)
+      toast(I.t("pro.toast_kept_weights", { n: r.kept_weights.length }), true);
+    loadBindOptions();
+    loadProfiles();
+  } catch (e) { toast(I.t("pro.toast_delete_fail", { msg: e.message }), true); }
+};
 
 /* 批次50: 权重版本回滚 — 现行入史, 上一版恢复现行 (可连续调用逐版回退) */
 $("pRollback").onclick = async () => {
@@ -1068,18 +1203,77 @@ $("pRollback").onclick = async () => {
   } catch (e) { toast(I.t("pro.toast_rollback_fail", { msg: e.message }), true); }
 };
 
-/* 批次47/59: 音色档案导出/导入 (.adrvoice 包, 含绑定权重) */
+/* 导出分型: 可训练源模型 (.adrvoice) / 分发式锁定模型 (.adrmodel) */
+function askExportOptions(name) {
+  return new Promise((resolve) => {
+    if (!window.ADRUI) { resolve(null); return; }
+    const body = document.createElement("div");
+    body.style.cssText = "display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.6";
+    const desc = document.createElement("div");
+    desc.textContent = I.t("pro.exp_kind_desc", { name });
+    body.appendChild(desc);
+    const mkRadio = (val, labelKey, checked) => {
+      const lab = document.createElement("label");
+      lab.style.cssText = "display:flex;gap:8px;align-items:flex-start;cursor:pointer";
+      const inp = document.createElement("input");
+      inp.type = "radio"; inp.name = "pExpKind"; inp.value = val; inp.checked = checked;
+      inp.style.cssText = "margin-top:3px;accent-color:var(--accent)";
+      const span = document.createElement("span");
+      span.textContent = I.t(labelKey);
+      lab.appendChild(inp); lab.appendChild(span); body.appendChild(lab);
+    };
+    mkRadio("source", "pro.exp_kind_source", true);
+    mkRadio("distribution", "pro.exp_kind_dist", false);
+    const alab = document.createElement("label");
+    alab.style.cssText = "display:flex;flex-direction:column;gap:5px;margin-top:4px;font-size:12.5px;color:var(--sub)";
+    const atxt = document.createElement("span"); atxt.textContent = I.t("pro.exp_author");
+    const ainput = document.createElement("input");
+    ainput.type = "text"; ainput.maxLength = 64;
+    ainput.value = (uiSettings && uiSettings.export && uiSettings.export.author) || "";
+    ainput.style.cssText = "padding:8px 10px;border-radius:9px;border:1px solid var(--field-line,#CFE3FA);background:var(--field,#FFF);color:var(--txt,#1A202C);font:inherit";
+    alab.appendChild(atxt); alab.appendChild(ainput); body.appendChild(alab);
+    ADRUI.modal({
+      title: I.t("pro.exp_title"), body,
+      actions: [
+        { text: I.t("pro.exp_cancel"), value: null },
+        { text: I.t("pro.exp_go"), primary: true, value: "go" },
+      ],
+    }).then((v) => {
+      if (v !== "go") { resolve(null); return; }
+      const kind = body.querySelector('input[name="pExpKind"]:checked');
+      resolve({ kind: kind ? kind.value : "source", author: ainput.value.trim() });
+    });
+  });
+}
+
+/* 批次47/59: 音色档案导出/导入 (.adrvoice 源模型 / .adrmodel 分发式锁定模型) */
 $("pExport").onclick = async () => {
   const name = $("pSel").value;
   if (!name) { toast(I.t("pro.toast_pick_profile"), true); return; }
+  const prof = _profilesCache.find(p => p.name === name);
+  if (prof && prof.locked) { toast(I.t("pro.exp_locked_block"), true); return; }
+  const opt = await askExportOptions(name);
+  if (!opt) return;
+  if (opt.kind === "distribution" && !opt.author) {
+    toast(I.t("pro.exp_author_required"), true); return;
+  }
   // 批次59 (plan D): 权重即声音本体 — 导出前明确告知生物特征性质
   // 壳内 (WebView2) 原生 confirm/prompt 不可靠: 一律走 ADRUI 壳内模态
   if (!await okConfirm(I.t("pro.confirm_export_bio", { name }))) return;
+  // 记住作者署名, 下次导出默认带上
+  if (opt.author && !(uiSettings && uiSettings.export && uiSettings.export.author === opt.author)) {
+    jfetch("/api/adr/v1/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ export: { author: opt.author } })
+    }).then((r) => { uiSettings = r; }).catch(() => {});
+  }
   toast(I.t("pro.toast_exporting"));
   try {
     const ctrl = new AbortController();
     const kill = setTimeout(() => ctrl.abort(), 600000);
-    const exportUrl = api("/api/adr/v1/profiles/" + encodeURIComponent(name) + "/export");
+    const qs = "?kind=" + encodeURIComponent(opt.kind)
+      + (opt.author ? "&author=" + encodeURIComponent(opt.author) : "");
+    const exportUrl = api("/api/adr/v1/profiles/" + encodeURIComponent(name) + "/export" + qs);
     const doFetch = (pwd) => {
       const hs = hdr();
       if (pwd) hs["X-ADR-Password"] = pwd;
@@ -1111,7 +1305,7 @@ $("pExport").onclick = async () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = name + ".adrvoice";
+    a.download = name + (opt.kind === "distribution" ? ".adrmodel" : ".adrvoice");
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     toast(I.t("pro.toast_export_done"));
@@ -1219,6 +1413,58 @@ $("sGo").onclick = async () => {
 /* ================================================================
  * 模型库
  * ================================================================ */
+function dlThreads() {
+  return (uiSettings && uiSettings.download && uiSettings.download.threads) || 4;
+}
+function refreshDlThreadsHint() {
+  const el = $("mThreadHint");
+  if (!el) return;
+  el.innerHTML = "";
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "btn";
+  b.style.cssText = "padding:2px 10px;font-size:11.5px";
+  b.textContent = I.t("pro.dl_threads_btn", { n: dlThreads() });
+  b.onclick = () => pickDlThreads();
+  el.appendChild(b);
+}
+/* 首次使用下载器强制先选线程数 (1~16, 预选 4); 可取消, 但取消后不能开始下载 */
+function pickDlThreads() {
+  return new Promise((resolve) => {
+    if (!window.ADRUI) { resolve(null); return; }
+    const body = document.createElement("div");
+    const tip = document.createElement("div");
+    tip.style.cssText = "font-size:13px;line-height:1.7;margin-bottom:10px";
+    tip.textContent = I.t("pro.dl_threads_desc");
+    const sel = document.createElement("select");
+    sel.style.cssText = "width:100%;padding:8px 10px;border-radius:9px;border:1px solid var(--field-line,#CFE3FA);background:var(--field,#FFF);color:var(--txt,#1A202C);font:inherit";
+    const cur = dlThreads();
+    for (let i = 1; i <= 16; i++) {
+      const o = document.createElement("option");
+      o.value = String(i); o.textContent = String(i);
+      if (i === cur) o.selected = true;
+      sel.appendChild(o);
+    }
+    body.appendChild(tip); body.appendChild(sel);
+    ADRUI.modal({
+      title: I.t("pro.dl_threads_title"), body, maskClose: false,
+      actions: [
+        { text: I.t("pro.dl_threads_cancel"), value: null },
+        { text: I.t("pro.dl_threads_ok"), primary: true, value: "ok" },
+      ],
+    }).then(async (v) => {
+      if (v !== "ok") { resolve(null); return; }
+      const n = Math.max(1, Math.min(16, parseInt(sel.value, 10) || 4));
+      try {
+        uiSettings = await jfetch("/api/adr/v1/settings", {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ download: { threads: n, threads_chosen: true } })
+        });
+      } catch (e) { toast(e.message, true); resolve(null); return; }
+      refreshDlThreadsHint();
+      resolve(n);
+    });
+  });
+}
 let modelRows = [];
 async function loadModels() {
   try {
@@ -1314,6 +1560,11 @@ async function importModel(name, file) {
   }
 }
 async function downloadModel(name) {
+  // 首次使用必须强制选择下载线程数 (默认 4, 1~16), 不选不能开始下载
+  if (!(uiSettings && uiSettings.download && uiSettings.download.threads_chosen)) {
+    const n = await pickDlThreads();
+    if (n == null) { toast(I.t("pro.dl_threads_need"), true); return; }
+  }
   try {
     const d = await jfetch("/api/adr/v1/models/download", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1321,6 +1572,7 @@ async function downloadModel(name) {
     });
     if (d.state === "already") { toast(I.t("pro.toast_already_cached")); return; }
     toast(I.t("pro.toast_dl_start", { name }));
+    dlActive = true;
     $("mProgBox").style.display = "block";
     $("mDlRow").style.display = "flex";
     pollDl();
@@ -1336,6 +1588,15 @@ async function cancelDownload() {
 }
 $("mDlCancel").onclick = cancelDownload;
 let dlTimer = null;
+let dlActive = false;
+/* 从下载日志尾部提取最后一条错误原因 (用于失败提示) */
+function dlErrDetail(d) {
+  const lines = (d.log_tail || []).map(s => String(s).trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/error|fail|失败|拒绝|超时/i.test(lines[i])) return lines[i].slice(0, 160);
+  }
+  return "";
+}
 function pollDl() {
   clearTimeout(dlTimer);
   jfetch("/api/adr/v1/models/download/status").then(d => {
@@ -1343,22 +1604,34 @@ function pollDl() {
       $("mProgBox").style.display = "block";
       $("mDlRow").style.display = "flex";
       $("mProg").style.width = (d.percent ?? 0) + "%";
-      $("mStat").textContent = I.t("pro.dl_progress", { name: d.name, pct: d.percent ?? "?", sec: Math.round((d.elapsed_sec || 0)) });
+      let stat = I.t("pro.dl_progress", { name: d.name, pct: d.percent ?? "?", sec: Math.round((d.elapsed_sec || 0)) });
+      if (d.speed_mbps != null) stat += " · " + Number(d.speed_mbps).toFixed(2) + " MB/s";
+      if (d.eta_sec != null) stat += " · " + I.t("pro.dl_eta_left", { t: fmtEta(d.eta_sec) });
+      $("mStat").textContent = stat;
       renderModels(d.name, d.percent);
       dlTimer = setTimeout(pollDl, 1500);
     } else {
       $("mProgBox").style.display = "none";
       $("mDlRow").style.display = "none";
+      renderModels();   /* 取消/失败/完成后复位表格行 (恢复「下载」按钮) */
       if (d.state === "done") { $("mStat").textContent = I.t("pro.dl_done", { name: d.name }); loadModels(); }
-      else if (d.state === "failed") { $("mStat").textContent = I.t("pro.dl_failed", { name: d.name, code: d.exit_code }); }
+      else if (d.state === "failed") {
+        const base = I.t("pro.dl_failed", { name: d.name, code: d.exit_code });
+        const det = dlErrDetail(d);
+        $("mStat").textContent = det ? base + " · " + det : base;
+        if (dlActive) toast(det ? base + " · " + det : base, true);
+      }
       else if (d.state === "cancelled") { $("mStat").textContent = I.t("pro.dl_cancelled"); }
       else $("mStat").textContent = "";
+      dlActive = false;
     }
   }).catch(() => { dlTimer = setTimeout(pollDl, 4000); });
 }
 </script>
 <script>
+loadUiSettings();
 I.init("pro", { onSwitch: () => {
+  loadUiSettings();
   loadStats();
   loadBindOptions();
   loadProfiles();
@@ -1369,7 +1642,7 @@ I.init("pro", { onSwitch: () => {
 /* 主题切换后 canvas 重绘 (颜色取自 CSS 变量) */
 if (window.adrTheme) window.adrTheme.onChange(() => { loadStats(); drawCurve(); drawSpark(); });
 </script>
-<script src="/app-shell.js"></script>
+<script src="/app-shell.js?v=1.3.2"></script>
 <script>
 /* 启动器快捷跳转: ?tab=train|tts|models 直达子页, 切换后清掉参数 (刷新不再强制) */
 (() => {

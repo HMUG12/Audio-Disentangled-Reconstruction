@@ -422,6 +422,7 @@
     font-weight: 600; }
   @media (prefers-reduced-motion: reduce) {
     .tour-focus, .tour-tip, .card { transition: none !important; animation: none !important; }
+    #ver-anim .vp-bar { animation: none !important; }
     .rail, .stage-head, .strip, .board, .quick, #eng { animation: none !important; }
     .wave i, .steps .s.hot .dot, .cta::after, .spark path, .spark .end,
     .dash-bar i::after, .chain-step.on i, .cta-hint { animation: none !important; }
@@ -656,6 +657,61 @@
   #about .ab-note { font-size: 11px; line-height: 1.7; color: var(--faint);
     border-top: 1px solid var(--sep); padding-top: 14px; }
 
+  /* 当前版本介绍: 每个版本首次进入启动器时弹出一次, 顶部为版本动画 (#ver-anim) */
+  #ver-ov { position: fixed; inset: 0; z-index: 75; display: none;
+    place-items: center; background: var(--overlay); }
+  #ver-ov.on { display: grid; }
+  #ver { width: min(560px, 92vw); max-height: 88vh; display: flex; flex-direction: column;
+    overflow: hidden; position: relative;
+    background: var(--modal-grad); border: 1px solid var(--modal-line);
+    border-radius: 18px; padding: 26px 28px 22px; box-shadow: var(--modal-shadow); }
+  #ver .ver-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; margin-right: -6px; }
+  #ver .ver-close { position: absolute; top: 12px; right: 14px; width: 28px; height: 28px;
+    display: grid; place-items: center; color: var(--dim); font-size: 18px;
+    cursor: pointer; border-radius: 8px; border: none; background: none; }
+  #ver .ver-close:hover { color: var(--txt); background: var(--close-hover-bg); }
+  #ver-anim { height: 170px; margin-bottom: 16px; border-radius: 14px; overflow: hidden;
+    display: grid; place-items: center; border: 1px solid var(--tag-line);
+    background: linear-gradient(135deg, var(--tag-bg), var(--code-bg)); }
+  #ver-anim svg { width: 100%; height: 100%; display: block; }
+  #ver-anim .vp-bar { transform-box: fill-box; transform-origin: center bottom;
+    animation: verWave 1.8s ease-in-out infinite; }
+  @keyframes verWave {
+    0%, 100% { transform: scaleY(.45); opacity: .6; }
+    50% { transform: scaleY(1); opacity: 1; }
+  }
+  #ver .ver-badge { display: inline-block; font-size: 10.5px; font-weight: 700;
+    letter-spacing: 1.2px; color: var(--brand); background: var(--tag-bg);
+    border: 1px solid var(--tag-line); border-radius: 999px; padding: 3px 10px;
+    margin-bottom: 9px; }
+  #ver .ver-badge em { font-style: normal; }
+  #ver h2 { font-size: 18px; font-weight: 700; letter-spacing: .2px; margin-bottom: 6px; }
+  #ver .ver-sub { font-size: 12.5px; line-height: 1.7; color: var(--muted); margin-bottom: 12px; }
+  #ver .ver-list { list-style: none; display: grid; gap: 8px; margin-bottom: 16px; }
+  #ver .ver-list li { position: relative; padding-left: 16px; font-size: 12.5px;
+    line-height: 1.65; color: var(--strong); }
+  #ver .ver-list li::before { content: ""; position: absolute; left: 2px; top: 8px;
+    width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+  #ver .ver-list b { font-weight: 650; color: var(--txt); }
+  #ver .ver-list code, #ver .ver-known code { font-family: Consolas, monospace; font-size: 12px;
+    color: var(--code-txt); background: var(--code-bg); border: 1px solid var(--code-line);
+    border-radius: 5px; padding: 0 4px; }
+  #ver .ver-known-title { font-size: 11.5px; font-weight: 650; letter-spacing: 1px;
+    color: var(--warn, #b7791f); margin: 0 0 8px; }
+  #ver .ver-known { list-style: none; display: grid; gap: 6px; margin-bottom: 18px;
+    padding: 10px 12px; border-radius: 12px; background: rgba(183, 119, 31, .10);
+    border: 1px solid rgba(183, 119, 31, .32); }
+  #ver .ver-known li { position: relative; padding-left: 15px; font-size: 12px;
+    line-height: 1.65; color: var(--strong); }
+  #ver .ver-known li::before { content: "!"; position: absolute; left: 0; top: 0;
+    font-weight: 700; color: var(--warn, #b7791f); }
+  #ver .ver-known b { font-weight: 650; color: var(--txt); }
+  #ver .ver-acts { display: flex; justify-content: flex-end; flex: none; margin-top: 14px; }
+  #ver .ver-acts button { font-family: inherit; font-size: 12.5px; font-weight: 600;
+    padding: 8px 22px; border-radius: 9px; cursor: pointer;
+    background: var(--save-bg); border: 1px solid var(--save-line); color: var(--save-txt); }
+  #ver .ver-acts button:hover { background: var(--save-hover); }
+
   /* 全局设置 (P0: 由模态框升级为整页; 左侧分页导航, 右侧单页内容, 不整页滚动) */
   /* 用 visibility 代替 display:none, 否则出/入都没有过渡; 淡出结束后才隐藏 */
   #set-ov { position: fixed; inset: 0; z-index: 70; display: block; background: var(--bg);
@@ -805,6 +861,7 @@
       <div class="rail-fill"></div>
       <div class="rail-label">维护</div>
       <div class="rail-meta">
+        <a id="st-market">市场</a>
         <a id="st-doctor">环境诊断</a>
         <a id="st-env">快速自检</a>
         <a id="st-engine-restart">重启引擎</a>
@@ -981,6 +1038,63 @@
         <button id="upd-inst" disabled>立即安装</button>
       </div>
       <div class="upd-note">安装包与校验值来自官网更新清单；安装期间本应用会自动退出，随后静默覆盖安装（声音档案与模型不受影响）。</div>
+    </div>
+  </div>
+
+  <!-- 当前版本介绍: 每个版本首次进入启动器时弹出一次; 动画占位放在 #ver-anim 内 -->
+  <div id="ver-ov">
+    <div id="ver" role="dialog" aria-modal="true" aria-labelledby="ver-title">
+      <button class="ver-close" id="ver-x" title="关闭">✕</button>
+      <!-- 版本动画占位: 收到正式 SVG 动画后, 直接替换 #ver-anim 标签内的内容 -->
+      <div id="ver-anim" aria-hidden="true">
+        <svg viewBox="0 0 560 170" xmlns="http://www.w3.org/2000/svg">
+          <text x="280" y="64" text-anchor="middle" fill="var(--txt)" font-size="26"
+                font-weight="700" letter-spacing="2">ADR Studio</text>
+          <text x="280" y="86" text-anchor="middle" fill="var(--sub)" font-size="11"
+                letter-spacing="2.4">LOCAL VOICE CLONING</text>
+          <g fill="var(--brand)">
+            <rect class="vp-bar" x="132" y="104" width="8" height="28" rx="4" style="animation-delay:0s"/>
+            <rect class="vp-bar" x="150" y="94" width="8" height="38" rx="4" style="animation-delay:.12s"/>
+            <rect class="vp-bar" x="168" y="84" width="8" height="48" rx="4" style="animation-delay:.24s"/>
+            <rect class="vp-bar" x="186" y="72" width="8" height="60" rx="4" style="animation-delay:.36s"/>
+            <rect class="vp-bar" x="204" y="88" width="8" height="44" rx="4" style="animation-delay:.48s"/>
+            <rect class="vp-bar" x="222" y="66" width="8" height="66" rx="4" style="animation-delay:.6s"/>
+            <rect class="vp-bar" x="240" y="54" width="8" height="78" rx="4" style="animation-delay:.72s"/>
+            <rect class="vp-bar" x="258" y="76" width="8" height="56" rx="4" style="animation-delay:.84s"/>
+            <rect class="vp-bar" x="276" y="46" width="8" height="86" rx="4" style="animation-delay:.96s"/>
+            <rect class="vp-bar" x="294" y="70" width="8" height="62" rx="4" style="animation-delay:1.08s"/>
+            <rect class="vp-bar" x="312" y="60" width="8" height="72" rx="4" style="animation-delay:1.2s"/>
+            <rect class="vp-bar" x="330" y="82" width="8" height="50" rx="4" style="animation-delay:1.32s"/>
+            <rect class="vp-bar" x="348" y="74" width="8" height="58" rx="4" style="animation-delay:1.44s"/>
+            <rect class="vp-bar" x="366" y="90" width="8" height="42" rx="4" style="animation-delay:1.56s"/>
+            <rect class="vp-bar" x="384" y="86" width="8" height="46" rx="4" style="animation-delay:1.68s"/>
+            <rect class="vp-bar" x="402" y="98" width="8" height="34" rx="4" style="animation-delay:1.8s"/>
+            <rect class="vp-bar" x="420" y="106" width="8" height="26" rx="4" style="animation-delay:1.92s"/>
+          </g>
+        </svg>
+      </div>
+      <div class="ver-body">
+      <div class="ver-badge">当前版本 <em id="ver-badge-ver">v1.3.2</em></div>
+      <h2 id="ver-title">ADR Studio <span id="ver-title-ver">v1.3.2</span> 版本介绍</h2>
+      <p class="ver-sub">本地语音克隆与合成工作台。模型、声音档案与推理全部在本机完成，不上传任何语音数据。</p>
+      <ul class="ver-list">
+        <li><b>CPU 训练可选</b>：没有 NVIDIA 显卡也能训练——在训练页勾选「允许 CPU 训练」或设置页打开开关（默认关闭；CPU 模式为 fp32、不支持半精度，速度较慢，建议用短素材）。</li>
+        <li><b>导出模型分型</b>：<code>.adrvoice</code> 为可训练源模型；<code>.adrmodel</code> 为分发模型，权重 AES-256-CTR + HMAC 加密并带 Ed25519 签名与作者署名，导入后锁定不可训练/回滚/再导出（允许删除）。</li>
+        <li><b>内置多线程下载器</b>：模型库与预热下载支持 1~16 线程（默认 4，首次下载前需先选择），支持断点续传，下载与训练都会显示速度与预计剩余时间。</li>
+        <li><b>下载体验改进</b>：模型下载优先走国内镜像、失败自动切换；环境残留失效代理时自动回退直连；点击下载后秒级显示真实进度，失败会用提示写明原因，取消/失败后模型行自动复位。</li>
+        <li><b>其他常用能力</b>：启动器「维护 → 环境诊断」、多段录音批量训练、显卡兼容提示与设备检测脚本 <code>scripts/ADRstudio设备检查 check-device.bat</code> 均保持可用。</li>
+      </ul>
+      <div class="ver-known-title">已知问题</div>
+      <ul class="ver-known">
+        <li><b>CPU 训练较慢</b>：速度远低于 GPU，只适合短素材/少量步数；训练默认仍以 NVIDIA CUDA 为主，AMD / Intel 显卡请使用 CPU 训练选项。</li>
+        <li><b>小显存注意</b>：8GB 及以下显存请避免边训练边合成；训练前会自动释放推理引擎显存，如仍提示显存不足请降低批量或缩短素材。</li>
+        <li><b>分发模型受限</b>：<code>.adrmodel</code> 导入后可合成、可删除，但不能训练、回滚或再次导出；请自行保留原始 <code>.adrvoice</code>。</li>
+        <li><b>首次仍需联网</b>：底模预热与模型下载需要网络（已优先 hf-mirror）；维护区「市场」入口暂未开放。</li>
+      </ul>
+      </div>
+      <div class="ver-acts">
+        <button id="ver-ok" type="button">开始使用</button>
+      </div>
     </div>
   </div>
 
@@ -1328,19 +1442,19 @@ const toast = document.getElementById("toast");
 let timer = null;
 
 function showToast(msg, kind, detail, opts) {
-  const ok = kind === true, warn = kind === "warn";
+  const ok = kind === true, warn = kind === "warn", info = kind === "info";
   toast.textContent = msg;
   toast.classList.add("on");
-  toast.style.background = ok ? "var(--ok-bg)" : warn ? "var(--warn-bg)" : "var(--err-bg)";
-  toast.style.borderColor = ok ? "var(--ok-line)" : warn ? "var(--warn-line)" : "var(--err-line)";
-  toast.style.color = ok ? "var(--ok-txt)" : warn ? "var(--warn)" : "var(--err-txt)";
+  toast.style.background = ok ? "var(--ok-bg)" : info ? "var(--tag-bg)" : warn ? "var(--warn-bg)" : "var(--err-bg)";
+  toast.style.borderColor = ok ? "var(--ok-line)" : info ? "var(--tag-line)" : warn ? "var(--warn-line)" : "var(--err-line)";
+  toast.style.color = ok ? "var(--ok-txt)" : info ? "var(--txt)" : warn ? "var(--warn)" : "var(--err-txt)";
   // 同步弹桌面通知: 顶部下滑 + 持续 2s 警示音 + 点击唤起主窗口
   // (窗口隐藏到托盘时同样可见; 通知失败才退回页内提示音)
   // 只对 warn/err 弹桌面横幅 — 成功类默认留在页内, 避免全宽横幅频繁打扰;
   // opts.desktop 为真时 (训练完成 / 导出导入完成) 成功类也弹桌面横幅。
   const inv = window.__TAURI__?.core?.invoke;
-  const lvl = ok ? "ok" : warn ? "warn" : "err";
-  const wantDesktop = lvl !== "ok" || (opts && opts.desktop);
+  const lvl = ok ? "ok" : info ? "info" : warn ? "warn" : "err";
+  const wantDesktop = lvl === "warn" || lvl === "err" || (lvl === "ok" && opts && opts.desktop);
   if (inv && wantDesktop) {
     inv("notify_show", {
       title: ok ? "ADR Studio" : warn ? "需要留意" : "操作失败",
@@ -1349,11 +1463,11 @@ function showToast(msg, kind, detail, opts) {
       detail: String(detail || ("启动器 · " + new Date().toLocaleTimeString("zh-CN"))),
       level: lvl,
     }).catch(() => { try { window.ADR_SFX && ADR_SFX.play(lvl); } catch (_) {} });
-  } else {
+  } else if (!info) {
     try { window.ADR_SFX && ADR_SFX.play(lvl); } catch (_) {}
   }
   clearTimeout(timer);
-  timer = setTimeout(() => toast.classList.remove("on"), ok ? 5000 : warn ? 8000 : 7000);
+  timer = setTimeout(() => toast.classList.remove("on"), ok ? 5000 : info ? 3000 : warn ? 8000 : 7000);
 }
 
 // 跨页面刷新去重: 从控制台返回启动器会重载页面, 训练失败等终态会被
@@ -2140,7 +2254,8 @@ let offlineNotified = false;
 const pageBornAt = Date.now();
 async function pollEngine() {
   if (!window.__TAURI__) { eng.textContent = "● 请在 ADR Studio 桌面应用内使用"; return; }
-  if (document.hidden) return;   // 窗口在后台时不轮询, 回到前台立即补一次
+  // 最小化/后台时也继续轮询 (调用方已降频到 3s): 训练完成/失败、引擎离线等
+  // 顶部桌面通知都由这里的轮询触发, 不能因 document.hidden 直接返回。
   let phase;
   try {
     phase = (await window.__TAURI__.core.invoke("engine_status")).phase || "stopped";
@@ -2184,7 +2299,18 @@ async function pollEngine() {
   pollDash(phase);
 }
 pollEngine();
-setInterval(() => { if (!document.hidden) pollEngine(); }, 1500);  // 引擎状态 1.5s 一轮, 后台/托盘不轮询
+// 引擎状态 1.5s 一轮; 最小化/后台时仍继续轮询 (降频到 3s): 训练完成/失败、
+// 引擎加载失败的顶部桌面通知都由 pollDash → renderDash 的状态跃迁触发,
+// 旧实现 document.hidden 时直接跳过, 最小化后这些通知永远弹不出来。
+let _bgPollAt = 0;
+setInterval(() => {
+  if (document.hidden) {
+    const now = Date.now();
+    if (now - _bgPollAt < 3000) return;
+    _bgPollAt = now;
+  }
+  pollEngine();
+}, 1500);
 // 资源/链路轮询: 前台 1s 一轮 (与后端 stats 1s TTL 对齐); 窗口失焦降到 3s,
 // 启动器挂在后台时不再每秒打一次 HTTP + 重绘两张图。
 let _dashAt = 0;
@@ -2972,6 +3098,9 @@ async function copyDoctor() {
   }
   showToast("诊断报告已复制", true);
 }
+document.getElementById("st-market").addEventListener("click", () => {
+  showToast("市场暂未开放，敬请期待", "info");
+});
 document.getElementById("st-doctor").addEventListener("click", () => {
   docOv.classList.add("on");
   runDoctor(false);
@@ -3314,19 +3443,57 @@ runUpdateCheck(false);
   let suspended = false;
   window.__adrTour = {
     suspend: () => {
-      if (box.hidden) return;
       suspended = true;
+      if (box.hidden) return;
       box.hidden = true;
       if (prevEl) prevEl.classList.remove("tour-focus");
     },
     resume: () => {
       if (!suspended) return;
       suspended = false;
+      if (window.__adrVerIntroOpen) return;
       box.hidden = false;
       show(i);
     },
   };
-  setTimeout(() => { box.hidden = false; show(0); }, 700);
+  setTimeout(() => {
+    if (suspended || window.__adrVerIntroOpen) return;
+    box.hidden = false; show(0);
+  }, 700);
+})();
+
+// ===== 当前版本介绍: 每个版本首次进入启动器时弹出一次 =====
+(async function verIntro() {
+  const FALLBACK = "1.3.2";
+  const ov = document.getElementById("ver-ov");
+  if (!ov) return;
+  let ver = FALLBACK;
+  try { ver = await window.__TAURI__.app.getVersion(); } catch (_) {}
+  // 文案修订号: 同版本更新了介绍内容时 +1, 让已看过的用户也能看到新版本介绍
+  const KEY = "adr.ver_intro:" + ver + ":2";
+  try {
+    if (localStorage.getItem(KEY) === "done") return;
+  } catch (_) { return; }
+  window.__adrVerIntroOpen = true;
+  try { window.__adrTour && window.__adrTour.suspend(); } catch (_) {}
+  const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  setTxt("ver-badge-ver", "v" + ver);
+  setTxt("ver-title-ver", "v" + ver);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    ov.classList.remove("on");
+    try { localStorage.setItem(KEY, "done"); } catch (_) {}
+    window.__adrVerIntroOpen = false;
+    try { window.__adrTour && window.__adrTour.resume(); } catch (_) {}
+  };
+  document.getElementById("ver-x").addEventListener("click", close);
+  document.getElementById("ver-ok").addEventListener("click", close);
+  ov.addEventListener("click", e => { if (e.target === ov) close(); });
+  addEventListener("keydown", e => { if (e.key === "Escape" && ov.classList.contains("on")) close(); });
+  ov.classList.add("on");
+  try { window.ADR_SFX && ADR_SFX.play("notify"); } catch (_) {}
 })();
 </script>
 </body>

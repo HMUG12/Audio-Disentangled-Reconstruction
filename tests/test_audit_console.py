@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -68,6 +69,8 @@ def _iso_train(tmp_path, monkeypatch):
     # 残留的预热线程会把 gsv_engine._LOADING 长期置真, 后续用例的
     # /api/v2/tts 全被 503 engine_loading 打中 (且测试机会真的联网下载)。
     monkeypatch.setattr("adr.models.gsv_engine.prewarm", lambda *a, **k: None)
+    # 设备门禁与本机是否有 N 卡解耦: 默认按「有可用 CUDA」口径 (CPU 训练门禁另有专测)
+    monkeypatch.setattr(console, "_cuda_probe", lambda: True)
     yield
     rd = console._train.get("reader")
     rid = max(console._train["run_id"], saved["run_id"]) + 1
@@ -229,6 +232,55 @@ def test_train_spawn_failure_reaps_gate(client, tmp_path, monkeypatch):
     assert seen["gate"].terminated and seen["gate"].poll() is not None
     assert seen["gate_fh"].closed
     assert console._train["state"] != "running"
+
+
+# ─── CPU 训练开关门禁 (默认关闭; 勾选后传 --allow-cpu-train) ───
+
+def test_train_cpu_gate_default_blocks(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(console, "_cuda_probe", lambda: False)
+    monkeypatch.setattr(console, "_cpu_train_allowed", lambda: False)
+    r = client.post("/api/adr/v1/train/start",
+                    json={"audio_path": _audio(tmp_path), "gate_on": False})
+    assert r.status_code == 400
+    assert "CPU 训练" in r.json()["detail"]
+    assert console._train["state"] == "idle"
+
+
+def test_train_cpu_gate_allowed_adds_flag(client, tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(cmd, **kw):
+        seen["cmd"] = list(cmd)
+        return FakeProc(lines=[], rc=0)
+
+    monkeypatch.setattr(console.subprocess, "Popen", fake)
+    monkeypatch.setattr(console, "_cuda_probe", lambda: False)
+    monkeypatch.setattr(console, "_cpu_train_allowed", lambda: True)
+    r = client.post("/api/adr/v1/train/start",
+                    json={"audio_path": _audio(tmp_path), "gate_on": False})
+    assert r.status_code == 200
+    assert "--allow-cpu-train" in seen["cmd"]
+    _wait_idle()
+    assert console._train.get("cpu_train") is True
+
+
+def test_train_eta_uses_weight_intervals(monkeypatch, tmp_path):
+    """训练 ETA: 两个 s2 权重写盘间隔 → 剩余轮数外推。"""
+    gsv = tmp_path / "gsv"
+    wdir = gsv / "SoVITS_weights_v2"
+    wdir.mkdir(parents=True)
+    now = time.time()
+    for i, off in ((1, -200), (2, -100)):
+        p = wdir / f"expE_e{i}_s1.pth"
+        p.write_bytes(b"w")
+        os.utime(p, (now + off, now + off))
+    monkeypatch.setattr(console, "GSV_DIR", gsv)
+    snap = {"state": "running", "exp": "expE", "epochs": 8}
+    eta, prog = console._train_eta(snap)
+    assert prog == 25.0
+    assert eta is not None and 550 <= eta <= 650   # 100s/轮 × 6 轮 ≈ 600s
+    snap["state"] = "done"
+    assert console._train_eta(snap)[0] is None
 
 
 # ─── #16: load_voice 错误分类 ───

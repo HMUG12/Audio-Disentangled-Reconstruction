@@ -13,7 +13,12 @@ import math
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from adr.training.trainer import Trainer
 
 
 def _release_cuda_cache() -> None:

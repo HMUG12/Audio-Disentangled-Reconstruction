@@ -67,6 +67,27 @@ use lifecycle::{prewarm_flow, shutdown_server, Phase, ServerState};
 #[cfg(windows)]
 use system::create_app_mutex;
 
+/// 覆盖安装升级后, 旧版本留在 WebView2 里的 HTTP 缓存可能继续命中旧控制台页
+/// (pro/easy.html 与 i18n-*.js 的 URL 不变 → 新界面里的多段上传/删除等功能看不到)。
+/// 服务端已对静态资源返回 no-store; 这里在创建窗口前清掉历史 HTTP/代码缓存,
+/// 让升级后的第一次启动立即加载新前端 (不动 Local Storage / 登录态等)。
+fn clear_webview_http_cache(app: &tauri::App) {
+    #[cfg(windows)]
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let default_dir = std::path::Path::new(&local)
+            .join(app.config().identifier.as_str())
+            .join("EBWebView")
+            .join("Default");
+        for name in ["Cache", "Code Cache"] {
+            let dir = default_dir.join(name);
+            if dir.exists() {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+    let _ = app;
+}
+
 pub fn run() {
     // 批次72: 尽早持锁 — 安装器/卸载器 (AppMutex) 据此提示先关闭程序
     // 2026-11-28: 打包态单实例 — 重复启动只唤醒已运行窗口后退出, 防止两个壳
@@ -105,6 +126,9 @@ pub fn run() {
             // 免密登录必须在预热线程启动前恢复: 否则 prewarm_flow 会一直等
             // logged_in()，页面脚本异常时表现为「重启拉不起来」。
             account::try_auto_login();
+
+            // 升级后先清 WebView2 旧静态页缓存, 再建窗口 (服务端静态资源已 no-store)
+            clear_webview_http_cache(app);
 
             windows::create_main_window(app)?;
             windows::create_tray(app)?;

@@ -443,6 +443,57 @@ def test_native_profiles_version_fields(client, voice_dir):
     assert p["degraded"] is None
 
 
+def test_native_profiles_broken_and_weights_missing(client, voice_dir):
+    """profiles: 损坏目录进 broken; 权重文件缺失在档案上标注。"""
+    (voice_dir / "broken1").mkdir()
+    (voice_dir / "broken1" / "ref.wav").write_bytes(b"x")
+    (voice_dir / "demo.pth").unlink()
+    r = client.get("/api/adr/v1/profiles")
+    assert r.status_code == 200
+    d = r.json()
+    assert [p["name"] for p in d["profiles"]] == ["demo"]
+    assert d["profiles"][0]["vits_weights_missing"] is True
+    assert d["profiles"][0]["t2s_weights_missing"] is False
+    assert d["broken"] == [{"name": "broken1", "reason": "missing_meta"}]
+
+
+def test_native_profile_delete(client, voice_dir):
+    """DELETE /profiles/{name}: 损坏目录清理 + weights=true 同步删独占权重。"""
+    (voice_dir / "broken1").mkdir()
+    r = client.delete("/api/adr/v1/profiles/broken1")
+    assert r.status_code == 200
+    assert r.json()["deleted"] == "broken1"
+    assert not (voice_dir / "broken1").exists()
+
+    r = client.delete("/api/adr/v1/profiles/demo?weights=true")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["deleted"] == "demo"
+    assert body["removed_weights"] == ["demo.pth"]
+    assert body["kept_weights"] == []
+    assert not (voice_dir / "demo").exists()
+    assert not (voice_dir / "demo.pth").exists()
+    assert client.get("/api/adr/v1/profiles").json()["profiles"] == []
+
+    r = client.delete("/api/adr/v1/profiles/demo")
+    assert r.status_code == 404
+    assert r.json()["code"] == "profile_not_found"
+
+
+def test_native_profile_delete_bad_name_and_busy(client, voice_dir, monkeypatch):
+    """非法档案名 400; 训练/建档占用中 409。"""
+    r = client.delete("/api/adr/v1/profiles/CON")
+    assert r.status_code == 400
+    assert r.json()["code"] == "invalid_name"
+
+    from adr.server import console as cons
+    monkeypatch.setattr(cons, "profile_busy", lambda name: name == "demo")
+    r = client.delete("/api/adr/v1/profiles/demo")
+    assert r.status_code == 409
+    assert r.json()["code"] == "busy"
+    assert (voice_dir / "demo").exists()
+
+
 def test_native_profile_history_empty(client, voice_dir):
     r = client.get("/api/adr/v1/profiles/demo/history")
     assert r.status_code == 200
@@ -505,7 +556,6 @@ def test_native_tts_get_and_stream(client, engine, voice_dir):
 
 def test_native_tts_language_from_profile(client, engine, voice_dir):
     """text_lang/prompt_lang 省略 → 按档案 language 回填 (英文档案说英文)。"""
-    from adr.models import voice_library
     (voice_dir / "demo" / "meta.json").write_text(json.dumps({
         "name": "demo", "prompt_text": "ref", "language": "en",
         "t2s_weights": None, "vits_weights": None, "style": "",
@@ -618,7 +668,8 @@ def test_theme_js_served_and_pages_reference_it(client):
     for path in ("/", "/pro", "/easy", "/call"):
         html = client.get(path).text
         head = html.split("</head>", 1)[0]
-        assert '<script src="/theme.js"></script>' in head, path
+        # 允许带版本查询 (?v=...) 破除升级后的 WebView 旧缓存
+        assert '<script src="/theme.js' in head and '</script>' in head, path
     root = Path(__file__).resolve().parents[1]
     srv = (root / "adr/server/static/theme.js").read_bytes()
     assert (root / "desktop/src/theme.js").read_bytes() == srv

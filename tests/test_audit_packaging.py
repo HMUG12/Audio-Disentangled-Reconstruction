@@ -272,7 +272,8 @@ def test_docker_publish_gated_by_release_checks():
     wf = DOCKER_PUBLISH.read_text(encoding="utf-8")
     build = wf.partition("build-push:")[2]
     assert build, "docker-publish.yml 缺 build-push job"
-    assert "needs: gate" in build, "build-push 必须依赖发布门禁"
+    assert "needs: gate" in build or "needs: [gate, test-gate]" in build, \
+        "build-push 必须依赖发布门禁"
     gate = wf.partition("gate:")[2].partition("build-push:")[0]
     for needle in ("check_versions.py", "check_requirements.py",
                    "check_compliance.py", "compileall"):

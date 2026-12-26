@@ -27,13 +27,15 @@ ships a portable Python runtime, an offline documentation center, and three brow
 ADR（Audio Disentangled Reconstruction）是运行在**你自己电脑上**的语音克隆 / TTS 工作台；推理、训练、声音档案与参考音频均在本地，不上传任何服务器。
 
 - **零样本克隆** — 上传 3–10 秒干净人声即可建档出声，无需训练
-- **微调训练** — LoRA / QLoRA 只训少量参数，配梯度检查点与混合精度，降低显存门槛
+- **微调训练** — LoRA / QLoRA 只训少量参数，配梯度检查点与混合精度，降低显存门槛；支持一次上传多段录音（最多合并 32 段），自动切片与 ASR 素材审核，审核未通过会明确提示并可选择是否继续训练；默认需要 NVIDIA CUDA，没有可用 N 卡时可在训练页显式勾选「允许 CPU 训练」（默认关闭、需确认、速度很慢）
+- **导出模型分型** — 导出时可选 `.adrvoice`（可训练源模型，可再训练、回滚、再导出）或 `.adrmodel`（分发式模型：权重加密 + 作者署名，导入后不可训练、不可再导出，允许删除）
+- **多线程下载与耗时预估** — 内置多线程断点续传下载器，线程数 1–16（默认 4，首次下载强制选择）；模型下载与训练均显示速度与预计剩余时间
 - **中文语速与风格预设** — `speed_factor` 调速，`style_presets` 提供关键词风格组合；
   情感输入通道尚未实现，风格预设只影响采样与语速（见「已知限制」）
 - **局域网 API** — GSV api_v2 / v3、OpenAI `/v1`、ADR 原生 `/api/adr/v1` 四套协议面
 - **N.E.K.O 对接** — provider 选 GPT-SoVITS，地址填 `http://127.0.0.1:9881` 即可
 - **离线文档** — 控制台内置离线文档中心，中英双语，断网可读
-- **桌面端开箱即用** — Tauri 2 壳内置便携 Python 运行时、预热与系统托盘
+- **桌面端开箱即用** — Tauri 2 壳内置便携 Python 运行时、预热与系统托盘；启动器内置环境诊断与版本介绍，并提供设备检测脚本 `scripts/ADRstudio设备检查 check-device.bat`
 
 ## 三个控制台与独立设置页
 
@@ -45,16 +47,16 @@ ADR（Audio Disentangled Reconstruction）是运行在**你自己电脑上**的�
 | `/easy` | `adr/server/static/easy.html` | 第一次使用 | 选声音 → 输入文字 → 试听，三步完成，零参数 |
 | `/pro` | `adr/server/static/pro.html` | 训练、调参、管模型 | 总览、声音克隆、语音合成、模型库 |
 | `/call` | `adr/server/static/call.html` | 接入其他软件 | 双端点调试、参数说明、生成 cURL / Python / JS 代码 |
-| `/settings` | `adr/server/static/settings.html` | 设定全局默认值 | 合成默认值、声音与模型、界面、高级、关于 |
+| `/settings` | `adr/server/static/settings.html` | 设定全局默认值 | 合成默认值、声音与模型、界面、训练与下载、高级、关于 |
 
 `/` 是索引页（`index.html`），只做入口，不参与合成。四个页面顶栏都支持中英文与主题切换，
 并有「文档」按钮直达文档中心。
 
 **桌面壳怎么进**：首次启动依次经过条款页 → 三步首启向导 → 预热页（设置本机账号密码并登录，
 下载底模压缩包后解压、加载引擎，解压后约 4.35 GB）→ 启动器。账号仅用于解锁本机控制台，
-口令以 PBKDF2 派生后存在数据目录 `.local_account`，明文不落盘；首个密码不能使用内置默认口令，
-忘记可在预热页登录框「忘记密码」重置。启动器左侧栏是引擎状态、「使用文档」与维护入口（文档在窗口内以抽屉渲染本地
-Markdown，不调用系统程序），右侧是三张控制台卡片、状态区与快捷跳转条（专业台子页 / 全局设置 /
+口令以 PBKDF2 派生后存在数据目录 `.local_account`，明文不落盘；首个密码不能使用内置默认口令（未创建账号前不再接受 `Adr12345@` 登录），
+连续 5 次输错锁定 60 秒；忘记密码时可在预热页重置（需输入当前密码，确已遗忘则手动删除数据目录下的 `.local_account` 后重启）。每个版本第一次进入启动器时会弹出一次「当前版本介绍」（含版本动画、更新亮点与已知问题），点「开始使用」或关闭即可。启动器左侧栏是引擎状态、「使用文档」与维护入口（文档在窗口内以抽屉渲染本地
+Markdown，不调用系统程序；维护区包含「市场」（暂未开放，点击提示敬请期待）、「环境诊断」「快速自检」「重启引擎」「日志目录」「检查更新」「问题反馈」），右侧是三张控制台卡片、状态区与快捷跳转条（专业台子页 / 全局设置 /
 对外调用）；卡片会拉起本地服务并跳转路由。源码 / 服务形态没有登录页，直接打开 `http://127.0.0.1:9881/easy`。
 
 设置页写入的是**控制台前端默认值**，落盘为数据目录下的 `settings.json`，通过
@@ -104,10 +106,11 @@ Markdown，不调用系统程序），右侧是三张控制台卡片、状态区
    | GPU 旧卡版（cu126） | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | GTX 10 系、MX150/250/350、P106/P104/P102、V100 等 Pascal/Volta/Maxwell 老卡 |
 
    三个包共用同一 AppId，可原地升级覆盖，底模与声音档案保留；安装器会自动清理上一套运行库，
-   避免不同 CUDA 通道混装。向导首页会写明当前包型与适配显卡。
+   避免不同 CUDA 通道混装。向导首页会写明当前包型与适配显卡。不确定选哪个包时，可运行
+   `scripts\ADRstudio设备检查 check-device.bat` 查看本机显卡、驱动版本与推荐安装包。
 2. 双击安装，按向导接受许可协议（per-user 安装，无需管理员权限）。
 3. 首次启动同意使用条款，完成首启向导；预热页设置本机账号密码并登录（不能沿用内置默认口令），
-   等待下载底模压缩包、解压（约 4.35 GB）并加载引擎，随后进入启动器；预热完成后即可完全离线运行。
+   等待下载底模压缩包（显示速度与预计剩余时间，支持断点续传）、解压（约 4.35 GB）并加载引擎，随后进入启动器；预热完成后即可完全离线运行。
 
 批量部署可用静默安装：`ADR-Studio-1.3.2-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
@@ -135,6 +138,7 @@ python -m adr.server --agree-terms   # 默认 127.0.0.1:9881
 | `adr clone --ref <wav> --text <文本>` | 单句克隆推理 |
 | `adr model list / download / info` | 预训练模型管理 |
 | `adr doctor [--fix]` | 环境与数据体检 |
+| `scripts\ADRstudio设备检查 check-device.bat` | Windows 设备检测：显卡、驱动、包型与推荐安装包 |
 
 ### 方式三：Docker
 
@@ -224,7 +228,7 @@ provider 选 **GPT-SoVITS**，API 地址填 `http://127.0.0.1:9881`，刷新音�
 
 | 功能 | NVIDIA CUDA | AMD / Intel GPU（Windows） | 纯 CPU |
 | --- | --- | --- | --- |
-| 微调训练（s2 / s1） | 全功能，4 GB 配方实测 | 不支持 | 不支持 |
+| 微调训练（s2 / s1） | 全功能，4 GB 配方实测 | 需勾选「允许 CPU 训练」（默认关闭，很慢） | 需勾选「允许 CPU 训练」（默认关闭，很慢） |
 | 数据准备（切片 / ASR / 特征） | 支持 | 仅切片 + ASR 可跑 | 可跑，较慢，有缓存 |
 | 推理合成（整段 / 流式） | 支持，峰值约 1410 MB | 走 CPU 路径 | 支持，短文本 RTF 约 1.9x |
 | 声纹门禁 | 支持 | 支持（纯 CPU 实现） | 支持 |
@@ -254,7 +258,11 @@ ADR/
 # 开发依赖与全量测试；必须带 --basetemp（Windows 默认临时目录可能 PermissionError）
 pip install -e ".[dev]"
 python -m pytest --basetemp=.pytest_tmp
+python -m pytest --run-slow --basetemp=.pytest_tmp          # 额外跑慢速性能回归
+python -m pytest tests/integration -m integration --run-integration --basetemp=.pytest_tmp  # 真实 HTTP 集成冒烟
 ```
+
+> 默认安全口径：`settings.json` 的导出需密码（`security.protect_export`）默认开启，旧配置读取时自动升级；桌面壳 `shell.json` 中的 API Key 在 Windows 下使用 DPAPI 加密落盘；控制台内部导航的 key 通过 URL 片段传递并在读取后立即从地址栏清除。
 
 - 控制台前端是纯静态页面，位于 `adr/server/static/`（`index/easy/pro/call/settings.html`
   加 `i18n*.js`），由 `register_pages` 挂到服务根；没有 Node 构建步骤
@@ -283,10 +291,11 @@ npm run build    # tauri build
   不产生情感。1.3.0 范围只保留语速可调
 - **v3 兼容面无任务队列**：逐句串行合成，`overrides.media_type` 被忽略，binary 帧恒为 WAV
 - **流式非 wav 格式**：`ogg` / `aac` / `raw` 流式是每块独立容器，不能直接顺序拼成单流
-- **训练需要 NVIDIA CUDA**：AMD / Intel 与纯 CPU 只能做推理与数据准备
+- **训练默认需要 NVIDIA CUDA**：AMD / Intel 与纯 CPU 机器默认禁用训练；确有需要可在训练页勾选「允许 CPU 训练」并确认（默认关闭，速度很慢），或在设置页「训练与下载」长期开启
 - **首次合成有冷启动**：引擎加载约数十秒，之后为流式秒级响应
 - **端口冲突**：9881 被占用时用 `-p` 换端口；桌面端在启动器填 0 可自动回退
-- **beta 阶段**：尚未正式发布，接口与行为仍可能变化
+- **本地音频路径访问**：v2 的 `ref_audio_path` 为兼容 N.E.K.O 默认接受本机绝对路径；公网/多租户部署请设置 `ADR_TTS_AUDIO_ROOTS` 限制可读目录（未设置且启用 API Key 时启动日志会告警）
+- **版本说明**：当前正式版为 `1.3.2`；后续接口与行为变更会写入发布说明
 
 启动失败、显存不足、合成异常、训练中断、401/413/429、文档中心为空等问题，先看
 [docs/troubleshooting.md](docs/troubleshooting.md)；使用流程与设置说明见

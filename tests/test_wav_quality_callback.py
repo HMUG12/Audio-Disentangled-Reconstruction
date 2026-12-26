@@ -6,7 +6,6 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import numpy as np
-import pytest
 import torch
 
 from adr.data.pipeline import TrainSample
@@ -196,7 +195,6 @@ def test_wav_quality_f0_extraction_handles_silence():
 
 def test_wav_quality_f0_metrics_in_computation(tmp_path):
     """_compute_wav_metrics 应返回 F0 指标 (如果有 waveform)。"""
-    import numpy as np
     ds = make_dataset(20)
     model = make_small_model()
     cb = WavQualityCallback(

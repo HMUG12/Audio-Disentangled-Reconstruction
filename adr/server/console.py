@@ -129,6 +129,36 @@ def _gpu_stats() -> dict | None:
         return None
 
 
+def _cuda_probe() -> bool:
+    """是否真的有可执行的 NVIDIA CUDA (允许导入 torch; 慢路径, 放线程池调)。"""
+    try:
+        import torch  # noqa: F401
+        from adr.core.device import cuda_callable
+        return bool(cuda_callable())
+    except Exception:
+        return False
+
+
+def _cpu_train_allowed() -> bool:
+    """设置里是否允许 CPU 训练 (settings.train.allow_cpu, 默认 False)。"""
+    try:
+        from adr.core import settings_store
+        return bool(settings_store.get_settings()["train"]["allow_cpu"])
+    except Exception:
+        return False
+
+
+def _cuda_available_soft() -> bool | None:
+    """stats 用: torch 未导入时返回 None (未知, 不抢预热导入锁); 已导入则实测。"""
+    try:
+        if "torch" not in sys.modules:
+            return None
+        from adr.core.device import cuda_callable
+        return bool(cuda_callable())
+    except Exception:
+        return False
+
+
 def _ram_stats() -> dict | None:
     try:
         if sys.platform == "win32":
@@ -295,6 +325,8 @@ def _collect_stats() -> dict:
     from adr.models import gsv_engine
     return {
         "gpu": _gpu_stats(),
+        # 训练页 CPU 训练提示用: True=有可用 N 卡 / False=没有 / None=未知(torch 未导入)
+        "cuda_available": _cuda_available_soft(),
         "cpu": _cpu_percent(),
         "ram": _ram_stats(),
         "disk": _disk_stats(),
@@ -627,6 +659,7 @@ def _train_snapshot() -> dict:
             # 上次训练异常中断 (壳/sidecar 崩溃) — 前端提示一次后回执清除
             "interrupted": bool(_train.get("interrupted", False)),
             "note": _train.get("note", ""),
+            "cpu_train": bool(_train.get("cpu_train", False)),
         }
     entries = _gate_entries(snap["exp"]) if snap["exp"] else []
     base = next((e for e in entries if e.get("kind") == "zero_shot"), None)
@@ -635,7 +668,37 @@ def _train_snapshot() -> dict:
     snap["best_sim"] = max((e["sim"] for e in scored if "sim" in e), default=None)
     snap["gate_curve"] = [{"epoch": e.get("epoch"), "sim": e.get("sim")}
                           for e in scored]
+    snap["eta_sec"], snap["progress"] = _train_eta(snap)
     return snap
+
+
+def _train_eta(snap: dict) -> tuple[float | None, float | None]:
+    """训练剩余时间预估: 按 s2 权重 (每轮一个 _e*.pth) 的写盘间隔外推。
+
+    返回 (eta_sec, progress_percent); 首轮尚未出现权重间隔时 eta 为 None。
+    仅在 training 的 s2 阶段有意义 — 其余阶段/状态返回 (None, progress)。
+    """
+    exp, epochs = snap.get("exp") or "", int(snap.get("epochs") or 0)
+    if not exp or epochs <= 0:
+        return None, None
+    try:
+        wdir = GSV_DIR / "SoVITS_weights_v2"
+        ws = sorted(wdir.glob(f"{exp}_e*.pth"), key=lambda p: p.stat().st_mtime)
+        done = min(len(ws), epochs)
+        if done <= 0:
+            return None, None
+        times = [p.stat().st_mtime for p in ws][:epochs]
+        progress = round(done / epochs * 100.0, 1)
+        if snap.get("state") != "running":
+            return None, progress if snap.get("state") == "done" else None
+        gaps = [b - a for a, b in zip(times, times[1:]) if b > a]
+        if not gaps:
+            return None, progress
+        avg = sum(gaps) / len(gaps)
+        remain = max(0, epochs - done)
+        return round(avg * remain, 1), progress
+    except Exception:  # noqa: BLE001 - 预估失败不影响训练状态返回
+        return None, None
 
 
 def _win_descendants(root_pid: int) -> list[int]:
@@ -1130,8 +1193,12 @@ def _resume_exp_name(base: str) -> tuple[str, int]:
 _TRAIN_MAX_AUDIO_FILES = 32   # 一次训练最多合并多少段上传录音
 
 
-def _prepare_train(body: TrainStartReq) -> dict:
-    """无锁校验并构造训练参数 (音频/脚本/档案), 供直接启动或入队复用。"""
+def _prepare_train(body: TrainStartReq, allow_cpu: bool = False) -> dict:
+    """无锁校验并构造训练参数 (音频/脚本/档案), 供直接启动或入队复用。
+
+    ``allow_cpu=True`` (无可用 NVIDIA 且用户已在设置里允许 CPU 训练) 时
+    追加 ``--allow-cpu-train``, 由 gsv_finetune 放开 CPU 训练并关闭半精度。
+    """
     raw_paths: list[str] = []
     for p in (body.audio_paths or []):
         if isinstance(p, str) and p.strip() and p not in raw_paths:
@@ -1179,8 +1246,24 @@ def _prepare_train(body: TrainStartReq) -> dict:
         if not rv.get("vits_weights"):
             raise HTTPException(
                 400, f"档案「{body.resume_from}」无微调权重, 无法续训 (先完成一次普通微调)")
+        if rv.get("locked"):
+            raise HTTPException(
+                400, f"档案「{body.resume_from}」是分发式锁定模型"
+                     f" (作者: {rv.get('author') or '未署名'}), 不可续训")
         # 续训走独立实验名: 否则与上一轮权重同名, 门禁曲线会停在上一轮
         exp, resume_round = _resume_exp_name(exp)
+    if bind_voice and not body.resume_from:
+        # 分发式锁定模型不可作为训练后绑定目标 (自动新建的不存在档案照常允许)
+        try:
+            from adr.models.voice_library import load_voice as _lv
+            _bm = _lv(bind_voice)
+            if _bm.get("locked"):
+                raise HTTPException(
+                    400, f"档案「{bind_voice}」是分发式锁定模型, 不可作为训练绑定目标")
+        except HTTPException:
+            raise
+        except Exception:  # noqa: BLE001 - 档案不存在 = 训练完自动新建, 允许
+            pass
 
     cmd = [sys.executable, "-u", str(script), *[str(a) for a in audios],
            "--exp", exp, "--s2-epochs", str(epochs),
@@ -1194,11 +1277,13 @@ def _prepare_train(body: TrainStartReq) -> dict:
         cmd += ["--resume-from", f"voice:{body.resume_from}"]
     if body.allow_material_reject:
         cmd += ["--allow-material-reject"]
+    if allow_cpu:
+        cmd += ["--allow-cpu-train"]
 
     return {"audio": audio, "audios": audios, "exp": exp, "epochs": epochs,
             "recipe": recipe, "bind_voice": bind_voice,
             "gate_on": bool(body.gate_on), "cmd": cmd,
-            "resume_round": resume_round}
+            "resume_round": resume_round, "cpu_train": bool(allow_cpu)}
 
 
 def _train_log_dir() -> Path:
@@ -1319,11 +1404,15 @@ def _spawn_train(prep: dict) -> str | None:
                       stage="准备中", bind_voice=prep["bind_voice"],
                       degraded=None, run_id=run_id, reader=reader,
                       audio_warning="", resume_round=prep.get("resume_round", 0),
+                      cpu_train=bool(prep.get("cpu_train", False)),
                       log_file=str(run_log) if run_log else "",
                       interrupted=False, note="")
         _train["logs"].clear()
         # S4/S6: 不把上传音频绝对路径/音色名写进日志环, 只留可判定的启动标记
         _train["logs"].append("[CMD] gsv_finetune.py 已启动 (音频/音色参数已脱敏)")
+        if prep.get("cpu_train"):
+            _train["logs"].append(
+                "[cpu] 本轮以 CPU 模式训练 (未检测到可用 NVIDIA 显卡), 速度会明显偏慢")
         if prep.get("resume_round"):
             _train["logs"].append(
                 f"[resume] 本轮续训使用独立实验 {exp} (第 {prep['resume_round']} 次), "
@@ -1414,7 +1503,16 @@ def _requeue_train_after_busy(item: dict, err: str) -> None:
 
 @router.post("/train/start", summary="启动声音克隆微调 (忙碌时入队)")
 async def train_start(body: TrainStartReq):
-    prep = _prepare_train(body)   # 无锁: 音频/脚本/档案校验
+    # CPU 训练默认关闭: 没有可用 NVIDIA 显卡且用户未显式允许时, 直接拦下
+    # (前端也会禁用并提示, 这里兜底防绕过页面直接调接口)。
+    # 顺序: 先走参数/音频/档案校验 (返回更具体的错误), 再判设备门禁。
+    cuda_ok = await asyncio.to_thread(_cuda_probe)
+    allow_cpu = (not cuda_ok) and _cpu_train_allowed()
+    prep = _prepare_train(body, allow_cpu=allow_cpu)   # 无锁: 音频/脚本/档案校验
+    if not cuda_ok and not allow_cpu:
+        raise HTTPException(
+            400, "未检测到可用的 NVIDIA 显卡: 如需使用 CPU 训练, 请先在训练页 "
+                 "勾选「允许 CPU 训练」并确认后重试 (CPU 训练速度很慢)")
     global _train_queue_seq
     with _train_lock:
         # 2026-12-06: 合成与训练共用显存 — 有合成在跑/排队时直接拒绝 (而不是
@@ -1435,6 +1533,7 @@ async def train_start(body: TrainStartReq):
             item = {"id": f"q{_train_queue_seq}", "exp": prep["exp"],
                     "epochs": prep["epochs"], "recipe": prep["recipe"],
                     "bind_voice": prep["bind_voice"],
+                    "cpu_train": prep.get("cpu_train", False),
                     "created_at": time.time(),
                     "_prep": prep}   # 私有: 启动参数 (不进 status 输出)
             _train_queue.append(item)
@@ -1738,6 +1837,22 @@ def _profile_expire_locked() -> None:
         run_id=_profile_job["run_id"] + 1)
 
 
+def profile_busy(name: str) -> bool:
+    """该音色名是否正被后台训练/建档占用 (供删除档案做 409 保护)。"""
+    with _train_lock:
+        if _train["state"] in ("starting", "running") and (
+                _train.get("bind_voice") == name or _train.get("exp") == name):
+            return True
+        for it in _train_queue:
+            if it.get("bind_voice") == name or it.get("exp") == name:
+                return True
+    with _profile_lock:
+        _profile_expire_locked()
+        if _profile_job["state"] == "working" and _profile_job.get("name") == name:
+            return True
+    return False
+
+
 class ProfileCreateReq(BaseModel):
     name: str
     audio_path: str
@@ -1870,6 +1985,9 @@ async def models_list():
 _dl_lock = threading.Lock()
 _dl: dict = {"state": "idle", "proc": None, "name": "", "percent": None,
              "exit_code": None, "started_at": 0.0, "logs": deque(maxlen=200),
+             # 速度/剩余时间预估 (多线程下载器进度行解析; 未知为 None)
+             "speed_mbps": None, "eta_sec": None,
+             "downloaded_mb": None, "total_mb": None,
              # 批次132 修复: 每轮下载自增代号 — 取消后立刻重下时, 上一轮的
              # reader/watchdog 迟到收尾不得覆盖新一轮的状态 (旧实现会把
              # 正在下载的新任务误标成 failed, 且新 reader 因状态已变不再置 done)
@@ -1882,6 +2000,54 @@ def _dl_mine_locked(run_id: int) -> bool:
 
 
 _TQDM_RE = re.compile(r"(\d{1,3})%")
+# 新版多线程下载器进度行: "[dl] 42.3% 320.5/1024.0 MB 2.50 MB/s ETA 00:04:10"
+_DL_PCT_RE = re.compile(r"(\d{1,3}(?:\.\d+)?)%")
+_DL_SPEED_RE = re.compile(r"([\d.]+)\s*MB/s")
+_DL_ETA_RE = re.compile(r"ETA\s+(\d+(?::\d+){1,2})")
+_DL_MB_RE = re.compile(r"([\d.]+)/([\d.]+)\s*MB")
+
+
+def _dl_eta_to_sec(txt: str) -> int | None:
+    """'mm:ss' / 'h:mm:ss' → 秒。"""
+    try:
+        parts = [int(x) for x in txt.split(":")]
+    except (TypeError, ValueError):
+        return None
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    return None
+
+
+def _dl_parse_progress(line: str) -> dict:
+    """从下载日志行解析 {percent, speed_mbps, eta_sec, downloaded_mb, total_mb}。"""
+    out: dict = {}
+    m = _DL_PCT_RE.search(line)
+    if m:
+        try:
+            out["percent"] = round(float(m.group(1)), 1)
+        except ValueError:
+            pass
+    m = _DL_SPEED_RE.search(line)
+    if m:
+        try:
+            out["speed_mbps"] = float(m.group(1))
+        except ValueError:
+            pass
+    m = _DL_ETA_RE.search(line)
+    if m:
+        sec = _dl_eta_to_sec(m.group(1))
+        if sec is not None:
+            out["eta_sec"] = sec
+    m = _DL_MB_RE.search(line)
+    if m:
+        try:
+            out["downloaded_mb"] = float(m.group(1))
+            out["total_mb"] = float(m.group(2))
+        except ValueError:
+            pass
+    return out
 # 批次100 (P2-05): 下载超时看门狗 — 镜像停滞/DNS 挂起时自动放弃,
 # 不再让「正在下载」永久占位 (ADR_MODEL_DL_TIMEOUT 秒, 默认 30 分钟)。
 MODEL_DL_TIMEOUT = _parse_timeout(
@@ -1920,9 +2086,11 @@ def _dl_reader(proc: subprocess.Popen, run_id: int) -> None:
                 if not _dl_mine_locked(run_id):
                     continue   # 旧一轮: 不污染新一轮的日志/进度
                 _dl["logs"].append(line)
-                m = _TQDM_RE.search(line)
-                if m:
-                    _dl["percent"] = int(m.group(1))
+                _dl.update(_dl_parse_progress(line))
+                if _dl["percent"] is None:
+                    m = _TQDM_RE.search(line)
+                    if m:
+                        _dl["percent"] = int(m.group(1))
         rc = proc.wait()
     except Exception:
         # F9: 管道异常时也必须落地终态, 否则下载面板永远 downloading
@@ -1948,7 +2116,7 @@ class ModelDownloadReq(BaseModel):
 
 @router.post("/models/download", summary="后台下载预训练模型")
 async def models_download(body: ModelDownloadReq):
-    from adr.models.hub import PRETRAINED_REGISTRY, get_hub
+    from adr.models.hub import PRETRAINED_REGISTRY, download_urls, get_hub
     if body.name not in PRETRAINED_REGISTRY:
         raise HTTPException(404, f"未知模型: {body.name}")
     if get_hub().is_downloaded(body.name) and not body.force:
@@ -1956,8 +2124,21 @@ async def models_download(body: ModelDownloadReq):
     with _dl_lock:
         if _dl["state"] == "downloading":
             raise HTTPException(409, "已有下载在进行")
-        cmd = [sys.executable, "-u", "-m", "adr.cli", "model", "download",
-               body.name]
+        info = PRETRAINED_REGISTRY[body.name]
+        target = get_hub().cache_dir / info.filename
+        try:
+            from adr.core import settings_store
+            threads = int(settings_store.get_settings()["download"]["threads"])
+        except Exception:  # noqa: BLE001 - 设置读不到按默认 4 路
+            threads = 4
+        # 直接以文件路径启动纯标准库下载器 (不 import adr → 不加载 torch),
+        # 点击下载后秒级出进度, 不再空等 CLI 启动几十秒
+        cmd = [sys.executable, "-u", str(REPO / "adr" / "core" / "downloader.py"),
+               "--name", body.name, "--dest", str(target),
+               "--sha256", info.sha256 or "", "--threads", str(threads),
+               "--size-mb", str(info.size_mb)]
+        for u in download_urls(info):
+            cmd += ["--url", u]
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1970,7 +2151,8 @@ async def models_download(body: ModelDownloadReq):
         run_id = _dl["run_id"] + 1
         _dl.update(state="downloading", proc=proc, name=body.name,
                    percent=None, exit_code=None, started_at=time.time(),
-                   run_id=run_id)
+                   speed_mbps=None, eta_sec=None,
+                   downloaded_mb=None, total_mb=None, run_id=run_id)
         _dl["logs"].clear()
     threading.Thread(target=_dl_reader, args=(proc, run_id), daemon=True).start()
     threading.Thread(target=_dl_watchdog, args=(proc, run_id), daemon=True).start()
@@ -1997,6 +2179,10 @@ async def models_download_status():
             "state": _dl["state"],
             "name": _dl["name"],
             "percent": _dl["percent"],
+            "speed_mbps": _dl["speed_mbps"],
+            "eta_sec": _dl["eta_sec"],
+            "downloaded_mb": _dl["downloaded_mb"],
+            "total_mb": _dl["total_mb"],
             "exit_code": _dl["exit_code"],
             "elapsed_sec": (round(time.time() - _dl["started_at"], 1)
                             if _dl["state"] == "downloading" else None),
@@ -2150,32 +2336,44 @@ def stop_background_procs() -> None:
 # ---------------------------------------------------------------------------
 
 def register_pages(app) -> None:
-    """把静态控制台页挂到服务根: / → index, /pro, /easy, /call, /settings。"""
+    """把静态控制台页挂到服务根: / → index, /pro, /easy, /call, /settings。
+
+    2026-12-20: 静态页/JS/CSS 一律 no-store。此前无缓存头, 覆盖安装升级后
+    WebView2 按 Last-Modified 启发式缓存直接命中旧 pro/easy.html/js (新版本
+    页面仍按旧 URL 加载), 用户看到的是没有多段上传/新功能的老界面。
+    """
+    _no_store = {"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"}
 
     @app.get("/", include_in_schema=False)
     async def _index():
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html",
+                            headers=_no_store)
 
     @app.get("/pro", include_in_schema=False)
     async def _pro():
-        return FileResponse(STATIC_DIR / "pro.html", media_type="text/html")
+        return FileResponse(STATIC_DIR / "pro.html", media_type="text/html",
+                            headers=_no_store)
 
     @app.get("/easy", include_in_schema=False)
     async def _easy():
-        return FileResponse(STATIC_DIR / "easy.html", media_type="text/html")
+        return FileResponse(STATIC_DIR / "easy.html", media_type="text/html",
+                            headers=_no_store)
 
     @app.get("/call", include_in_schema=False)
     async def _call():
-        return FileResponse(STATIC_DIR / "call.html", media_type="text/html")
+        return FileResponse(STATIC_DIR / "call.html", media_type="text/html",
+                            headers=_no_store)
 
     @app.get("/settings", include_in_schema=False)
     async def _settings():
-        return FileResponse(STATIC_DIR / "settings.html", media_type="text/html")
+        return FileResponse(STATIC_DIR / "settings.html", media_type="text/html",
+                            headers=_no_store)
 
     # 批次54: 控制台中英文切换运行时 (页面统一引用 /i18n.js, 同源不撞 CSP)
     @app.get("/i18n.js", include_in_schema=False)
     async def _i18n_js():
-        return FileResponse(STATIC_DIR / "i18n.js", media_type="application/javascript")
+        return FileResponse(STATIC_DIR / "i18n.js", media_type="application/javascript",
+                            headers=_no_store)
 
     # 批次54: 各页字典 /i18n-easy.js /i18n-pro.js /i18n-call.js /i18n-settings.js (白名单, 缺文件 404)
     @app.get("/i18n-{page}.js", include_in_schema=False)
@@ -2185,21 +2383,25 @@ def register_pages(app) -> None:
         f = STATIC_DIR / f"i18n-{page}.js"
         if not f.is_file():
             raise HTTPException(status_code=404)
-        return FileResponse(f, media_type="application/javascript")
+        return FileResponse(f, media_type="application/javascript",
+                            headers=_no_store)
 
     # UI 主题层运行时 (default/classic 双主题, 缺省 default; 页面 <head> 同步引用防闪烁)
     @app.get("/theme.js", include_in_schema=False)
     async def _theme_js():
-        return FileResponse(STATIC_DIR / "theme.js", media_type="application/javascript")
+        return FileResponse(STATIC_DIR / "theme.js", media_type="application/javascript",
+                            headers=_no_store)
 
     # 统一外壳层: 顶栏 / 全局导航 / 文档抽屉 (各页 </head> 前引用, 覆盖页面排版)
     @app.get("/app-shell.css", include_in_schema=False)
     async def _app_shell_css():
-        return FileResponse(STATIC_DIR / "app-shell.css", media_type="text/css")
+        return FileResponse(STATIC_DIR / "app-shell.css", media_type="text/css",
+                            headers=_no_store)
 
     @app.get("/app-shell.js", include_in_schema=False)
     async def _app_shell_js():
-        return FileResponse(STATIC_DIR / "app-shell.js", media_type="application/javascript")
+        return FileResponse(STATIC_DIR / "app-shell.js", media_type="application/javascript",
+                            headers=_no_store)
 
     # 界面音效 (与桌面壳 desktop/src/assets/sfx 同一套, 白名单防目录穿越)
     _sfx_names = ("enter", "ok", "err", "warn", "notify")
@@ -2211,4 +2413,4 @@ def register_pages(app) -> None:
         f = STATIC_DIR / "assets" / "sfx" / f"{name}.wav"
         if not f.is_file():
             raise HTTPException(status_code=404)
-        return FileResponse(f, media_type="audio/wav")
+        return FileResponse(f, media_type="audio/wav", headers=_no_store)

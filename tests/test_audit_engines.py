@@ -136,12 +136,21 @@ class _FakeOpener:
         return _FakeResp(self.data)
 
 
-def _patch_download_body(monkeypatch, body):
+def _patch_dl(monkeypatch, opener):
+    """把多层下载器 (adr.core.downloader) 的 HTTP 出口替换为假 opener。"""
+    from adr.core import downloader as _dl
     from adr.models import gsv_bootstrap
 
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "build_opener",
-                        lambda *a, **k: _FakeOpener(body))
+    monkeypatch.setattr(
+        gsv_bootstrap.urllib.request, "urlopen",
+        lambda req, timeout=60: opener.open(req, timeout=timeout))
+    monkeypatch.setattr(_dl, "_NO_PROXY_OPENER", opener)
+    monkeypatch.setattr(_dl, "_DIRECT_ONLY", False)
     monkeypatch.setattr(gsv_bootstrap.urllib.request, "getproxies", lambda: {})
+
+
+def _patch_download_body(monkeypatch, body):
+    _patch_dl(monkeypatch, _FakeOpener(body))
 
 
 def test_download_rejects_sha_mismatch_and_cleans_part(tmp_path, monkeypatch):
@@ -213,13 +222,12 @@ def test_download_resumes_from_part_with_range(tmp_path, monkeypatch):
             seen["range"] = req.get_header("Range")
             return _Resp206()
 
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "build_opener",
-                        lambda *a, **k: _Opener())
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "getproxies", lambda: {})
+    _patch_dl(monkeypatch, _Opener())
     dest = tmp_path / "m.zip"
     gsv_bootstrap._download("http://x", dest,
                             sha256=hashlib.sha256(body).hexdigest())
-    assert seen["range"] == f"bytes={len(prefix)}-"
+    assert seen["range"] in (f"bytes={len(prefix)}-",
+                             f"bytes={len(prefix)}-{len(body) - 1}")
     assert dest.read_bytes() == body
     assert not part.exists()
 
@@ -253,9 +261,7 @@ def test_download_416_discards_part_and_restarts(tmp_path, monkeypatch):
                 raise urllib.error.HTTPError("http://x", 416, "range", {}, None)
             return _FakeResp(body)
 
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "build_opener",
-                        lambda *a, **k: _Opener())
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "getproxies", lambda: {})
+    _patch_dl(monkeypatch, _Opener())
     dest = tmp_path / "m.zip"
     gsv_bootstrap._download("http://x", dest)
     assert dest.read_bytes() == body
@@ -273,8 +279,7 @@ def test_download_keeps_part_on_network_error(tmp_path, monkeypatch):
         def open(self, req, timeout=60):
             raise OSError("net down")
 
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "build_opener",
-                        lambda *a, **k: _BoomOpener())
+    _patch_dl(monkeypatch, _BoomOpener())
     with pytest.raises(OSError):
         gsv_bootstrap._download("http://x", tmp_path / "m.zip")
     assert part.read_bytes() == b"xyz"

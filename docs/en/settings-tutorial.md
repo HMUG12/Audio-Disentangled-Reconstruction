@@ -82,16 +82,18 @@ Authorization: Bearer YOUR_KEY
 | **Start with Windows** | Opens ADR automatically after login. | Enable if you use it daily; leave off to save boot time. |
 | **Download speed limit** | Caps download speed in MB/s. | Empty or 0 = unlimited; 5–20 if you do not want it to saturate your connection. |
 
+Model downloads use the built-in multi-threaded resumable downloader; the thread count (1–16, default 4) lives in the console settings page under **Training & Downloads**. The first download from the Pro model library forces you to pick it once (default 4); saving on this settings page also counts as the first-time choice. Downloads and training both show speed and estimated time remaining. Model-library downloads try the hf-mirror mirror first and fall back to the official source automatically; a stale, unreachable proxy in the environment is bypassed for a direct connection; progress appears within seconds of clicking download, failures show the reason, and a model row resets after cancel or failure.
+
 ### 1.6 Safety & Protection
 
 | Control | What it does | How to choose |
 | --- | --- | --- |
 | **Audit log** | Records upload, enrollment and synthesis events in `logs/audit.log`; no text or voiceprint plaintext. | Recommended on shared PCs. |
 | **Tag distributed WAV as AI-generated** | Writes an "AI generated" marker into exported WAV files; on by default. | Usually keep it on. |
-| **Password required to open Global Settings** | Asks for the local account password every time Settings opens. | Enable if others might change things; cannot be enabled while the default password is still in use. |
-| **Password required to export model packs** | Verifies the password on every model export. | Recommended when sharing models. |
+| **Password required to open Global Settings** | Asks for the local account password every time Settings opens. | Enable if others might change things; cannot be enabled until you have set your own local account password. |
+| **Password required to export model packs** | Verifies the password on every model export. | On by default; turn it off if you do not need password protection. |
 
-Both use the password from "Local account". Change the default password before enabling them.
+Both use the password from "Local account". The legacy built-in password is no longer accepted for sign-in, so set your own local password before enabling them.
 
 ### 1.7 Advanced
 
@@ -117,7 +119,7 @@ This page is for **troubleshooting**. Keep every item at its default unless you 
 | **Save account** | Applies the change. | Click after editing. |
 | **Sign out** | Signs out of the local account. | Use when someone else takes over the PC. |
 
-The password is stored encrypted on this machine only. The default account is `ADR` and the default password is `Adr12345@`; change it on first use.
+The password is stored on this machine only. The prefilled account is `ADR`, and you must set your own password on first use (the legacy built-in `Adr12345@` is no longer accepted for sign-in). Five wrong attempts lock sign-in for 60 seconds; resetting asks for the current password, or you can manually delete `.local_account` in your data folder and restart if it is truly lost.
 
 ### 1.9 Data & Reset
 
@@ -161,7 +163,15 @@ Open "Settings" from the console, or jump from launcher → Global Settings → 
 | **Language** | Shows the current language; click "Switch language". | Applies immediately. |
 | **Preview in the beginner console** | Opens the beginner console. | Preview only; does not change settings. |
 
-### 2.4 Security / Advanced / About
+### 2.4 Training & Downloads
+
+| Control | What it does | How to choose |
+| --- | --- | --- |
+| **Allow CPU training** | Lets the training page run training on CPU when no usable NVIDIA GPU is available. | Off by default; while off the training page blocks the run with an explanation. Turn it on only if you have no NVIDIA card and must train here — CPU training is very slow (hours). |
+| **Download threads** | How many parallel segments model downloads use, 1–16, default 4. Supports resume after interruption. | Raise it to 8 or more on a fast connection. Saving here once counts as the first-time choice, so later downloads no longer ask. |
+| **Export author** | Default author name embedded in exported models (max 64 chars). | Use your name or usual handle; required for distribution models (`.adrmodel`), still editable in the export dialog. |
+
+### 2.5 Security / Advanced / About
 
 | Control | What it does |
 | --- | --- |
@@ -180,6 +190,8 @@ Open "Settings" from the console, or jump from launcher → Global Settings → 
 | Sound switches, both volumes | Immediately; no save needed. |
 | Theme, language | After Save; refresh any open console page. |
 | Synthesis defaults | After Save; applies to newly opened synthesis pages. |
+| Training & Downloads (CPU training switch, download threads, export author) | After Save; applies to the next download / training run / export immediately. |
+| Model download source and download limit (Download & Startup) | After Save; applies to the next model download (also read by the prewarm page). |
 | Engine, advanced, port, inference device | After Save, click "Restart engine". |
 | LAN access, API Key | After Save, restart the engine. |
 | Account password | Immediately after "Save account". |
@@ -205,9 +217,10 @@ Open "Settings" from the console, or jump from launcher → Global Settings → 
 
 ### 4.3 Base model downloads are slow
 
-1. Global Settings → Download & Startup → source "hf-mirror".
-2. Clear the speed limit if needed.
-3. Save and download again.
+1. Console Settings → Training & Downloads → raise **Download threads** to 8 or 12 (1–16, default 4).
+2. Global Settings → Download & Startup → source "hf-mirror".
+3. Clear the speed limit if needed.
+4. Save and download again; the page shows speed and estimated time remaining, and an interrupted download resumes where it stopped.
 
 ### 4.4 Reproduce the same voice take
 

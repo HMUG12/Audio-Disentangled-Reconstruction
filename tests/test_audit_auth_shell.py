@@ -143,7 +143,9 @@ def test_theme_js_is_exempt_unit():
 def test_shell_navigation_appends_key():
     sidecar = SIDECAR_RS.read_text(encoding="utf-8")
     assert "fn console_key_query()" in sidecar and "fn key_query(raw: &str)" in sidecar
-    assert "&api_key={enc}" in sidecar
+    # 安全复审 #2: key 走 URL 片段 (#adr_k=), 不再拼进查询串 (?api_key= 会进日志/Referer)
+    assert "#adr_k={enc}" in sidecar
+    assert "&api_key={enc}" not in sidecar
     cmds = COMMANDS_RS.read_text(encoding="utf-8")
     fn = cmds[cmds.index("async fn enter_console"):]
     fn = fn[: fn.index("\n}\n")]

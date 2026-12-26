@@ -72,14 +72,31 @@ class SpeechRequest(BaseModel):
     vits_weights: str | None = None
 
 
-def _openai_error(status: int, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status,
-                        content={"error": {"message": message,
-                                           "type": "invalid_request_error"}})
+def _error_type(status: int) -> str:
+    """HTTP 状态 → OpenAI 错误 type (复审 #9: 不再把所有错误都改写成
+    invalid_request_error, 客户端才能区分 5xx 重试 / 429 限流 / 4xx 参数错)。"""
+    if status in (401, 403):
+        return "authentication_error"
+    if status == 404:
+        return "not_found_error"
+    if status == 429:
+        return "rate_limit_error"
+    if status >= 500:
+        return "server_error"
+    return "invalid_request_error"
+
+
+def _openai_error(status: int, message: str, code: str | None = None,
+                  retry_after: str | None = None) -> JSONResponse:
+    err: dict = {"message": message, "type": _error_type(status)}
+    if code:
+        err["code"] = code
+    headers = {"Retry-After": retry_after} if retry_after else None
+    return JSONResponse(status_code=status, content={"error": err}, headers=headers)
 
 
 def _rewrite(resp: Response) -> Response:
-    """v2 风格错误 ({"message": ...}) → OpenAI 风格; 成功响应原样透传。"""
+    """v2 风格错误 ({"message", "code"}) → OpenAI 风格; 成功响应原样透传。"""
     if isinstance(resp, JSONResponse) and resp.status_code >= 400:
         try:
             detail = json.loads(resp.body)
@@ -88,7 +105,9 @@ def _rewrite(resp: Response) -> Response:
         msg = detail.get("message") or "request failed"
         if detail.get("Exception"):
             msg = f"{msg}: {detail['Exception']}"
-        return _openai_error(resp.status_code, msg)
+        # 503 engine_loading/busy 的 Retry-After 必须保留, 否则客户端无法退避重试
+        return _openai_error(resp.status_code, msg, detail.get("code"),
+                             resp.headers.get("retry-after"))
     return resp
 
 

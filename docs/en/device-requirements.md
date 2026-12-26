@@ -91,7 +91,7 @@ Basis:
 
 > The table combines measurements with dependency lower bounds; it is not per-card certification. What matters is that the workflow completes.
 
-For inference only, the CPU build needs no discrete GPU. An NVIDIA card and the VRAM tier above are required only when training on the same machine.
+For inference only, the CPU build needs no discrete GPU. An NVIDIA card and the VRAM tier above are required only when training on the same machine (without a usable NVIDIA card you can still tick and confirm **Allow CPU training** on the training page to train on CPU — off by default and very slow).
 
 ### Which installer to pick
 
@@ -107,12 +107,13 @@ The two GPU packages use different CUDA channels (cu130 / cu126); their wheels a
 
 - **Inference only**: the CPU build is enough and runs without a discrete GPU; with an NVIDIA card, switch to the GPU build (cu126 legacy for older cards) for faster synthesis.
 - **Train as well**: at least an NVIDIA 4 GB card with the 4 GB recipe (batch 1, clips ≤10 s); 8 GB and above can use the 8 GB recipe (batch 4) for better speed and stability.
-- **AMD / Intel GPU only**: do CPU inference and speaker verification locally; borrow an NVIDIA machine or cloud GPU for training, then export and copy back the `.adrvoice` package.
+- **AMD / Intel GPU only**: do CPU inference and speaker verification locally; prefer borrowing an NVIDIA machine or cloud GPU for training, then export and copy back the `.adrvoice` package. If you must train locally, tick and confirm **Allow CPU training** on the training page (off by default, very slow).
 - **Train on a cloud GPU, then copy back**: a voice profile is weights plus reference audio and moves across machines; import the exported `.adrvoice` locally and no GPU is needed on the local machine.
 
 ## 6. Verify this machine
 
 - From source: `python -m adr.cli check` prints the device capability tier (for example "Full features (NVIDIA CUDA)").
-- Desktop app: **Pro console → Overview → one-click diagnostics**; fixable items offer **Fix issues automatically**.
+- Device check script: run `scripts/ADRstudio设备检查 check-device.bat` (Windows batch file under `scripts/` in the source tree or install folder; GBK encoded). It reports the GPU model, driver version, current package (CPU / cu130 / cu126), and recommended installer type without starting the app.
+- Desktop app: in the launcher, open **Maintenance → Environment diagnostics** in the left rail and click **Run diagnostics**. Fixable items offer **Fix issues automatically**, and you can copy the full report. If the GPU compatibility item reports an old driver (`found version 11060`) or “CUDA kernel execution failed … driver too old or mismatched for CUDA”, update the NVIDIA driver as described above—no need to reinstall the app.
 - API: `GET http://127.0.0.1:9881/api/adr/v1/health`; check whether `engine_stage` reaches `ready`. The stages are `queued → importing → downloading → loading → kernel → ready`, and `failed` on error.
 - GPU: `nvidia-smi` must print the model, VRAM and driver version for the CUDA path to be usable. If the GPU compatibility item reports an old driver (`found version 11060`), update the NVIDIA driver as described above—no need to reinstall the app.

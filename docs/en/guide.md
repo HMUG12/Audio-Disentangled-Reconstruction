@@ -24,8 +24,8 @@ On the very first launch you will see:
 
 1. **Terms of use** — you must accept before the engine starts.
 2. **Setup wizard (3 steps)** — local account, device/performance, storage and privacy. “Use defaults” skips the details.
-3. **Prewarm page** — downloads the ~2 GB base model and loads the engine. Progress and stage are shown; the launcher appears only when both are done.
-4. **Launcher** — three console cards, a quick-jump bar (Pro tabs / global settings / external API), and a **Docs** entry in the left rail.
+3. **Prewarm page** — downloads the ~2 GB base model and loads the engine. Progress, speed, estimated time remaining and stage are shown, and an interrupted download resumes where it stopped. The launcher appears only when both are done.
+4. **Launcher** — three console cards, a quick-jump bar (Pro tabs / global settings / external API), and a **Docs** entry in the left rail. The first time you enter a new version, a one-time version introduction pops up (version animation, release highlights, and known issues); click **Get started** or close it. The **Maintenance** section in the left rail contains **Market** (not available yet — clicking shows a coming-soon notice), **Environment diagnostics**, **Quick self-check**, **Restart engine**, **Logs folder**, **Check for updates**, and **Feedback**.
 
 Prewarm normally happens once. After that, ADR runs entirely offline.
 
@@ -34,11 +34,11 @@ Prewarm normally happens once. After that, ADR runs entirely offline.
 The account belongs to this computer only. It does not connect to any server:
 
 - Default username: `ADR`
-- Default password: `Adr12345@`
+- You must set your own password on first use (at least 6 characters); the legacy built-in password `Adr12345@` is no longer accepted for sign-in
 
-You can change it during setup or later in **Launcher → Settings → Local account** (password at least 6 characters). Only a PBKDF2-derived value is stored, in `.local_account` inside your data folder. The plaintext password is never written to disk.
+You can change it during setup or later in **Launcher → Settings → Local account**. Only a PBKDF2-derived value is stored, in `.local_account` inside your data folder. The plaintext password is never written to disk. Five consecutive wrong attempts lock sign-in for 60 seconds.
 
-Sign-in only unlocks the local UI. It is unrelated to any cloud account. If you forget the password, deleting `.local_account` resets it; voice profiles are unaffected.
+Sign-in only unlocks the local UI. It is unrelated to any cloud account. To reset a forgotten password, use the reset flow on the prewarm page (it asks for the current password); if the password is truly lost, delete `.local_account` in your data folder and restart. Voice profiles are unaffected.
 
 > Source installs, `server.bat`, and Docker deployments have no sign-in page — they expose the HTTP API directly.
 
@@ -110,9 +110,11 @@ There are three equivalent routes:
 
 ### Export, import, rollback
 
-- **Export package** creates a `.adrvoice` file containing the reference audio, bound weights, and metadata. Use it for backup or moving to another computer.
-- **Import package** accepts `.adrvoice` or `.zip`. It asks before overwriting an existing profile, and asks again if the weights are shared with another profile.
-- **Roll back** restores the previous weight version; the current version is pushed into history first, so you can step back repeatedly.
+- **Export package** is available in Easy and Pro. Pick a type and fill in the author name (prefilled from Settings → Export author, editable on export):
+  - **Trainable source model (`.adrvoice`)**: reference audio + bound weights + metadata. Can be trained further, rolled back and exported again. Use it for backup or moving to another computer.
+  - **Distribution model (`.adrmodel`)**: encrypted weights with an author signature and integrity check, intended for sharing with others. Once imported the profile is **locked**: it shows 🔒 and the author in lists, **cannot be trained, continued or rolled back, and cannot be exported again**, but can be deleted.
+- **Import package** accepts `.adrvoice`, `.adrmodel` or `.zip`. It asks before overwriting an existing profile, and asks again if the weights are shared with another profile. A locked profile cannot be used for continued training or weight binding; the API rejects it as well.
+- **Roll back** restores the previous weight version; the current version is pushed into history first, so you can step back repeatedly (not available for locked profiles).
 - A voice package contains a voice model. **Only share it with people you trust.**
 
 ---
@@ -123,9 +125,11 @@ Training is in **Pro → Voice cloning**.
 
 ### Before you start
 
-- Training **requires an NVIDIA CUDA GPU**. AMD, Intel, and CPU-only machines can synthesize but cannot train. You can train on another NVIDIA machine or cloud GPU and copy the `.adrvoice` package back.
+- Training **requires an NVIDIA CUDA GPU by default**. Without a usable NVIDIA card the training page shows an **Allow CPU training** notice: it is off by default and starting training is blocked with an explanation; ticking it and confirming the “very slow” warning switches to CPU training (no half-precision, usually hours). When you can borrow an NVIDIA machine or cloud GPU, training there and importing the package is still recommended; CPU training lets you complete the flow on this machine if needed.
+- The **Allow CPU training** choice is remembered after ticking it on the training page, and can also be changed in Settings → Training & Downloads.
 - 4 GB of VRAM is the minimum; 8 GB is more comfortable. Close games, hardware-accelerated browsers, and other TTS services first.
-- Upload a clean recording. ADR slices and transcribes it automatically.
+- Upload clean recordings. ADR slices and transcribes them automatically. You can pick several recordings at once (up to **32 files** merged per training run, 500 MB per upload, formats `wav / mp3 / flac / m4a / ogg`), or append more in batches; if you no longer want the selected files, click **✕ Clear selected recordings** and start over.
+- Before training, slices go through ASR review. If there are too few usable slices (by default at least 2 slices and at least 10 seconds of valid audio in total), the run is marked **Material rejected** rather than failed. Prefer a clean single-speaker recording of 1 minute or more with little background music; if you believe the review is overly strict, tick **Continue training even if the material check fails (not recommended)** in the training panel — however, with zero usable slices the run is still rejected even when ticked.
 
 ### Parameters
 
@@ -136,11 +140,14 @@ Training is in **Pro → Voice cloning**.
 | VRAM recipe | `8GB+` (batch 4, faster) or `4GB` (batch 1, clips ≤10 s) |
 | Bind after training | Auto-create a profile (recommended), do not bind, or bind to an existing profile |
 | Quality gate | On by default; stops when similarity reaches 0.80 to avoid overfitting |
+| Continue if material check fails | Off by default; when ticked, training continues even if ASR review fails, and results may be worse |
+| Allow CPU training | Only shown when no usable NVIDIA GPU is detected; off by default. Tick and confirm to train on CPU (very slow) |
 
 ### What to watch
 
 - **State / best similarity / zero-shot baseline** — tells you whether training actually beat the untrained voice.
 - **Similarity curve** — one score per epoch, with the 0.80 target line.
+- **Progress and ETA** — the UI estimates progress and time remaining from weight-checkpoint intervals (for example `ETA 00:12:30`); on CPU or slow cards the number grows noticeably.
 - **Training log** — failures are usually explained in plain text.
 
 Stop cancels both training and the quality gate. Outputs go to `output/`; logs go to the data folder's `logs/`.
@@ -148,6 +155,8 @@ Stop cancels both training and the quality gate. Outputs go to `output/`; logs g
 > While training or synthesis is running, the desktop shell **blocks** **Restart engine / Factory reset / Install update / Retry prewarm** — these actions end the training process and lose progress. Stop training in the console or wait for synthesis to finish first.
 
 Common failure causes: out of VRAM, recording too short or silent, disk full, a second training run already active (HTTP 409), or missing training scripts in an incomplete installation. See [Troubleshooting](troubleshooting.md).
+
+**Material rejected** (too few usable slices from ASR review) is distinct from a training failure: the status shows “Rejected”. Prefer cleaner, longer single-speaker recordings; if you still want to proceed, tick **Continue training even if the material check fails (not recommended)**, but at least one usable slice is always required. When merging several recordings, use **✕ Clear selected recordings** if a file was picked by mistake.
 
 If a training process crashes, is killed, or the PC loses power, the next start marks the unfinished run as “interrupted”, shows a one-time notice, and reaps any leftover process. Existing profiles and weights are unaffected; check the logs as prompted and train again.
 
@@ -247,6 +256,14 @@ Settings use **left-side pages**: one category at a time, with the right pane sc
 
 These values are **shared by every console and every request**. For example, setting a default voice means callers that omit `profile` get that voice.
 
+The console settings page (`/settings`, reachable from any console) also has a **Training & Downloads** card; its three settings apply to the next download / training run / export right after saving:
+
+| Setting | Effect |
+| --- | --- |
+| Allow CPU training | Off by default; once on, the CPU training option on the training page is usable when no NVIDIA GPU is available (same switch as the training-page tick) |
+| Download threads | 1–16, default 4; segmented multi-thread model download with resume support. The first download from the Pro model library forces you to choose once (cancelling postpones the download); saving here also counts as the first-time choice |
+| Export author | Default author name embedded in exported models (max 64 chars); required for distribution models, editable in the export dialog |
+
 ### Temporary values (console parameters)
 
 Parameters in Easy, Pro, and Call — speed, seed, format, language, splitting, `top_k`, the profile selected for this request — apply **only to that synthesis or training run**. They are not written back to settings and do not affect later requests.
@@ -295,7 +312,8 @@ tts_cache/          synthesis cache
 
 | Method | What it preserves | Best for |
 | --- | --- | --- |
-| Export `.adrvoice` | One profile's reference audio, weights, metadata | Moving to another computer, sharing with yourself |
+| Export `.adrvoice` | One profile's reference audio, weights, metadata (trainable source) | Moving to another computer, sharing with yourself |
+| Export `.adrmodel` | One profile as a distribution model (encrypted weights + author), locked after import | Sharing with others without allowing re-training or re-export |
 | Copy the whole data folder | All profiles, uploads, logs, cache, account | Full migration or machine backup |
 | Copy only `data/voices/` | All voice profiles | Keeping voices without logs/cache |
 
@@ -305,7 +323,7 @@ Close ADR before copying; training or synthesis may be writing files.
 
 1. Install the same version (CPU / GPU cu130 / GPU cu126 as appropriate).
 2. Launch once, accept the terms, complete the account step, and let prewarm finish.
-3. Close ADR. Copy `data/voices/` from the old machine into the new data folder, or import each `.adrvoice` package.
+3. Close ADR. Copy `data/voices/` from the old machine into the new data folder, or import each `.adrvoice` / `.adrmodel` package.
 4. Start ADR again. Profiles appear in the voice list and in `/api/adr/v1/profiles`.
 
 Notes:

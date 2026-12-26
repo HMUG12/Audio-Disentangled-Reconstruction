@@ -89,6 +89,15 @@ foreach ($gate in @("check_versions.py", "check_compliance.py")) {
   if ($LASTEXITCODE -ne 0) { throw "$gate failed - 修复后再打包" }
 }
 
+# 复审 #5: 打包门禁必须包含测试 (此前无 pytest, 坏提交可直接出安装包)
+if (-not $DryRun) {
+  Write-Host "[build_installer] gate: pytest (全量)" -ForegroundColor Cyan
+  & $py -m pytest -q
+  if ($LASTEXITCODE -ne 0) { throw "pytest failed - 修复后再打包" }
+} else {
+  Write-Warning "DryRun: 跳过 pytest 门禁 (真打包会先跑全量单测)"
+}
+
 $checkArgs = @((Join-Path $PSScriptRoot "check_runtime.py"),
                "--runtime", (Join-Path $root "build\$rtDirName"))
 if ($isGpu) { $checkArgs += "--allow-cuda" }

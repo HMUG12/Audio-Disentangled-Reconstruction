@@ -3,7 +3,7 @@ import pyzipper
 from pathlib import Path
 import time
 
-ROOT = Path(r'E:\新创意构思\新建文件夹\ADR')
+ROOT = Path(__file__).resolve().parent.parent
 ZIP = ROOT / 'segments.zip'
 OUT = ROOT / 'data' / 'opencpop'
 OUT.mkdir(parents=True, exist_ok=True)

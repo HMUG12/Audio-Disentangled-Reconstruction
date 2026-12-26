@@ -4,7 +4,6 @@ import soundfile as sf
 import numpy as np
 import pytest
 
-from adr.models.voice_library import list_voices, load_voice, save_voice
 
 
 def _mk_wav(tmp_path, name="ref.wav"):
@@ -179,3 +178,157 @@ def test_voice_history_old_meta_compat(tmp_path, monkeypatch):
     ref = _mk_wav(tmp_path)
     vl.save_voice("老档", ref)
     assert vl.voice_history("老档") == []
+
+
+# ============================================================
+# 损坏/残缺档案扫描与删除 (坏模型可管理/清理)
+# ============================================================
+
+
+def test_inspect_voices_classifies_broken(tmp_path, monkeypatch):
+    """inspect_voices: 好档案进 valid, 残缺目录按原因进 broken; 隐藏/临时目录忽略。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+    ref = _mk_wav(tmp_path)
+    vl.save_voice("好档", ref)
+
+    d = vd / "无信息"
+    d.mkdir(); (d / "ref.wav").write_bytes(b"x")
+    d = vd / "坏信息"
+    d.mkdir(); (d / "ref.wav").write_bytes(b"x")
+    (d / "meta.json").write_text("{not json", encoding="utf-8")
+    d = vd / "缺录音"
+    d.mkdir(); (d / "meta.json").write_text("{}", encoding="utf-8")
+    d = vd / "非对象"
+    d.mkdir(); (d / "ref.wav").write_bytes(b"x")
+    (d / "meta.json").write_text("[]", encoding="utf-8")
+    (vd / ".hidden").mkdir()
+    (vd / "_sweep_tmp1").mkdir()
+    (vd / "stray.txt").write_text("x", encoding="utf-8")
+
+    res = vl.inspect_voices()
+    assert res["valid"] == ["好档"]
+    assert {b["name"]: b["reason"] for b in res["broken"]} == {
+        "无信息": "missing_meta",
+        "坏信息": "meta_corrupt",
+        "缺录音": "missing_ref",
+        "非对象": "meta_corrupt",
+    }
+    # list_voices 保持旧口径 (只按文件存在过滤, 不解析内容)
+    lv = vl.list_voices()
+    assert "好档" in lv and "无信息" not in lv and "缺录音" not in lv
+
+
+def test_delete_voice_basic_and_errors(tmp_path, monkeypatch):
+    """delete_voice: 可删好档案与损坏目录; 非法名/不存在报错。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+    ref = _mk_wav(tmp_path)
+    vl.save_voice("好档", ref)
+    (vd / "残缺").mkdir(); (vd / "残缺" / "ref.wav").write_bytes(b"x")
+
+    res = vl.delete_voice("残缺")
+    assert res == {"deleted": "残缺", "removed_weights": [], "kept_weights": []}
+    assert not (vd / "残缺").exists()
+    assert "残缺" not in vl.list_voices()
+
+    res = vl.delete_voice("好档")
+    assert res["deleted"] == "好档"
+    assert not (vd / "好档").exists()
+    assert vl.list_voices() == []
+
+    with pytest.raises(FileNotFoundError):
+        vl.delete_voice("好档")
+    with pytest.raises(ValueError):
+        vl.delete_voice("..")
+    with pytest.raises(ValueError):
+        vl.delete_voice("CON")
+
+
+def test_delete_voice_weights_rules(tmp_path, monkeypatch):
+    """delete_weights: 独占权重删除; 共用/预训练底模/缺失保留并标原因。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    wdir = tmp_path / "weights"; wdir.mkdir()
+    pre = tmp_path / "pretrained_models"; pre.mkdir()
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+    monkeypatch.setattr(vl, "_weight_roots", lambda: [wdir, pre])
+    ref = _mk_wav(tmp_path)
+    (wdir / "own.pth").write_bytes(b"1")
+    (wdir / "shared.pth").write_bytes(b"1")
+    (pre / "base.pth").write_bytes(b"1")
+
+    vl.save_voice("甲", ref, t2s_weights=str(wdir / "own.pth"),
+                  vits_weights=str(wdir / "shared.pth"))
+    vl.save_voice("乙", ref, vits_weights=str(wdir / "shared.pth"))
+    res = vl.delete_voice("甲", delete_weights=True)
+    assert res["deleted"] == "甲"
+    assert res["removed_weights"] == ["own.pth"]
+    assert res["kept_weights"] == [{"name": "shared.pth", "reason": "shared"}]
+    assert not (wdir / "own.pth").exists()
+    assert (wdir / "shared.pth").exists()
+    assert not (vd / "甲").exists() and (vd / "乙").exists()
+
+    vl.save_voice("丙", ref, t2s_weights=str(pre / "base.pth"),
+                  vits_weights=str(wdir / "ghost.pth"))
+    res = vl.delete_voice("丙", delete_weights=True)
+    assert res["removed_weights"] == []
+    assert {k["name"]: k["reason"] for k in res["kept_weights"]} == {
+        "base.pth": "protected", "ghost.pth": "missing"}
+    assert (pre / "base.pth").exists()
+
+    # 还有其它档案 (丁) 引用 shared.pth → 删乙时保留
+    vl.save_voice("丁", ref, vits_weights=str(wdir / "shared.pth"))
+    res = vl.delete_voice("乙", delete_weights=True)
+    assert res["kept_weights"] == [{"name": "shared.pth", "reason": "shared"}]
+    assert (wdir / "shared.pth").exists()
+
+
+def test_delete_voice_cleans_sibling_checkpoints(tmp_path, monkeypatch):
+    """删权重时一并清理同一轮训练的旧 epoch 检查点; 其它前缀/共用检查点保留。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    wdir = tmp_path / "weights"; wdir.mkdir()
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+    monkeypatch.setattr(vl, "_weight_roots", lambda: [wdir])
+    ref = _mk_wav(tmp_path)
+    for fn in ("H_e1_s25.pth", "H_e2_s50.pth", "H_e3_s75.pth",
+               "H2_e1_s25.pth", "K_e1_s25.pth"):
+        (wdir / fn).write_bytes(b"1")
+    vl.save_voice("H", ref, vits_weights=str(wdir / "H_e3_s75.pth"))
+    vl.save_voice("K", ref, vits_weights=str(wdir / "K_e1_s25.pth"))
+
+    res = vl.delete_voice("H", delete_weights=True)
+    assert sorted(res["removed_weights"]) == ["H_e1_s25.pth", "H_e2_s50.pth", "H_e3_s75.pth"]
+    assert res["kept_weights"] == []
+    assert not any((wdir / f).exists() for f in ("H_e1_s25.pth", "H_e2_s50.pth", "H_e3_s75.pth"))
+    assert (wdir / "H2_e1_s25.pth").exists() and (wdir / "K_e1_s25.pth").exists()
+
+    # 其它档案引用的旧检查点 (shared) 保留, 独占检查点照常清理
+    (wdir / "A_e1_s25.pth").write_bytes(b"1")
+    (wdir / "A_e2_s50.pth").write_bytes(b"1")
+    vl.save_voice("A", ref, vits_weights=str(wdir / "A_e2_s50.pth"))
+    vl.save_voice("B", ref, vits_weights=str(wdir / "A_e1_s25.pth"))
+    res = vl.delete_voice("A", delete_weights=True)
+    assert res["removed_weights"] == ["A_e2_s50.pth"]
+    assert res["kept_weights"] == [{"name": "A_e1_s25.pth", "reason": "shared"}]
+    assert (wdir / "A_e1_s25.pth").exists() and not (wdir / "A_e2_s50.pth").exists()
+
+
+def test_save_failure_cleans_new_dir(tmp_path, monkeypatch):
+    """新建档案中途失败不留残缺目录 (此前残留目录既看不到也删不掉)。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+
+    def boom(src, dst):
+        dst.write_bytes(b"partial")
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(vl, "_materialize_ref", boom)
+    with pytest.raises(RuntimeError):
+        vl.save_voice("半成品", _mk_wav(tmp_path))
+    assert not (vd / "半成品").exists()
+    assert vl.inspect_voices()["broken"] == []

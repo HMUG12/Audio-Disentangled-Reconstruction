@@ -24,6 +24,32 @@ def pytest_addoption(parser):
         default=False,
         help="运行所有耗时 > 5s 的测试",
     )
+    parser.addoption(
+        "--run-integration",
+        action="store_true",
+        default=False,
+        help="运行需真实服务/引擎/外部依赖的集成测试",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """复审 #12: 真正消费 --run-slow / --run-integration / --run-asr。
+
+    带 slow / integration / asr marker 的用例默认跳过, 显式传对应开关才运行。
+    """
+    skip_slow = not config.getoption("--run-slow")
+    skip_integ = not config.getoption("--run-integration")
+    skip_asr = not config.getoption("--run-asr")
+    if not (skip_slow or skip_integ or skip_asr):
+        return
+    for item in items:
+        if skip_slow and item.get_closest_marker("slow"):
+            item.add_marker(pytest.mark.skip(reason="slow: 需 --run-slow"))
+        if skip_integ and item.get_closest_marker("integration"):
+            item.add_marker(pytest.mark.skip(reason="integration: 需 --run-integration"))
+        if skip_asr and (item.get_closest_marker("asr")
+                         or item.get_closest_marker("slow_asr")):
+            item.add_marker(pytest.mark.skip(reason="asr: 需 --run-asr"))
 
 
 # 会话首次隔离时快照分块键的原始环境, 之后用于复位被直写污染的值

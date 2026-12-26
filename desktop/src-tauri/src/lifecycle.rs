@@ -299,7 +299,7 @@ fn prewarm_flow_inner(app: AppHandle) {
         eval_prewarm(&window, "failed", "服务启动失败, 请检查 Python 环境后重试");
         return;
     };
-    let base = state.base_url.lock().unwrap().clone().unwrap_or_default();
+    let base = state.base_url.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
 
     // 守护线程: 服务常驻, launcher 的 pro/easy 走秒进通道
     let h = app.clone();
@@ -316,7 +316,7 @@ fn prewarm_flow_inner(app: AppHandle) {
             return;
         }
         // 服务被接管 (用户重试/另起控制台) → 本流程让位
-        if state.base_url.lock().unwrap().as_deref() != Some(base.as_str()) {
+        if state.base_url.lock().unwrap_or_else(|e| e.into_inner()).as_deref() != Some(base.as_str()) {
             return;
         }
         match fetch_engine_stage_info(&base) {
@@ -368,7 +368,7 @@ fn prewarm_flow_inner(app: AppHandle) {
             if SHUTTING_DOWN.load(Ordering::Relaxed) {
                 return;
             }
-            if state.base_url.lock().unwrap().as_deref() != Some(base.as_str()) {
+            if state.base_url.lock().unwrap_or_else(|e| e.into_inner()).as_deref() != Some(base.as_str()) {
                 return;
             }
             if terms_agreed_flag() {
@@ -387,7 +387,7 @@ fn prewarm_flow_inner(app: AppHandle) {
             if SHUTTING_DOWN.load(Ordering::Relaxed) {
                 return;
             }
-            if state.base_url.lock().unwrap().as_deref() != Some(base.as_str()) {
+            if state.base_url.lock().unwrap_or_else(|e| e.into_inner()).as_deref() != Some(base.as_str()) {
                 return;
             }
             if account::logged_in() {
@@ -460,7 +460,7 @@ pub(crate) fn supervise(app: AppHandle, mode: String, mut child: Child, mut star
         }
         let _ = child.kill();
         state.pid.store(0, Ordering::Relaxed);
-        *state.base_url.lock().unwrap() = None;
+        *state.base_url.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // 不变式 (批次37): pid 清零 → Stopped (随后 start_and_wait 内转 Starting)
         state.set_phase(Phase::Stopped);
 
@@ -539,7 +539,7 @@ pub(crate) fn kill_current(state: &State<ServerState>) {
                          可能遗留孤儿, 下次启动由收编逻辑处理"),
         };
         proc_log("kill", &note);
-        *state.base_url.lock().unwrap() = None;
+        *state.base_url.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // 不变式 (批次37): pid 清零 → Stopped
         state.set_phase(Phase::Stopped);
     }
