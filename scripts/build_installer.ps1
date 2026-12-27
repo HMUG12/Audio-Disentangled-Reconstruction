@@ -12,6 +12,7 @@
 #   powershell -File scripts\build_installer.ps1              # CPU 包
 #   powershell -File scripts\build_installer.ps1 -Gpu         # GPU 包 (cu130)
 #   powershell -File scripts\build_installer.ps1 -LegacyGpu   # GPU 旧卡包 (cu126)
+#   powershell -File scripts\build_installer.ps1 -Gpu -Preview  # 预览版 (默认即 Preview, 当前 1.3.2-Preview)
 #   powershell -File scripts\build_installer.ps1 -DryRun      # 只跑门禁 + 前置预检 (批次70)
 # Output:
 #   desktop\src-tauri\target\release\bundle\inno\
@@ -26,15 +27,26 @@ param(
     # 批次70 (Q2): 干跑 — 只验版本/合规门禁与前置 (ISCC / tauri CLI / runtime),
     # 不编译不签名; 门禁必须过 (硬失败), 前置缺失仅 WARN。成功结尾输出 DRY RUN OK。
     [switch]$DryRun,
-    # 命名规则 (2026-11-15): 默认一律打 <base>-beta.<自 v<base> 起的提交数> 包;
-    # 只有明确宣布正式版时才传 -Official 去掉后缀。
+    # 仅允许与 -DryRun 同用: 跳过耗时的 runtime 全量体检 (测试里只验门禁/不编译时使用;
+    # 真打包永远执行 check_runtime, 不能被跳过)
+    [switch]$SkipRuntimeCheck,
+    # 当前为预览通道: 默认（或显式 -Preview）打 <base>-Preview（如 1.3.2-Preview）;
+    # 只有明确宣布正式版时才传 -Official 去掉预览后缀。
+    [switch]$Preview,
     [switch]$Official,
-    # 显式指定测试构建号 (如 -Beta 100 → 1.3.2-beta.100); 0 = 按 git 提交数自动算
+    # [兼容旧流程] 显式指定测试构建号 (如 -Beta 100 → 1.3.2-beta.100)
     [int]$Beta = 0
 )
 $ErrorActionPreference = "Stop"
 if ($Gpu -and $LegacyGpu) {
   throw "-Gpu 与 -LegacyGpu 不能同时使用: 二选一 (cu130 新卡 / cu126 旧卡)"
+}
+$modeCount = 0
+if ($Preview) { $modeCount++ }
+if ($Official) { $modeCount++ }
+if ($Beta -gt 0) { $modeCount++ }
+if ($modeCount -gt 1) {
+  throw "-Preview / -Official / -Beta 互斥, 只能选一个"
 }
 $isGpu = $Gpu -or $LegacyGpu
 
@@ -61,17 +73,19 @@ if (-not (Test-Path $iscc)) {
 $rtDirName = if ($LegacyGpu) { "runtime-gpu-cu126" }
              elseif ($Gpu) { "runtime-gpu" }
              else { "runtime-cpu" }
+$rtRoot = Join-Path $root "build\$rtDirName"
 $rtPy = Join-Path $root "build\$rtDirName\python\python.exe"
 if (Test-Path $rtPy) { $py = $rtPy } else { $py = "python" }
 if ((-not (Test-Path $rtPy)) -and $DryRun) {
   Write-Warning "DryRun: $rtDirName runtime python not found - 门禁用系统 python ($py)"
 }
 
-# 命名规则 (2026-11-15): 版本面由 git 提交数自动打标 (1.3.2-beta.N),
-# 幂等; -Official 时才回退正式版号。必须在 check_versions 之前跑。
+# 版本面 (2026-12): 默认预览版 <base>-Preview (当前即 1.3.2-Preview),
+# -Official 回退正式版号, -Beta N 仅兼容旧测试包。必须在 check_versions 之前跑。
 $stampArgs = @((Join-Path $PSScriptRoot "stamp_beta_version.py"))
 if ($Official) { $stampArgs += "--official" }
-if ($Beta -gt 0) { $stampArgs += @("--beta", "$Beta") }
+elseif ($Beta -gt 0) { $stampArgs += @("--beta", "$Beta") }
+else { $stampArgs += "--preview" }
 # 干跑只报告、不落盘: 否则 -DryRun 会把版本面改成 git 提交数, 悄悄冲掉
 # 显式构建号 (如 1.3.2-beta.100 → beta.85)。
 if ($DryRun) { $stampArgs += "--dry-run" }
@@ -90,22 +104,95 @@ foreach ($gate in @("check_versions.py", "check_compliance.py")) {
 }
 
 # 复审 #5: 打包门禁必须包含测试 (此前无 pytest, 坏提交可直接出安装包)
+# 注意: runtime python 是分发运行时装, 不含 pytest; 单测必须用开发机 python。
 if (-not $DryRun) {
-  Write-Host "[build_installer] gate: pytest (全量)" -ForegroundColor Cyan
-  & $py -m pytest -q
-  if ($LASTEXITCODE -ne 0) { throw "pytest failed - 修复后再打包" }
+  $devPy = $null
+  $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+  if ($pyCmd) { $devPy = $pyCmd.Source }
+  if (-not $devPy) { throw "pytest 门禁需要开发机 python (PATH 中未找到 python)" }
+  & $devPy -m pytest --version 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "$devPy 未安装 pytest, 无法执行打包门禁" }
+  Write-Host "[build_installer] gate: pytest (全量, $devPy)" -ForegroundColor Cyan
+  # Windows 默认 temp 目录可能 PermissionError, 固定落到 build\_pytest_tmp;
+  # numba 默认用户缓存目录在受限环境会 PermissionError 无限重试, 固定到仓库 build 下
+  $pytestTmp = Join-Path $root "build\_pytest_tmp"
+  $numbaCache = Join-Path $root "build\_numba_cache"
+  New-Item -ItemType Directory -Force -Path $numbaCache | Out-Null
+  $oldNumbaCache = $env:NUMBA_CACHE_DIR
+  $env:NUMBA_CACHE_DIR = $numbaCache
+  Push-Location $root
+  try {
+    & $devPy -m pytest -q --basetemp="$pytestTmp"
+    $rcPytest = $LASTEXITCODE
+  } finally {
+    Pop-Location
+    $env:NUMBA_CACHE_DIR = $oldNumbaCache
+  }
+  if ($rcPytest -ne 0) { throw "pytest failed - 修复后再打包" }
 } else {
   Write-Warning "DryRun: 跳过 pytest 门禁 (真打包会先跑全量单测)"
 }
 
-$checkArgs = @((Join-Path $PSScriptRoot "check_runtime.py"),
-               "--runtime", (Join-Path $root "build\$rtDirName"))
-if ($isGpu) { $checkArgs += "--allow-cuda" }
-Write-Host "[build_installer] runtime check: $py $checkArgs" -ForegroundColor Cyan
-& $py @checkArgs
-if ($LASTEXITCODE -ne 0) {
-  if ($DryRun) { Write-Warning "DryRun: check_runtime 未通过 - 真打包会失败" }
-  else { throw "check_runtime failed - 修复 runtime 后再打包" }
+# 打包脚本原先只消费现有 runtime, 不同步仓库源码 → runtime 陈旧时旧代码原样进
+# 安装包 (1.3.2 三包曾整体漏掉最新修复)。这里按 build_runtime.ps1 Step5 同一
+# 口径刷新自有源码树/文档白名单/GSV 源码, 依赖与权重保持不动。
+if (-not $DryRun) {
+  $rtAbs = (Resolve-Path $rtRoot).Path
+  Write-Host "[build_installer] sync sources -> $rtDirName" -ForegroundColor Cyan
+  foreach ($tree in @("adr", "configs", "scripts")) {
+    robocopy (Join-Path $root $tree) (Join-Path $rtAbs $tree) /MIR /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "sync $tree failed ($LASTEXITCODE)" }
+  }
+  $docFiles = @(
+    "quickstart.md", "guide.md", "troubleshooting.md", "tts-api-spec.md",
+    "neko.md", "device-requirements.md", "settings-tutorial.md",
+    "en\quickstart.md", "en\guide.md", "en\troubleshooting.md",
+    "en\tts-api-spec.md", "en\neko.md", "en\device-requirements.md",
+    "en\settings-tutorial.md"
+  )
+  $docsDst = Join-Path $rtAbs "docs"
+  if (Test-Path $docsDst) { Remove-Item -Recurse -Force $docsDst }
+  foreach ($rel in $docFiles) {
+    $src = Join-Path (Join-Path $root "docs") $rel
+    if (-not (Test-Path $src)) { throw "doc missing: docs/$rel" }
+    $dst = Join-Path $docsDst $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+    Copy-Item $src $dst -Force
+  }
+  Copy-Item (Join-Path $root "README.md") (Join-Path $rtAbs "README.md") -Force
+  $gsvSrc = Join-Path $root "third_party\gpt_sovits"
+  $gsvDst = Join-Path $rtAbs "third_party\gpt_sovits"
+  robocopy $gsvSrc $gsvDst /E /NFL /NDL /NJH /NJS /NP `
+    /XD __pycache__ .git .github Docker docs logs output TEMP pretrained_models G2PWModel `
+        GPT_weights GPT_weights_v2 GPT_weights_v3 GPT_weightsSoVITS SoVITS_weights SoVITS_weights_v2 SoVITS_weights_v3 `
+        (Join-Path $gsvSrc "tools\asr\models") `
+    /XF *.pyc G2PWModel_1.1.zip | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "sync gpt_sovits failed ($LASTEXITCODE)" }
+  # 同步后清一次自有代码树字节码 (check_runtime 第 13 项要求零残留)
+  foreach ($tree in @("adr", "scripts", "third_party")) {
+    $t = Join-Path $rtAbs $tree
+    if (Test-Path $t) {
+      Get-ChildItem $t -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+      Get-ChildItem $t -Recurse -File -Filter "*.pyc" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+if ($SkipRuntimeCheck -and (-not $DryRun)) {
+  throw "-SkipRuntimeCheck 只能与 -DryRun 同用: 真打包必须执行 runtime 体检"
+}
+if ($SkipRuntimeCheck) {
+  Write-Warning "DryRun: -SkipRuntimeCheck 已指定, 跳过 runtime 体检 (真打包会执行)"
+} else {
+  $checkArgs = @((Join-Path $PSScriptRoot "check_runtime.py"),
+                 "--runtime", (Join-Path $root "build\$rtDirName"))
+  if ($isGpu) { $checkArgs += "--allow-cuda" }
+  Write-Host "[build_installer] runtime check: $py $checkArgs" -ForegroundColor Cyan
+  & $py @checkArgs
+  if ($LASTEXITCODE -ne 0) {
+    if ($DryRun) { Write-Warning "DryRun: check_runtime 未通过 - 真打包会失败" }
+    else { throw "check_runtime failed - 修复 runtime 后再打包" }
+  }
 }
 
 # 批次69 (Q1): 固定版本 Tauri CLI (desktop/package.json 钉死), 不再 npx @2 动态解析
@@ -118,7 +205,6 @@ if (-not (Test-Path $tauriCli)) {
 # 批次71 (复盘§二缺陷2): MAX_PATH 预检 — ISCC 编译期 (源侧) 与安装机写盘
 # (装机侧) 均受 260 字符限制, 相对路径时代实测 12 个文件超限 (最长 269)。
 # 阈值 250 (留 10 字符余量: 装机侧用户名长度不可控), 超限即拦并给中文报错。
-$rtRoot = Join-Path $root "build\$rtDirName"
 if (Test-Path $rtRoot) {
   $rtAbs = (Resolve-Path $rtRoot).Path
   # 装机侧前缀近似 (per-user 安装): 构建机用户名近似装机机用户名

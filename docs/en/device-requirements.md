@@ -1,6 +1,6 @@
 # Device Support and Minimum Requirements
 
-The current release is **1.3.2**. Three installers are published: `ADR-Studio-1.3.2-x64-setup.exe` (CPU), `ADR-Studio-1.3.2-x64-gpu-setup.exe` (GPU cu130) and `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` (GPU legacy cu126). This page lists supported systems, what each feature needs, and the minimum / recommended configuration.
+The current preview is **1.3.2-Preview** (preview channel; features and interfaces may still change). Three installers are published: `ADR-Studio-1.3.2-Preview-x64-setup.exe` (CPU), `ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe` (GPU cu130) and `ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe` (GPU legacy cu126). This page lists supported systems, what each feature needs, and the minimum / recommended configuration.
 
 ## 1. Supported systems
 

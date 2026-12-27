@@ -5,7 +5,7 @@
 
 | # | 声明 | 验证步骤 | 预期结果 |
 | --- | --- | --- | --- |
-| 1 | 可安装、可自检 | `python -c "import adr; print(adr.__version__)"`；`adr doctor` | `1.3.2-beta.<N>`（`<N>` 以实测输出为准）；doctor 无 FAIL（警告可 `--fix` 清理） |
+| 1 | 可安装、可自检 | `python -c "import adr; print(adr.__version__)"`；`adr doctor` | `1.3.2-Preview`（预览通道；以实测输出为准）；doctor 无 FAIL（警告可 `--fix` 清理） |
 | 2 | 测试套件全绿 | `python -m pytest --basetemp=<tmp> -p no:cacheprovider`；`pytest --collect-only` 应为 0 errors | 实测基线 **1182 passed + 8 skipped**（ASR / 慢速性能 / 集成用例默认跳过；`--run-asr` / `--run-slow` / `--run-integration` 开启） |
 | 3 | 桌面壳测试全绿 | `cd desktop/src-tauri; cargo test --locked` | **24 passed** |
 | 4 | 服务可启动 | `python -m adr.server` 后请求 `/api/adr/v1/health` | HTTP 200，含引擎阶段/就绪状态 |
@@ -18,12 +18,12 @@
 | 11 | 个人数据不入库 | `git ls-files data/ output/ "*.wav"` | 空（录音/档案/产物全部 ignore；`.gitignore` 头部原则：个人录音为生物特征数据，绝不入库） |
 | 12 | 局域网访问强制鉴权 | `python -m adr.server --addr 0.0.0.0`（不设 key） | 启动横幅打无鉴权安全警告；设置 `ADR_TTS_API_KEY` 后无 key 请求被拒 |
 | 13 | 安装包卫生 | `python scripts/check_runtime.py`（构建产物上） | exit 0：无根级裸 .pth、无个人数据面、无底模、CPU 包无 nvidia_* 库 |
-| 14 | 版本一致 | `python scripts/check_versions.py`（已覆盖 Docker 镜像 tag 与文档示例） | 全部版本面与 `adr/__init__.py` 一致（当前实测 `1.3.2`），exit 0 |
+| 14 | 版本一致 | `python scripts/check_versions.py`（已覆盖 Docker 镜像 tag 与文档示例） | 全部版本面与 `adr/__init__.py` 一致（当前实测 `1.3.2-Preview`），exit 0 |
 | 15 | 真实 HTTP 集成冒烟 | `python -m pytest -q tests/integration -m integration --run-integration --basetemp=<tmp>` | **4 passed**（控制台页面、健康/就绪探针、真实 WAV 合成、非法 ref_audio_path 400） |
 | 16 | 静态与安全检查 | `python -m ruff check adr scripts tests --select E9,F63,F7,F82`；CI `lint` / `security` job | 致命级 ruff 0 错误；bandit / pip-audit / RustSec 在 CI 阻断高危项 |
 | 17 | 性能基线可复现 | 启动服务后 `python scripts/bench_http.py --ref-fa <wav> --concurrency 1,2,4 --requests 20` | 输出各并发档位 p50/p95/p99 与错误数；p95 超 `--max-p95-ms` 时退出码 2 |
 
-> 版本号口径：唯一来源是 `adr/__init__.py` 的 `__version__`，`pyproject.toml` 与桌面壳同源同步。预发布构建号为 `<当前正式版>-beta.<N>`（如 `1.3.2-beta.12`），正式发版去掉 `-beta.N` 后缀回到 `1.3.2`；核对版本时以 `python -c "import adr; print(adr.__version__)"` 的实际输出为准，不要照抄本文档里的固定串。
+> 版本号口径：唯一来源是 `adr/__init__.py` 的 `__version__`，`pyproject.toml` 与桌面壳同源同步。当前预览通道版本为 `1.3.2-Preview`（Windows 数值版 `1.3.2.0`）；旧 `-beta.<N>` 构建号仅作历史兼容。正式发版去掉 `-Preview` 后缀回到 `1.3.2`；核对版本时以 `python -c "import adr; print(adr.__version__)"` 的实际输出为准，不要照抄本文档里的固定串。
 
 ## 评估口径说明（为何不是 PESQ/ESTOI）
 

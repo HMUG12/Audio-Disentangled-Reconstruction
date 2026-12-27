@@ -19,7 +19,7 @@
 ; 安装器按 runtime\BUILD_VARIANT.txt 判断换包并清理旧 python 树 (CPU/gpu/gpu-cu126)。
 
 #define MyAppName "ADR Studio"
-#define MyAppVersion "1.3.2"
+#define MyAppVersion "1.3.2-Preview"
 #define MyAppVersionNumeric "1.3.2.0"
 #define MyAppPublisher "未知之致"
 #define MyAppExe "adr-desktop.exe"

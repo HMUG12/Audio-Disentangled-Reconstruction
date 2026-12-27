@@ -10,13 +10,13 @@ If you just want to hear something quickly, read [Quick Start](quickstart.md) fi
 
 ### What happens after installation
 
-The Windows installers come in three variants. They share the same AppId, so you can upgrade or switch variants in place without losing voices or base models; the installer removes the previous runtime tree so CUDA libraries from different channels never mix.
+The current preview is **1.3.2-Preview** (preview channel; features and interfaces may still change and it is not recommended for production use). The Windows installers come in three variants. They share the same AppId, so you can upgrade or switch variants in place without losing voices or base models; the installer removes the previous runtime tree so CUDA libraries from different channels never mix.
 
 | Package | File name | Targets |
 | --- | --- | --- |
-| CPU | `ADR-Studio-1.3.2-x64-setup.exe` | No NVIDIA GPU; runs on any Windows PC |
-| GPU (cu130) | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | Turing and newer: RTX 20/30/40/50, GTX 16, T4, A10, A100, H100 |
-| GPU legacy (cu126) | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | Pascal/Volta/Maxwell: GTX 10 series, MX150/250/350, P106/P104/P102, V100 |
+| CPU | `ADR-Studio-1.3.2-Preview-x64-setup.exe` | No NVIDIA GPU; runs on any Windows PC |
+| GPU (cu130) | `ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe` | Turing and newer: RTX 20/30/40/50, GTX 16, T4, A10, A100, H100 |
+| GPU legacy (cu126) | `ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe` | Pascal/Volta/Maxwell: GTX 10 series, MX150/250/350, P106/P104/P102, V100 |
 
 The first wizard page states the package variant and the GPUs it targets. See [Quick Start](quickstart.md) for selection guidance.
 

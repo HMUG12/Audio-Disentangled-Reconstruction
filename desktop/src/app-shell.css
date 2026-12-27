@@ -62,14 +62,6 @@ body[data-adr-page] header.adr-topbar .logo small {
   font-size: 12px; font-weight: 500; color: var(--dim, var(--sub, #6b7c92));
   letter-spacing: 0;
 }
-body[data-adr-page] header.adr-topbar .adr-mark {
-  width: 30px; height: 30px; flex: none; border-radius: 9px;
-  display: grid; place-items: center;
-  background: linear-gradient(150deg, var(--brand, #5eaaf7), var(--brand-d, #2b6cb0));
-  box-shadow: 0 4px 10px rgba(43, 108, 176, .22);
-}
-body[data-adr-page] header.adr-topbar .adr-mark svg { width: 18px; height: 18px; stroke: #fff; }
-
 body[data-adr-page] .adr-topnav {
   display: flex; align-items: center; gap: 2px; margin-left: 18px;
 }
@@ -343,10 +335,6 @@ body[data-adr-page="index"] .hub {
 }
 .hub-top { display: flex; align-items: center; gap: 10px; margin-bottom: clamp(34px, 6vh, 60px); }
 .hub-brand { display: flex; align-items: center; gap: 11px; font-size: 17px; font-weight: 750; letter-spacing: .2px; }
-.hub-brand .adr-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: linear-gradient(150deg, var(--brand, #5eaaf7), var(--brand-d, #2b6cb0));
-  box-shadow: 0 6px 16px rgba(43, 108, 176, .24); }
-.hub-brand .adr-mark svg { width: 20px; height: 20px; stroke: #fff; }
 .hub-brand small { font-size: 12px; font-weight: 500; color: var(--dim, #8495ab); margin-left: 2px; }
 .hub-top .adr-topnav { margin-left: auto; }
 .hub-hero h1 {
@@ -418,24 +406,11 @@ body[data-adr-page="pro"] .curvewrap { border-radius: 12px; }
 body[data-adr-page="pro"] .log { border-radius: 10px; }
 
 /* ── launcher (桌面启动器) ───────────────────────────────────────────── */
-/* 启动器左栏品牌标 (布局/尺寸由 launcher.html 自带样式负责) */
+/* 启动器左栏品牌标 (纯文字 wordmark, 布局/尺寸由 launcher.html 自带样式负责) */
 body[data-adr-page="launcher"] .logo { display: flex; align-items: center; gap: 9px; }
-body[data-adr-page="launcher"] .logo .adr-mark {
-  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-  flex: none;
-  background: linear-gradient(150deg, var(--brand, #5eaaf7), #2b6cb0);
-  box-shadow: 0 8px 20px rgba(43, 108, 176, .24);
-}
-body[data-adr-page="launcher"] .logo .adr-mark svg { width: 19px; height: 19px; stroke: #fff; }
 
 /* ── prewarm (预热) ─────────────────────────────────────────────────── */
 body[data-adr-page="prewarm"] .logo { display: flex; align-items: center; gap: 11px; }
-body[data-adr-page="prewarm"] .logo .adr-mark {
-  width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center;
-  background: linear-gradient(150deg, var(--brand, #5eaaf7), #2b6cb0);
-  box-shadow: 0 8px 20px rgba(43, 108, 176, .24);
-}
-body[data-adr-page="prewarm"] .logo .adr-mark svg { width: 21px; height: 21px; stroke: #fff; }
 body[data-adr-page="prewarm"] .panel { gap: 10px; }
 body[data-adr-page="prewarm"] .step { padding: 14px 20px 14px 22px; border-radius: 14px; gap: 16px; }
 body[data-adr-page="prewarm"] .step h3 { font-size: 14.5px; }

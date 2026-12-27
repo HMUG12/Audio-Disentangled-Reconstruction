@@ -1,6 +1,6 @@
 # 设备适配与最低要求
 
-当前正式版为 **1.3.2**，发布三种安装包：`ADR-Studio-1.3.2-x64-setup.exe`（CPU）、`ADR-Studio-1.3.2-x64-gpu-setup.exe`（GPU cu130）、`ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe`（GPU 旧卡 cu126）。本文说明支持的系统、各功能对硬件的要求，以及最低 / 推荐配置。
+当前预览版本为 **1.3.2-Preview**（预览通道，功能与接口可能继续调整），发布三种安装包：`ADR-Studio-1.3.2-Preview-x64-setup.exe`（CPU）、`ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe`（GPU cu130）、`ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe`（GPU 旧卡 cu126）。本文说明支持的系统、各功能对硬件的要求，以及最低 / 推荐配置。
 
 ## 1. 支持的系统
 

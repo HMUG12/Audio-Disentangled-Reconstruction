@@ -8,9 +8,9 @@ Three Windows installers are available:
 
 | Package | File name | Use when |
 | --- | --- | --- |
-| **CPU** | `ADR-Studio-1.3.2-x64-setup.exe` | No NVIDIA GPU, or you are unsure |
-| **GPU (cu130)** | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | RTX 20/30/40/50, GTX 16, T4, A10, A100, H100 and newer |
-| **GPU legacy (cu126)** | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | GTX 10 series, MX150/250/350, P106/P104/P102, V100 and other Pascal/Volta/Maxwell cards |
+| **CPU** | `ADR-Studio-1.3.2-Preview-x64-setup.exe` | No NVIDIA GPU, or you are unsure |
+| **GPU (cu130)** | `ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe` | RTX 20/30/40/50, GTX 16, T4, A10, A100, H100 and newer |
+| **GPU legacy (cu126)** | `ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe` | GTX 10 series, MX150/250/350, P106/P104/P102, V100 and other Pascal/Volta/Maxwell cards |
 
 How to choose:
 
@@ -20,6 +20,8 @@ How to choose:
 - Not sure which to pick: run `scripts\ADRstudio设备检查 check-device.bat` from the source tree or install folder; it lists the GPU, driver version, current package, and recommended installer.
 
 All three packages share the same AppId, so you can switch between them in place. Your voice profiles and downloaded base models are preserved; the installer removes the previous Python runtime tree so CUDA libraries from different channels never mix. The first wizard page states which package you are installing and which GPUs it targets.
+
+> Current version: `1.3.2-Preview` (preview channel; features and interfaces may still change).
 
 1. Download the installer from the Releases page and verify its SHA256 against the published value.
 2. Run it. Installation is per-user and does not require administrator rights.

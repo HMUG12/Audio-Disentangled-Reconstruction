@@ -149,6 +149,7 @@
     color: var(--tbody); padding-right: 8px; user-select: text;
   }
   .tbody p { margin: 0 0 9px; }
+  .tbody .tmeta { color: var(--sub); font-size: 11.5px; }
   .tbody b { color: var(--strong); }
   .tbody .tno { color: var(--warn); }
   .tacts { display: flex; gap: 12px; justify-content: center; margin-top: 2px; }
@@ -444,7 +445,7 @@ try {
   sessionStorage.removeItem("adr.bootView");
 } catch (_) {}
 </script>
-  <div class="logo"><span class="adr-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-4M8 17V7M12 20V4M16 17V7M20 14v-4"/></svg></span>ADR <em>Studio</em></div>
+  <div class="logo">ADR <em>Studio</em></div>
   <div class="sub">引擎正在苏醒。等灯亮起来，我们一起进去。</div>
 
   <div class="pw-main">
@@ -493,12 +494,14 @@ try {
     <div class="tcard">
       <h2>使用条款与<em>声音安全告知</em></h2>
       <div class="tbody">
+        <p class="tmeta">协议版本 1.2 · 当前为预览版本（Preview），功能与接口可能继续调整</p>
         <p><b>1. 开源许可</b>：本软件按 GNU AGPL-3.0-only 授权发布，本地使用免费。修改本软件或以其对外提供网络服务，须遵守 AGPL 条款（包括以相同许可向使用者开放对应源代码）。</p>
         <p><b>2. 禁止行为</b>：<span class="tno">未经声音权利人明确授权，不得克隆、合成其声音</span>；不得将本软件用于诈骗、冒充他人、诽谤、伪造证据、侵犯隐私或其他违法违规用途。</p>
         <p><b>3. 责任边界</b>：您生成内容的具体用途由您自行决定并负责；因滥用本软件产生的法律后果由使用者承担。</p>
         <p><b>4. 声纹个人信息告知</b>：您上传或录制的语音样本属于个人敏感信息（含声纹特征）。样本仅在本地数据目录存储与处理，<b>全程不上传云端</b>；删除样本即删除对应声纹数据。</p>
         <p><b>5. 数据采集</b>：本版本默认不采集设备标识、不上报使用数据。</p>
-        <p><b>6. 同意生效</b>：点击「同意并继续」即表示您已阅读并接受上述条款。</p>
+        <p><b>6. 预览版本说明</b>：当前版本为预览版（版本号带 <code>-Preview</code> 后缀），功能、接口与行为可能继续调整，也可能存在缺陷；请勿用于生产或关键用途，并自行做好数据与模型备份。</p>
+        <p><b>7. 同意生效</b>：点击「同意并继续」即表示您已阅读并接受上述条款。</p>
       </div>
       <div class="tacts">
         <button id="btnAgree">同意并继续</button>

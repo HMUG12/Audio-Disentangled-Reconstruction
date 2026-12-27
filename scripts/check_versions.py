@@ -9,6 +9,7 @@
   5. desktop/package.json               version
   6. desktop/package-lock.json          顶层 version + packages[""].version
   7. scripts/installer/installer.iss    #define MyAppVersion + MyAppVersionNumeric
+                                        (Preview/正式 → X.Y.Z.0, 旧 -beta.N → X.Y.Z.N)
   8. desktop/src/launcher.html          about 弹窗 fallback 文案
   9. README.md                          安装包文件名 ADR-Studio-<ver>-x64
  10. docker/Dockerfile                  ARG ADR_VERSION
@@ -93,9 +94,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if f'#define MyAppVersion "{ver}"' not in _read("scripts/installer/installer.iss"):
         problems.append(f"installer.iss: MyAppVersion != {ver}")
-    # Windows 文件属性用的数值版 (beta 串不能进 exe 资源); 格式 X.Y.Z.N
-    if f'#define MyAppVersionNumeric "{ver}.' not in _read("scripts/installer/installer.iss"):
-        problems.append(f"installer.iss: MyAppVersionNumeric 未以 {ver}. 开头")
+    # Windows 文件属性用的数值版 (后缀不能进 exe 资源); 格式 X.Y.Z.N:
+    # Preview / 正式版 → X.Y.Z.0, 旧 -beta.N → X.Y.Z.N (与 stamp_beta_version.py 同口径)
+    mver = re.match(r"^(\d+\.\d+\.\d+)(?:-beta\.(\d+)|-Preview)?$", ver)
+    if not mver:
+        problems.append(f"pyproject version {ver} 不符合 X.Y.Z[-Preview|-beta.N] 规则")
+    else:
+        numeric_expected = f"{mver.group(1)}.{mver.group(2) or 0}"
+        if f'#define MyAppVersionNumeric "{numeric_expected}"' not in _read("scripts/installer/installer.iss"):
+            problems.append(
+                f"installer.iss: MyAppVersionNumeric != {numeric_expected}")
 
     if f'"version {ver}"' not in _read("desktop/src/launcher.html"):
         problems.append(f"launcher.html: about fallback 文案 != version {ver}")

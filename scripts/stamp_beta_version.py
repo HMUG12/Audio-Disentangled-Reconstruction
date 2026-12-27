@@ -1,11 +1,15 @@
-"""按「1.3.X-beta.<修次数>」统一版本面 (命名规则 2026-11-15 拍板)。
+"""统一预览版 / 正式版 / 历史测试构建的版本面。
 
-修次数 = 自 base tag (默认 v1.3.1) 起的提交数, 由 git 自动计算, 无需手工维护:
-    1.3.1-beta.92   # 92 = git rev-list --count v1.3.1..HEAD
-正式发布时 (用户明确指定) 用 --official 去掉后缀, 回到 1.3.1。
+命名规则:
+    预览版 (默认): 1.3.2-Preview   # 当前预览通道, 带 -Preview 后缀
+    正式版:        1.3.2           # 仅 --official 使用 (去掉后缀)
+    历史测试构建:  1.3.2-beta.92   # 兼容旧包, --beta N 或自动按 tag 提交数计算
+
+数值版 (Windows 文件属性) 不能带字母: Preview / 正式版 → X.Y.Z.0,
+旧 -beta.N → X.Y.Z.N。
 
 本脚本只改版本面, 不改任何行为; 幂等: 重复执行 (无新提交) 不产生 diff。
-改完必须紧跟 scripts/check_versions.py 校验 16 个面一致。
+改完必须紧跟 scripts/check_versions.py 校验 18 个面一致。
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BETA_RE = re.compile(r"^(?P<base>\d+\.\d+\.\d+)(?:-beta\.\d+)?$")
+BETA_RE = re.compile(r"^(?P<base>\d+\.\d+\.\d+)(?:-beta\.\d+|-Preview)?$")
 
 
 def _read(rel: str) -> str:
@@ -34,14 +38,6 @@ def _write(rel: str, text: str) -> bool:
     return True
 
 
-def _commits_since(tag: str) -> int:
-    out = subprocess.run(
-        ["git", "rev-list", "--count", f"{tag}..HEAD"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
-    )
-    return int(out.stdout.strip())
-
-
 def _replace(text: str, old: str, new: str, where: str) -> str:
     if old == new:
         return text
@@ -54,13 +50,16 @@ def _replace(text: str, old: str, new: str, where: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--official", action="store_true",
-                    help="去掉 -beta.N 后缀, 回到正式版号")
-    ap.add_argument("--base-tag", default="",
-                    help="基准 tag (默认 v<当前版本去掉 beta 后缀>)")
+                    help="去掉预览后缀, 回到正式版号 (如 1.3.2)")
+    ap.add_argument("--preview", action="store_true",
+                    help="打预览版号 <base>-Preview (未指定 --official/--beta 时的默认)")
     ap.add_argument("--beta", type=int, default=0,
-                    help="显式指定测试构建号 N (默认按 git 提交数自动计算)")
+                    help="[兼容旧流程] 显式指定测试构建号 N, 输出 <base>-beta.N")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
+    if sum(bool(x) for x in (args.official, args.preview, args.beta > 0)) > 1:
+        print("stamp: --official / --preview / --beta 互斥, 只能选一个", file=sys.stderr)
+        return 2
 
     cur = re.search(r'^version\s*=\s*"([^"]+)"', _read("pyproject.toml"), re.MULTILINE)
     if not cur:
@@ -72,7 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"stamp: 当前版本 {old_ver} 不符合 X.Y.Z[-beta.N] 规则", file=sys.stderr)
         return 2
     base = m.group("base")
-    tag = args.base_tag or f"v{base}"
 
     if args.official:
         # 正式版号不可重复发布: v<base> 已存在说明该版本已出过包 (改 base 忘升号时会撞车)
@@ -89,27 +87,18 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         n, src = 0, "正式版"
     elif args.beta > 0:
-        n, src = args.beta, "显式指定"
-    elif args.dry_run:
-        # 发版前 tag 尚未创建: 干跑只做校验, 不落盘, 按 0 处理即可
-        try:
-            n, src = _commits_since(tag), f"基准 {tag}"
-        except subprocess.CalledProcessError:
-            n, src = 0, f"基准 {tag} 未创建 (dry-run 容错)"
+        n, src = args.beta, "显式指定 (旧 beta 流程)"
     else:
-        # 基准 tag 未创建时 git rev-list 返回 128: 给出可操作提示, 不抛 traceback
-        try:
-            n, src = _commits_since(tag), f"基准 {tag}"
-        except subprocess.CalledProcessError:
-            print(
-                f"stamp: 基准 tag {tag} 不存在, 无法计算 beta 修次数; "
-                f"先打 tag, 或改用 --official (正式版) / --base-tag <已有 tag>",
-                file=sys.stderr,
-            )
-            return 2
-    new_ver = base if args.official else f"{base}-beta.{n}"
-    numeric = f"{base}.{n}"
-    print(f"stamp: {old_ver} -> {new_ver} (修次数 {n}, {src})")
+        # 默认即预览版: 不依赖 git tag, 直接统一为 <base>-Preview
+        n, src = 0, "预览版"
+
+    if args.official:
+        new_ver, numeric = base, f"{base}.0"
+    elif args.beta > 0:
+        new_ver, numeric = f"{base}-beta.{n}", f"{base}.{n}"
+    else:
+        new_ver, numeric = f"{base}-Preview", f"{base}.0"
+    print(f"stamp: {old_ver} -> {new_ver} ({src}, 数值版 {numeric})")
 
     changed: list[str] = []
 
@@ -146,6 +135,14 @@ def main(argv: list[str] | None = None) -> int:
 
     apply("desktop/src-tauri/Cargo.toml", cargo)
 
+    # 4b. Cargo.lock 的 adr-desktop 条目: cargo 实际取这份, 漏改会打出旧版本 exe
+    def cargo_lock(t: str) -> str:
+        return re.sub(
+            r'(\[\[package\]\]\nname = "adr-desktop"\nversion = ")[^"]+(")',
+            lambda m: m.group(1) + new_ver + m.group(2), t, count=1)
+
+    apply("desktop/src-tauri/Cargo.lock", cargo_lock)
+
     # 5/6. package.json + package-lock.json
     def pkg(t: str) -> str:
         return t.replace(f'"version": "{old_ver}"', f'"version": "{new_ver}"')
@@ -170,9 +167,16 @@ def main(argv: list[str] | None = None) -> int:
 
     apply("scripts/installer/installer.iss", iss)
 
-    # 8. launcher.html about 兜底文案
-    apply("desktop/src/launcher.html", lambda t: t.replace(
-        f'"version {old_ver}"', f'"version {new_ver}"'))
+    # 8. launcher.html about 兜底文案 + 版本介绍兜底 + 静态初始版本串
+    def launcher_ver(t: str) -> str:
+        t = t.replace(f'"version {old_ver}"', f'"version {new_ver}"')
+        t = re.sub(r'const FALLBACK = "[^"]+";',
+                   f'const FALLBACK = "{new_ver}";', t, count=1)
+        t = re.sub(r'(id="ver-badge-ver">)v[^<]+(<)', rf'\g<1>v{new_ver}\g<2>', t, count=1)
+        t = re.sub(r'(id="ver-title-ver">)v[^<]+(<)', rf'\g<1>v{new_ver}\g<2>', t, count=1)
+        return t
+
+    apply("desktop/src/launcher.html", launcher_ver)
 
     # 9. README.md: 安装包名 + release 链接 + 镜像 tag
     def readme(t: str) -> str:

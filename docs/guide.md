@@ -10,15 +10,15 @@
 
 ### 1.1 安装之后发生什么
 
-ADR Studio 运行在 Windows 10 1809+ 与 Windows 11 上；服务器场景使用 Windows Server 2019 及以上。当前版本为 **1.3.2**，测试包文件名形如 `ADR-Studio-1.3.2-x64-setup.exe`。
+ADR Studio 运行在 Windows 10 1809+ 与 Windows 11 上；服务器场景使用 Windows Server 2019 及以上。当前为预览版本 **1.3.2-Preview**（版本号带 `-Preview` 后缀，功能与接口可能继续调整，不建议用于生产环境），预览包文件名形如 `ADR-Studio-1.3.2-Preview-x64-setup.exe`。
 
 Windows 安装包分 **三种**，共用同一个 AppId，可以原地覆盖升级（安装器会自动清理上一套运行库），已经下载的底模和声音档案都会保留：
 
 | 安装包 | 文件名 | 适配 |
 | --- | --- | --- |
-| CPU 版 | `ADR-Studio-1.3.2-x64-setup.exe` | 无 NVIDIA 显卡；任何 Windows 电脑都能装 |
-| GPU 版（cu130） | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | Turing 及更新：RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 |
-| GPU 旧卡版（cu126） | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | Pascal/Volta/Maxwell：GTX 10 系、MX150/250/350、P106/P104/P102、V100 |
+| CPU 版 | `ADR-Studio-1.3.2-Preview-x64-setup.exe` | 无 NVIDIA 显卡；任何 Windows 电脑都能装 |
+| GPU 版（cu130） | `ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe` | Turing 及更新：RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 |
+| GPU 旧卡版（cu126） | `ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe` | Pascal/Volta/Maxwell：GTX 10 系、MX150/250/350、P106/P104/P102、V100 |
 
 安装向导首页会写明当前包型与适配显卡；三包共用同一安装位置，切换包型不会产生第二份安装。详细选包建议见 [快速开始](quickstart.md)。
 

@@ -101,9 +101,9 @@ Markdown，不调用系统程序；维护区包含「市场」（暂未开放，
 
    | 安装包 | 文件名 | 适配 |
    | --- | --- | --- |
-   | CPU 版 | `ADR-Studio-1.3.2-x64-setup.exe` | 无 NVIDIA 显卡；任何 Windows 电脑都能装 |
-   | GPU 版（cu130） | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等较新显卡 |
-   | GPU 旧卡版（cu126） | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | GTX 10 系、MX150/250/350、P106/P104/P102、V100 等 Pascal/Volta/Maxwell 老卡 |
+   | CPU 版 | `ADR-Studio-1.3.2-Preview-x64-setup.exe` | 无 NVIDIA 显卡；任何 Windows 电脑都能装 |
+   | GPU 版（cu130） | `ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe` | RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等较新显卡 |
+   | GPU 旧卡版（cu126） | `ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe` | GTX 10 系、MX150/250/350、P106/P104/P102、V100 等 Pascal/Volta/Maxwell 老卡 |
 
    三个包共用同一 AppId，可原地升级覆盖，底模与声音档案保留；安装器会自动清理上一套运行库，
    避免不同 CUDA 通道混装。向导首页会写明当前包型与适配显卡。不确定选哪个包时，可运行
@@ -112,7 +112,7 @@ Markdown，不调用系统程序；维护区包含「市场」（暂未开放，
 3. 首次启动同意使用条款，完成首启向导；预热页设置本机账号密码并登录（不能沿用内置默认口令），
    等待下载底模压缩包（显示速度与预计剩余时间，支持断点续传）、解压（约 4.35 GB）并加载引擎，随后进入启动器；预热完成后即可完全离线运行。
 
-批量部署可用静默安装：`ADR-Studio-1.3.2-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
+批量部署可用静默安装：`ADR-Studio-1.3.2-Preview-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"`。
 
 ### 方式二：源码运行
 
@@ -152,7 +152,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   #
 curl http://127.0.0.1:9881/api/adr/v1/health
 ```
 
-两个镜像标签：`adr-server:1.3.2-cpu` 与 `adr-server:1.3.2-cuda`
+两个镜像标签：`adr-server:1.3.2-Preview-cpu` 与 `adr-server:1.3.2-Preview-cuda`
 （compose 已按标签引用，本地构建会就地覆盖同名镜像）。
 
 CUDA 变体需要 NVIDIA 驱动与 Container Toolkit；无 GPU 时引擎会回退 CPU。详细说明见
@@ -279,10 +279,9 @@ npm run build    # tauri build
 
 ## 版本规则
 
-- **日常构建一律 `<当前正式版>-beta.<自该 tag 起的提交数>`**（如 `1.3.2-beta.12`），不因功能合入随意升版本号
-- **正式发布按 semver 递增**：仅修复/打包修正升 patch（如 `1.3.2 → 1.3.3`），功能或行为变更升 minor（如 `1.3.2 → 1.4.0`）；发布后立即打 `v<版本>` tag
-- 版本号三处必须一致：`pyproject.toml`、`desktop/package.json`、
-  `desktop/src-tauri/tauri.conf.json`；改版本时三处同步（`scripts/stamp_beta_version.py` 可自动改写）
+- **日常构建统一预览通道 `<base>-Preview`**（当前即 `1.3.2-Preview`，预览版本功能、接口与行为可能继续调整）；旧 `-beta.<N>` 仅作历史兼容
+- **正式发布按 semver 递增**：仅修复/打包修正升 patch（如 `1.3.2 → 1.3.3`），功能或行为变更升 minor（如 `1.3.2 → 1.4.0`）；正式版去掉 `-Preview` 后缀并立即打 `v<版本>` tag
+- 版本号多处必须一致：`pyproject.toml`、`adr/__init__.py`、`desktop/package.json`、`desktop/src-tauri/tauri.conf.json`、Docker/README 示例等；改版本时用 `scripts/stamp_beta_version.py --preview` 自动同步并跑 `scripts/check_versions.py` 校验
 - 容器镜像 tag 跟随版本号（`-cpu` / `-cuda`），常青 tag 指向最新发布版
 
 ## 已知限制与故障排查
@@ -295,7 +294,7 @@ npm run build    # tauri build
 - **首次合成有冷启动**：引擎加载约数十秒，之后为流式秒级响应
 - **端口冲突**：9881 被占用时用 `-p` 换端口；桌面端在启动器填 0 可自动回退
 - **本地音频路径访问**：v2 的 `ref_audio_path` 为兼容 N.E.K.O 默认接受本机绝对路径；公网/多租户部署请设置 `ADR_TTS_AUDIO_ROOTS` 限制可读目录（未设置且启用 API Key 时启动日志会告警）
-- **版本说明**：当前正式版为 `1.3.2`；后续接口与行为变更会写入发布说明
+- **版本说明**：当前为预览版本 `1.3.2-Preview`（预览通道，功能与接口可能继续调整，请自行备份数据与模型）；后续接口与行为变更会写入发布说明
 
 启动失败、显存不足、合成异常、训练中断、401/413/429、文档中心为空等问题，先看
 [docs/troubleshooting.md](docs/troubleshooting.md)；使用流程与设置说明见

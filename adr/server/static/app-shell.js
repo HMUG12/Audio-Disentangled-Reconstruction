@@ -15,7 +15,6 @@
     ["index", "easy", "pro", "call", "settings"].indexOf(page) >= 0;
 
   var ICON = {
-    mark: '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-4M8 17V7M12 20V4M16 17V7M20 14v-4"/></svg>',
     docs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     easy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M3 12h3M18 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/><circle cx="12" cy="12" r="3.5"/></svg>',
     pro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>',
@@ -127,21 +126,11 @@
     if (brand) {
       brand.classList.add("adr-brand");
       stripEmoji(brand);
-      if (!brand.querySelector(".adr-mark")) {
-        var markHtml = '<span class="adr-mark" aria-hidden="true">' + ICON.mark + "</span>";
-        // 带 data-i18n-html 的品牌节点会在切语言时被整段 innerHTML 重写,
-        // 图标放进去会被擦掉 → 作为兄弟节点插在它前面 (布局仍是 flex 一行)。
-        if (brand.hasAttribute("data-i18n-html")) {
-          brand.insertAdjacentHTML("beforebegin", markHtml);
-        } else {
-          brand.insertAdjacentHTML("afterbegin", markHtml);
-        }
-      }
     } else {
       brand = document.createElement("a");
       brand.className = "adr-brand";
       brand.href = "/";
-      brand.innerHTML = '<span class="adr-mark" aria-hidden="true">' + ICON.mark + "</span><b>ADR</b>";
+      brand.innerHTML = "<b>ADR</b>";
       header.insertBefore(brand, header.firstChild);
     }
 
@@ -1085,8 +1074,6 @@
       var existing = (host && host.querySelector(".adr-topnav")) || document.querySelector(".adr-topnav");
       var nav = buildTopnav(existing);
       if (!existing && host) host.appendChild(nav);
-      var mark = document.querySelector(".hub-brand .adr-mark");
-      if (mark) mark.innerHTML = ICON.mark;
     } else if (["easy", "pro", "call", "settings"].indexOf(page) >= 0) {
       var header = enhanceHeader();
       // 正文标题/按钮里的 emoji 一并清掉 (跳过 pre/code/textarea/.adr-doc)

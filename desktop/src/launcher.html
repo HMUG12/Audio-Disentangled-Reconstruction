@@ -841,7 +841,7 @@
   <div class="shell">
     <aside class="rail" aria-label="启动器导航">
       <div class="rail-brand">
-        <div class="logo"><span class="adr-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-4M8 17V7M12 20V4M16 17V7M20 14v-4"/></svg></span>ADR <em>Studio</em></div>
+        <div class="logo">ADR <em>Studio</em></div>
         <div class="sub">本地低资源语音克隆</div>
       </div>
       <div id="eng">● 检测引擎状态…</div>
@@ -1074,9 +1074,9 @@
         </svg>
       </div>
       <div class="ver-body">
-      <div class="ver-badge">当前版本 <em id="ver-badge-ver">v1.3.2</em></div>
-      <h2 id="ver-title">ADR Studio <span id="ver-title-ver">v1.3.2</span> 版本介绍</h2>
-      <p class="ver-sub">本地语音克隆与合成工作台。模型、声音档案与推理全部在本机完成，不上传任何语音数据。</p>
+      <div class="ver-badge">当前版本 <em id="ver-badge-ver">v1.3.2-Preview</em></div>
+      <h2 id="ver-title">ADR Studio <span id="ver-title-ver">v1.3.2-Preview</span> 版本介绍</h2>
+      <p class="ver-sub">本地语音克隆与合成工作台。模型、声音档案与推理全部在本机完成，不上传任何语音数据。当前为预览版本（Preview），功能与接口可能继续调整，请做好数据与模型备份。</p>
       <ul class="ver-list">
         <li><b>CPU 训练可选</b>：没有 NVIDIA 显卡也能训练——在训练页勾选「允许 CPU 训练」或设置页打开开关（默认关闭；CPU 模式为 fp32、不支持半精度，速度较慢，建议用短素材）。</li>
         <li><b>导出模型分型</b>：<code>.adrvoice</code> 为可训练源模型；<code>.adrmodel</code> 为分发模型，权重 AES-256-CTR + HMAC 加密并带 Ed25519 签名与作者署名，导入后锁定不可训练/回滚/再导出（允许删除）。</li>
@@ -2337,7 +2337,7 @@ aboutOv.addEventListener("click", e => { if (e.target === aboutOv) aboutOv.class
   try {
     const v = await window.__TAURI__.app.getVersion();
     el.textContent = `version ${v}`;
-  } catch (_) { el.textContent = "version 1.3.2"; }
+  } catch (_) { el.textContent = "version 1.3.2-Preview"; }
 })();
 document.getElementById("about-qq").addEventListener("click", e => {
   const t = e.currentTarget.textContent.replace(/^QQ\s*/, "");
@@ -3464,7 +3464,7 @@ runUpdateCheck(false);
 
 // ===== 当前版本介绍: 每个版本首次进入启动器时弹出一次 =====
 (async function verIntro() {
-  const FALLBACK = "1.3.2";
+  const FALLBACK = "1.3.2-Preview";
   const ov = document.getElementById("ver-ov");
   if (!ov) return;
   let ver = FALLBACK;

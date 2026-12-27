@@ -87,7 +87,7 @@ RUN git clone ${GSV_PROXY_PREFIX}https://github.com/RVC-Boss/GPT-SoVITS.git \
 # ================================ Stage 2: 运行时 ==============================
 FROM python:3.11-slim AS runtime
 
-ARG ADR_VERSION=1.3.2
+ARG ADR_VERSION=1.3.2-Preview
 ARG APT_MIRROR
 
 ENV PATH="/opt/venv/bin:$PATH" \

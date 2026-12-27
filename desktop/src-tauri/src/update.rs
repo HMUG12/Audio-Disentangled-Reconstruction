@@ -90,7 +90,8 @@ struct UpdateCache {
 // 纯函数 (单测覆盖)
 // ---------------------------------------------------------------------------
 
-/// "v1.3.2" / "1.3.2" / "1.3.2-beta" 归一成数字段。非数字段按 0 处理。
+/// "v1.3.2" / "1.3.2" / "1.3.2-Preview" / "1.3.2-beta.12" 归一成数字段。
+/// 后缀不参与比较 (1.3.2-Preview 与 1.3.2 数值段相同); 非数字段按 0 处理。
 fn version_parts(v: &str) -> Vec<u64> {
     v.trim()
         .trim_start_matches(['v', 'V'])
@@ -785,6 +786,10 @@ mod tests {
         assert!(!version_gt("1.3", "1.3.0"));
         assert!(version_gt("1.3.1", "1.3"));
         assert!(version_gt("2", "1.99.99"));
+        // 预览版后缀不参与比较: 1.3.2-Preview 等价于 1.3.2
+        assert!(!version_gt("1.3.2", "1.3.2-Preview"));
+        assert!(!version_gt("1.3.2-Preview", "1.3.2"));
+        assert!(version_gt("1.3.3", "1.3.2-Preview"));
     }
 
     #[test]

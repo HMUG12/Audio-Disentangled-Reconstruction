@@ -2,6 +2,7 @@
 
 > For N.E.K.O and any consumer that needs a TTS service.
 > Protocol blueprint: GPT-SoVITS api_v2 (the surface validated by api_neko).
+> Version: **1.3.2-Preview** (preview channel; features and interfaces may still change). Container image and installer tags match this version.
 
 ADR training artifacts (fine-tuned weights + voice profiles) are exposed over HTTP.
 To maximize compatibility, two protocol surfaces are provided:

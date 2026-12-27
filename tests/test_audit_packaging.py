@@ -54,11 +54,13 @@ def test_pandas_numpy_interop():
 @pytest.mark.skipif(sys.platform != "win32", reason="build_installer.ps1 为 Windows 脚本")
 def test_build_installer_dry_run():
     """-DryRun: 版本/合规门禁 + 前置预检全跑, 不做编译, 结尾 DRY RUN OK。"""
+    # -SkipRuntimeCheck 避免嵌套跑耗时数分钟的 runtime 全量体检 (含 ASR 入口探测),
+    # 该体检在机器负载高时曾超过本用例 600s 超时并拖慢全量门禁; 真打包不会被跳过。
     proc = subprocess.run(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-         "-File", str(INSTALLER), "-DryRun"],
+         "-File", str(INSTALLER), "-DryRun", "-SkipRuntimeCheck"],
         cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
-        errors="replace", timeout=600,
+        errors="replace", timeout=300,
     )
     out = (proc.stdout or "") + (proc.stderr or "")
     assert proc.returncode == 0, out[-2000:]

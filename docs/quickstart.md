@@ -8,9 +8,9 @@
 
 | 安装包 | 文件名 | 适合谁 |
 | --- | --- | --- |
-| **CPU 版** | `ADR-Studio-1.3.2-x64-setup.exe` | 没有 NVIDIA 显卡，或完全不确定 |
-| **GPU 版（cu130）** | `ADR-Studio-1.3.2-x64-gpu-setup.exe` | RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等较新的 NVIDIA 显卡 |
-| **GPU 旧卡版（cu126）** | `ADR-Studio-1.3.2-x64-gpu-cu126-setup.exe` | GTX 10 系、MX150/250/350、P106/P104/P102、V100 等 Pascal/Volta/Maxwell 老卡 |
+| **CPU 版** | `ADR-Studio-1.3.2-Preview-x64-setup.exe` | 没有 NVIDIA 显卡，或完全不确定 |
+| **GPU 版（cu130）** | `ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe` | RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等较新的 NVIDIA 显卡 |
+| **GPU 旧卡版（cu126）** | `ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe` | GTX 10 系、MX150/250/350、P106/P104/P102、V100 等 Pascal/Volta/Maxwell 老卡 |
 
 怎么判断：
 
@@ -21,7 +21,7 @@
 
 三个包共用同一个安装位置，可以互相覆盖安装，以前的音色和已下载的模型都不会丢；安装器会自动清掉上一套运行库，避免显卡驱动库混装。
 
-当前版本：`1.3.2`。
+当前为预览版本：`1.3.2-Preview`（预览通道，功能与接口可能继续调整）。
 
 ## 2 安装
 
@@ -62,7 +62,7 @@
 ## 附：批量静默安装（给 IT 管理员）
 
 ```powershell
-ADR-Studio-1.3.2-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"
+ADR-Studio-1.3.2-Preview-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录"
 ```
 
 `/DIR` 指定安装位置，不写就用默认位置。普通用户不需要这一步。
