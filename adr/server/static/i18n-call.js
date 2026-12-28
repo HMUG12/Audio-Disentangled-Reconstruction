@@ -43,7 +43,6 @@ const I18N_DICT = {
   "call.l_vits": ["SoVITS 权重 vits_weights", "SoVITS weights vits_weights"],
   "call.ph_vits": ["output/logs/…/你的s2.pth", "output/logs/…/your-s2.pth"],
   "call.go": ["✦ 合成试听", "✦ Synthesize"],
-  "call.btn_synth_ing": ["⟳ 合成中…", "⟳ Synthesizing…"],
   "call.btn_cancel": ["✕ 取消合成", "✕ Cancel"],
   "call.hint_wait": ["引擎未就绪时点合成会自动等待加载完成，耗时属正常。", "If the engine isn't ready yet, synthesizing will wait for it to load — the wait is normal."],
   "call.hint_compat": ["兼容性说明：aux_ref_audio_paths / batch_size / batch_threshold / split_bucket / fragment_interval / parallel_infer / repetition_penalty / sample_steps 等参数按 GSV 协议接受但被 ADR 引擎忽略（差异清单见 docs/tts-api-spec.md）。", "Compatibility note: aux_ref_audio_paths / batch_size / batch_threshold / split_bucket / fragment_interval / parallel_infer / repetition_penalty / sample_steps and similar params are accepted per the GSV protocol but ignored by the ADR engine (see docs/tts-api-spec.md for the diff list)."],

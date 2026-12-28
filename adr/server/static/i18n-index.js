@@ -3,7 +3,6 @@
 "use strict";
 const I18N_DICT = {
   "index.title": ["ADR Studio · 控制台索引", "ADR Studio · Console Index"],
-  "index.sub": ["本地低资源语音克隆 · 控制台索引（浏览器直达）", "Local low-resource voice cloning · Console index (direct from your browser)"],
   "index.easy_title": ["新手控制台", "Beginner Console"],
   "index.easy_desc": ["3 步出声 · 零参数 · 纯小白友好", "Voice in 3 steps · zero parameters · total-beginner friendly"],
   "index.pro_title": ["专业控制台", "Pro Console"],
