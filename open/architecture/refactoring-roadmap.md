@@ -141,6 +141,10 @@
 
 **目标**：落地 [runtime-and-module-spec.md](runtime-and-module-spec.md)，让"装什么、缺什么、能不能跑"由声明驱动。
 
+> **2026-12-28 更新**：M4 已扩展为「单 CPU 基础包 + 积木化安装/模型拉取」（独立双栈 GPU 积木、内置 catalog、
+> 数据目录、旧 GPU 树复用、AMD 试点等），详见 [v1.3.2-plan.md](v1.3.2-plan.md)；原「不改 CPU/GPU 双包结构」作废，
+> 批次切分以 v1.3.2-plan.md §3 为准。
+
 **范围**
 
 1. 新增 `adr/modules.toml` 与 `python -m adr doctor --modules`。
@@ -149,7 +153,7 @@
 4. 安装器读取 `BUILD_VARIANT.txt` 与清单做安装后自检（失败给出明确提示，不回滚安装）。
 5. 可选模块降级：缺 `train` / `multilang` / `rvc` 时控制台显示"功能不可用"，而不是请求时报 ImportError。
 
-**非目标**：不做在线依赖安装；不做按需下载 Python 包；不改变 CPU/GPU 双包结构。
+**非目标（2026-12-28 调整）**：不做远端热更新模型清单；单包与积木化改造范围见 [v1.3.2-plan.md](v1.3.2-plan.md)。
 
 **验收**
 
@@ -173,9 +177,9 @@
 | M2-c | 拆 `windows` / `commands` | 同上 |
 | M3-a | 错误码与媒体类型收口 | 全量 pytest + 协议测试 |
 | M3-b | 路由冲突断言 + 流式参数统一 | 全量 pytest |
-| M4-a | `modules.toml` + doctor | 全量 pytest |
-| M4-b | manifest 生成 + 门禁升级 | 双包构建 DryRun |
-| M4-c | 安装后自检 + 降级提示 | 三张验收表 |
+| M4-a | catalog 骨架 + `modules.toml` + doctor + manifest + 依赖相等断言 + 数据目录布局 | 全量 pytest + 三环境 `doctor --modules` |
+| M4-b | `build_runtime` 拆基础包/GPU 积木 + 单包安装器 + 自检 + 旧 GPU 树复用 | 单包安装自检 + 旧包升级不重下 |
+| M4-c | 软件内积木管理（GPU 推荐/装/卸/回滚/分级/离线导入）+ 降级提示 | 装/卸 GPU 积木切换与回退验证 |
 
 每条批次单独 commit，内部批次计划文档回填背景/范围/验证/是否打包。
 
