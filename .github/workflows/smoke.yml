@@ -145,6 +145,11 @@ jobs:
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      # audit-check 会把审计结果写成 Check Run (有 warning 也会写); 缺 checks:write
+      # 会报 "Resource not accessible by integration" 直接判红
+      checks: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -177,6 +182,11 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           # Cargo.lock 在 desktop/src-tauri, 默认扫仓库根会 "Couldn't load ./Cargo.lock"
           working-directory: desktop/src-tauri
+          # 已知暂缓项 (RUSTSEC-2026-0724): zbus 5.19.0 是 tauri-plugin-notification
+          # 2.8.1 (当前最新稳定版) 的 Linux-only D-Bus 依赖, 上游尚未迁到 zbus 6;
+          # 补丁只在 6.9.0 (锁文件里另一份 zbus 已升到 6.9.0)。Windows 桌面壳
+          # 不编译 zbus, 待插件发版迁移后删 ignore。
+          ignore: RUSTSEC-2026-0724
 
   lint:
     runs-on: ubuntu-latest
