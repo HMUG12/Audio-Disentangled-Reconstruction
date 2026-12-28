@@ -169,7 +169,9 @@ jobs:
             --ignore-vuln PYSEC-2025-217 --ignore-vuln PYSEC-2026-2288 \
             --ignore-vuln PYSEC-2026-2289 --ignore-vuln PYSEC-2026-2290 \
             --ignore-vuln PYSEC-2026-3929 --ignore-vuln PYSEC-2026-4174 \
-            --ignore-vuln CVE-2026-145808
+            --ignore-vuln CVE-2026-145808 \
+            --ignore-vuln CVE-2026-137940
+          # pillow (matplotlib/tensorboard 传递依赖): ImageMath 整数除法异常, 上游暂无修复版本。
       - uses: rustsec/audit-check@v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

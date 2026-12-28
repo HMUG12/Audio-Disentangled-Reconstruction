@@ -63,7 +63,9 @@ jobs:
             --ignore-vuln PYSEC-2025-217 --ignore-vuln PYSEC-2026-2288 \
             --ignore-vuln PYSEC-2026-2289 --ignore-vuln PYSEC-2026-2290 \
             --ignore-vuln PYSEC-2026-3929 --ignore-vuln PYSEC-2026-4174 \
-            --ignore-vuln CVE-2026-145808
+            --ignore-vuln CVE-2026-145808 \
+            --ignore-vuln CVE-2026-137940
+          # pillow 条目: 上游暂无修复版本, 与 smoke.yml 同步。
 
   # 复审 #5: 发布门禁必须包含测试 (此前只有静态断言, 坏包可带病出镜像)
   test-gate:
