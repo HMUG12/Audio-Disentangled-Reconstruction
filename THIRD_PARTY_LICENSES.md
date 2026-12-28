@@ -29,6 +29,7 @@ GPT-SoVITS 自带的上游组件（BigVGAN `incl_licenses/`、AP_BWE 等）遵�
 | fastapi | MIT |
 | uvicorn | BSD-3-Clause |
 | python-multipart | Apache-2.0 |
+| cryptography | Apache-2.0 / BSD-3-Clause（绑定 OpenSSL） |
 | gradio | Apache-2.0 |
 | faster-whisper | MIT（绑定 CTranslate2，MIT） |
 | pypinyin | MIT |

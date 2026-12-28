@@ -51,6 +51,10 @@ python -m pytest -q tests/test_perf_reliability.py --run-slow --basetemp=<可写
 python -m ruff check adr scripts tests --select E9,F63,F7,F82   # 致命级阻断
 python -m bandit -q -r adr scripts -lll -x tests,third_party    # 高危项阻断（CI）
 python -m pip_audit -r docker/requirements-linux.txt --strict   # 依赖漏洞阻断（CI）
+# 注: CI 的 security job 对 starlette / transformers / pillow 三条已登记的暂缓项带 --ignore-vuln
+#     （清单与移除条件见 .github/workflows/smoke.yml 的 security 作业注释）；本地直接跑上面
+#     这条不带 ignore 的命令会把它们报出来，其余新漏洞一律阻断。
+
 ```
 
 性能基线（先启动服务）：`python scripts/bench_http.py --ref-fa <wav> --concurrency 1,2,4 --requests 20`，输出各档位 p50/p95/p99 与 QPS；加 `--max-p95-ms <ms>` 可在超标时返回退出码 2。
