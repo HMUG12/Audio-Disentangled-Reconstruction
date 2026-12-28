@@ -411,7 +411,7 @@ def _static_kv_naive(model, x, x_lens, prompts, bert_feature, top_k=-100,
                 _b = _gen.detach().cpu().numpy().tobytes()
                 print(f"[AR-DBG] every={_every} prefix={prefix_len} refree={ref_free} "
                       f"gen={_gen.shape[1]} idx={idx} first16={_gen[:, :16][0].tolist()} "
-                      f"sha1={hashlib.sha1(_b).hexdigest()}")
+                      f"sha1={hashlib.sha1(_b, usedforsecurity=False).hexdigest()}")
             if ref_free:
                 yield y, 0
             yield y, idx

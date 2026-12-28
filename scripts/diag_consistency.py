@@ -37,7 +37,7 @@ def synth(eng, ref, vits):
                              split_method="cut0", seed=0)
     pcm = (np.clip(np.asarray(wav, dtype=np.float32), -1.0, 1.0)
            * 32767).astype(np.int16).tobytes()
-    return hashlib.sha1(pcm).hexdigest()[:12], len(wav), wav
+    return hashlib.sha1(pcm, usedforsecurity=False).hexdigest()[:12], len(wav), wav
 
 
 def diff_stats(w1, w2):

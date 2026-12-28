@@ -52,7 +52,18 @@ jobs:
       - name: SAST (bandit 高危)
         run: bandit -q -r adr scripts -lll -x tests,third_party
       - name: SCA (Python 依赖漏洞)
-        run: pip-audit -r docker/requirements-linux.txt --strict
+        run: |
+          # 与 smoke.yml 同步的已知暂缓项 (只忽略无法随补丁修复的大版本迁移项, 新漏洞仍阻断):
+          # - starlette 0.52.1: 需随 fastapi 0.169+/starlette 1.x 迁移
+          # - transformers 4.57.3: 修复仅在 5.x, 与 GPT-SoVITS (<=4.50) 兼容线冲突
+          pip-audit -r docker/requirements-linux.txt --strict \
+            --ignore-vuln PYSEC-2026-161 --ignore-vuln PYSEC-2026-2280 \
+            --ignore-vuln PYSEC-2026-2281 --ignore-vuln PYSEC-2026-248 \
+            --ignore-vuln PYSEC-2026-249 \
+            --ignore-vuln PYSEC-2025-217 --ignore-vuln PYSEC-2026-2288 \
+            --ignore-vuln PYSEC-2026-2289 --ignore-vuln PYSEC-2026-2290 \
+            --ignore-vuln PYSEC-2026-3929 --ignore-vuln PYSEC-2026-4174 \
+            --ignore-vuln CVE-2026-145808
 
   # 复审 #5: 发布门禁必须包含测试 (此前只有静态断言, 坏包可带病出镜像)
   test-gate:
@@ -69,7 +80,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -c docker/requirements-linux.txt -e .[all,dev]
+          # pip constraints 不接受 extras (uvicorn[standard]==...) → 先剥 extras 生成副本
+          python scripts/ci_constraints.py docker/requirements-linux.txt ci-constraints.txt
+          pip install -c ci-constraints.txt -e .[all,dev]
       - name: 收集期 0 errors 硬断言
         env:
           NUMBA_CACHE_DIR: /tmp/numba_cache

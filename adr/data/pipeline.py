@@ -315,7 +315,8 @@ class DataPipeline:
         # 批次41b: sample_id 加入源文件路径哈希 — 不同目录同名文件
         # (如多说话人各自的 voice.wav) 不再互相覆盖 npz
         path_hash = hashlib.md5(
-            str(input_path.resolve()).encode("utf-8")).hexdigest()[:8]
+            str(input_path.resolve()).encode("utf-8"),
+            usedforsecurity=False).hexdigest()[:8]
         for s in slices:
             if not s.text or not s.phonemes:
                 continue

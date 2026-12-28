@@ -84,6 +84,8 @@ venv/
 .ruff_cache/
 # 批次66: pytest --basetemp 统一指向这里 (Windows 默认临时目录有 PermissionError)
 .pytest_tmp/
+# CI 由 scripts/ci_constraints.py 生成的约束副本 (pip -c 不接受 extras)
+/ci-constraints.txt
 
 # ---- IDE / 工具 ----
 .trae/

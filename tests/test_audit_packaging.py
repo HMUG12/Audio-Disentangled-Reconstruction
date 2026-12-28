@@ -312,10 +312,39 @@ def test_core_requirements_have_upper_bounds():
 
 
 def test_smoke_ci_reuses_container_pins():
-    """#23: CI 与容器共用同一份钉版清单, 不在 CI 侧另解析一套版本。"""
+    """#23: CI 与容器共用同一份钉版清单, 不在 CI 侧另解析一套版本。
+
+    pip constraints 不接受 extras → 经 ci_constraints.py 剥 extras 后仍逐包同版。
+    """
     wf = SMOKE_WF.read_text(encoding="utf-8")
     assert "check_requirements.py" in wf
-    assert "-c docker/requirements-linux.txt" in wf
+    assert "scripts/ci_constraints.py docker/requirements-linux.txt ci-constraints.txt" in wf
+    assert "pip install -c ci-constraints.txt" in wf
+
+
+def test_ci_constraints_strips_extras_only(tmp_path):
+    """pip -c 不接受 extras: 只剥依赖行的 [extras], 版本钉死与注释原样保留。"""
+    src = tmp_path / "req.txt"
+    src.write_text(
+        "# 注释里的 [brackets] 不动\n"
+        "uvicorn[standard]==0.41.0\n"
+        "numpy==2.4.3  # 行尾注释 [x] 也不动\n"
+        "-r other.txt\n",
+        encoding="utf-8",
+    )
+    dst = tmp_path / "out.txt"
+    proc = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "ci_constraints.py"), str(src), str(dst)],
+        cwd=str(REPO), capture_output=True, text=True, check=False,
+        encoding="utf-8", errors="replace", timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = dst.read_text(encoding="utf-8")
+    assert "uvicorn==0.41.0" in out
+    assert "uvicorn[standard]" not in out
+    assert "# 注释里的 [brackets] 不动" in out
+    assert "numpy==2.4.3  # 行尾注释 [x] 也不动" in out
+    assert "-r other.txt" in out
 
 
 # ===== 批次118 (审计 R5-DOCK-01/02): 容器非 root + 端口单一事实源 =====

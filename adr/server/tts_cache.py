@@ -113,7 +113,7 @@ def make_key(req: dict) -> str:
     # 不能命中旧音频; 参考音频直接决定音色, 只拿路径做 key 会串音色。
     payload["_ref_stamp"] = _file_stamp(req.get("ref_audio_path"))
     blob = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+    return hashlib.sha1(blob.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def _fname(key: str, ext: str) -> str:

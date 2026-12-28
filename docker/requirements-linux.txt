@@ -19,7 +19,7 @@ safetensors==0.7.0
 huggingface_hub==0.36.2
 fastapi==0.129.0
 uvicorn[standard]==0.41.0
-python-multipart==0.0.24
+python-multipart==0.0.31
 faster-whisper==1.2.1
 # PyAV 19 移除 av.open(metadata_errors=...)，faster-whisper 1.2.1 仍传该参数
 # → ASR TypeError。与 Windows runtime 钉同一版本，避免容器训练路径回归。
@@ -54,7 +54,7 @@ requests==2.34.2
 pydub==0.25.1
 faiss-cpu==1.14.3
 ffmpeg-python==0.2.0
-pytorch-lightning==2.6.5
+pytorch-lightning==2.6.6
 matplotlib==3.11.1
 tensorboard==2.21.0
 tensorboardX==2.6.5

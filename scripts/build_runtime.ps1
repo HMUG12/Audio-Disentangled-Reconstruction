@@ -189,7 +189,7 @@ huggingface_hub==0.36.2
 modelscope==1.35.3
 fastapi==0.129.0
 uvicorn[standard]==0.41.0
-python-multipart==0.0.24
+python-multipart==0.0.31
 faster-whisper==1.2.1
 # PyAV 19 移除了 av.open(metadata_errors=...)，而 faster-whisper 1.2.1 仍无条件
 # 传该参数 → 训练 2/7 ASR 直接 TypeError: unexpected keyword argument。
@@ -231,7 +231,7 @@ standard-aifc==3.13.0
 pydub==0.25.1
 faiss-cpu==1.14.3
 ffmpeg-python==0.2.0
-pytorch-lightning==2.6.5
+pytorch-lightning==2.6.6
 matplotlib==3.11.1
 tensorboard==2.21.0
 tensorboardX==2.6.5

@@ -53,7 +53,9 @@ jobs:
           pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           # 批次76 (#23): 用容器钉版清单当 constraints — CI 与 Docker 构建共用同一份
           # 版本清单, 避免"CI 测新版、容器发旧版"的隐性漂移。
-          pip install -c docker/requirements-linux.txt -e .[all,dev]
+          # pip constraints 不接受 extras (uvicorn[standard]==...) → 先剥 extras 生成副本
+          python scripts/ci_constraints.py docker/requirements-linux.txt ci-constraints.txt
+          pip install -c ci-constraints.txt -e .[all,dev]
 
       # 复审 #1: 收集期 0 errors 硬断言 (pytest 收集出错退出码非 0, 直接红灯)
       - name: 收集期 0 errors 硬断言
@@ -105,7 +107,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -c docker/requirements-linux.txt -e .[m1,m2,dev]
+          python scripts/ci_constraints.py docker/requirements-linux.txt ci-constraints.txt
+          pip install -c ci-constraints.txt -e .[m1,m2,dev]
 
       - name: 收集期 0 errors 硬断言 (Windows)
         env:
@@ -152,7 +155,21 @@ jobs:
       - name: SAST (bandit 高危阻断)
         run: bandit -q -r adr scripts -lll -x tests,third_party
       - name: SCA (Python 依赖漏洞)
-        run: pip-audit -r docker/requirements-linux.txt --strict
+        run: |
+          # 已知暂缓项: 修复只在跨大版本的上游里, 迁移另立专项; 其余新漏洞一律阻断。
+          # - starlette 0.52.1 (5 条): 修复需 starlette>=1.0, 受 fastapi 0.129 约束,
+          #   要一并升级 fastapi 0.169+ (带 opentelemetry-api 等新传递依赖) -> 迁完删 ignore。
+          # - transformers 4.57.3 (7 条): 修复只在 5.x (需 huggingface_hub>=2.4 /
+          #   tokenizers>=0.23 / Python>=3.11), 且与 GPT-SoVITS 上界 transformers<=4.50 冲突
+          #   -> 待模型链迁移后删 ignore。
+          pip-audit -r docker/requirements-linux.txt --strict \
+            --ignore-vuln PYSEC-2026-161 --ignore-vuln PYSEC-2026-2280 \
+            --ignore-vuln PYSEC-2026-2281 --ignore-vuln PYSEC-2026-248 \
+            --ignore-vuln PYSEC-2026-249 \
+            --ignore-vuln PYSEC-2025-217 --ignore-vuln PYSEC-2026-2288 \
+            --ignore-vuln PYSEC-2026-2289 --ignore-vuln PYSEC-2026-2290 \
+            --ignore-vuln PYSEC-2026-3929 --ignore-vuln PYSEC-2026-4174 \
+            --ignore-vuln CVE-2026-145808
       - uses: rustsec/audit-check@v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

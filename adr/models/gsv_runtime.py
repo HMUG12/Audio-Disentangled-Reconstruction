@@ -55,7 +55,7 @@ def _seg_cache_key(seg: str, ref_audio: str, prompt_text: str,
          t2s_weights, vits_weights, list(ref_stamp), seed,
          list(t2s_stamp), list(vits_stamp)],
         ensure_ascii=False)
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def _seg_cache_get(key: str):
