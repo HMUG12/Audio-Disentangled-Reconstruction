@@ -1,0 +1,120 @@
+ADR Studio 1.3.2-Preview 官网发布参数
+========================================
+生成日期：2026-12-27
+仓库：HMUG12/Audio-Disentangled-Reconstruction
+
+一、版本与来源
+----------------------------------------
+版本号（清单 version）：1.3.2-Preview
+预览通道：是（prerelease）
+提交：0529aa3  release: 1.3.2-Preview 预览版
+Tag：v1.3.2-Preview
+GitHub Release 页面：https://github.com/HMUG12/Audio-Disentangled-Reconstruction/releases/tag/v1.3.2-Preview
+发布说明文件：over/release-notes-v1.3.2.md（已作为 Release 正文）
+许可协议版本：1.2（新增预览版本说明）
+
+二、三个安装包（上传 HF 桶用）
+----------------------------------------
+Storage Bucket：CIRcu/ADR-SERVER
+下载链接格式：https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/<文件名>
+（桶路径没有 /main，也不要加 ?download=true，加了会 404）
+
+[CPU 版] variant = cpu
+文件名：ADR-Studio-1.3.2-Preview-x64-setup.exe
+大小：504770343 字节（约 481.4 MB）
+SHA256：5dbeca1a0103100bcf69f4603963cba331b0ac9d2ea847cf2275ee6efdb36799
+HF 目标链接：https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-Preview-x64-setup.exe
+GitHub 备用：https://github.com/HMUG12/Audio-Disentangled-Reconstruction/releases/download/v1.3.2-Preview/ADR-Studio-1.3.2-Preview-x64-setup.exe
+适配：无 NVIDIA 显卡 / 任何 Windows 电脑
+
+[GPU cu130 版] variant = gpu
+文件名：ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe
+大小：2010499714 字节（约 1.87 GB）
+SHA256：89b9f67d72417f20311461e559be592b206e404973293dcb92500de74e39581d
+HF 目标链接：https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe
+GitHub 备用：https://github.com/HMUG12/Audio-Disentangled-Reconstruction/releases/download/v1.3.2-Preview/ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe
+适配：Turing 及更新（RTX 20/30/40/50、GTX 16、T4、A10、A100、H100）
+
+[GPU 旧卡 cu126 版] variant = gpu-cu126
+文件名：ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe
+大小：2033333144 字节（约 1.89 GB）
+SHA256：9718145baf5419e4c422be9a4fbe8fd1286ec7c6a031a6c544c1b03919493e89
+HF 目标链接：https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe
+GitHub 备用：https://github.com/HMUG12/Audio-Disentangled-Reconstruction/releases/download/v1.3.2-Preview/ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe
+适配：Pascal/Volta/Maxwell（GTX 10 系、MX150/250/350、P106/P104/P102、V100）
+
+本地文件目录（同一目录下）：
+e:\新创意构思\新建文件夹\ADR\desktop\src-tauri\target\release\bundle\inno\
+
+三、update.json（已签名，直接使用）
+----------------------------------------
+部署地址（客户端硬编码，不可改）：https://adr-studio.pages.dev/update.json
+本仓库文件：over/update.json
+要求：UTF-8 无 BOM；严格 JSON；Content-Type: application/json; charset=utf-8；
+      匿名可 GET；建议 Cache-Control: max-age=300；每次发版后 purge 该文件。
+不要修改 version / packages / notes 的任何字符，否则 Ed25519 签名失效。
+
+----- 以下为 over/update.json 完整内容（原样复制） -----
+{
+  "version": "1.3.2-Preview",
+  "notes": "1. 预览版本（1.3.2-Preview）：功能与接口可能继续调整，请自行备份数据与模型\n2. CPU 训练可选：没有 NVIDIA 显卡也能训练（默认关闭，fp32，速度较慢）\n3. 导出模型分型：.adrvoice 可训练源模型 / .adrmodel 分发模型（加密 + 签名 + 署名，导入后锁定禁训禁导出，可删除）\n4. 多线程断点续传下载器：1~16 线程（默认 4，首次需选择），训练与下载显示速度/预计剩余时间\n5. 安全加固：本机账号连续输错 5 次锁定 60 秒、重置需当前密码、API Key 使用 Windows DPAPI 加密、导出模型包默认需要密码\n6. 稳定性：合成/合批/流式队列有界背压，流式消费停滞判定，OpenAI 错误类型与 Retry-After 透传\n7. 界面：品牌标识改为纯文字 wordmark，浅色主题对比度与弹窗焦点陷阱优化；许可协议升级至 1.2",
+  "packages": [
+    {
+      "variant": "cpu",
+      "name": "ADR-Studio-1.3.2-Preview-x64-setup.exe",
+      "url": "https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-Preview-x64-setup.exe",
+      "sha256": "5dbeca1a0103100bcf69f4603963cba331b0ac9d2ea847cf2275ee6efdb36799",
+      "size": 504770343
+    },
+    {
+      "variant": "gpu",
+      "name": "ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe",
+      "url": "https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-Preview-x64-gpu-setup.exe",
+      "sha256": "89b9f67d72417f20311461e559be592b206e404973293dcb92500de74e39581d",
+      "size": 2010499714
+    },
+    {
+      "variant": "gpu-cu126",
+      "name": "ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe",
+      "url": "https://huggingface.co/buckets/CIRcu/ADR-SERVER/resolve/ADR-Studio-1.3.2-Preview-x64-gpu-cu126-setup.exe",
+      "sha256": "9718145baf5419e4c422be9a4fbe8fd1286ec7c6a031a6c544c1b03919493e89",
+      "size": 2033333144
+    }
+  ],
+  "signature": "34ead2f1436aed514f26541d73aeca02425e7376ab8c1c6a3d5c807c789ae25a3b42cd6fdf2951bba12b8580546f9583dd4290eb5bfca1da69f469b4ee28e802"
+}
+----- 以上为 over/update.json 完整内容 -----
+
+可选：fallback_url（备用直链，123 云盘）
+- 如需启用，要在 packages 每项里加 "fallback_url": "https://<123云盘直链>/<文件名>"，
+  然后重新签名（加字段会改变签名 payload），当前版本未填该字段。
+- 签名命令：D:\pyhon\python.exe scripts\sign_update_manifest.py over\update.json
+- 仅校验：D:\pyhon\python.exe scripts\sign_update_manifest.py --check over\update.json
+- 清单公钥（写死在客户端 update.rs）：a7afe6393380f2efd5606d70035c87ba06df3cb11e68b77fc2cfcc2e3117c965
+
+四、官网页面 / 文档站
+----------------------------------------
+站点目录：site/（不入库，由脚本生成，不要手改）
+重建命令：python scripts/build_site.py
+自检命令：python scripts/build_site.py --check
+站点约定基址：https://adr-studio.pages.dev/
+文档站依赖的发布说明：over/release-notes-v1.3.2.md（slug: release）
+反馈表单：https://docs.qq.com/form/page/DSkhyWHJnS0ZUa1ZB
+官网下载页可同时挂 GitHub Release 与 HF 桶入口，与清单保持一致。
+
+五、建议发布顺序（不可颠倒）
+----------------------------------------
+1. 将三个安装包上传到 HF 桶 CIRcu/ADR-SERVER（文件名必须与上面完全一致）
+2. 用无代理 curl 验证直链（HF 桶应返回 302 后 206，不能是 404 HTML）
+3. 最后替换 Cloudflare Pages 上的 /update.json 为本文件第三节内容
+4. purge CDN 上的 update.json（客户端另有 24h 本地缓存）
+5. 验证：curl https://adr-studio.pages.dev/update.json 返回 200 且内容一致
+
+六、版本比较说明（重要）
+----------------------------------------
+- 客户端按数字段比较版本：1.3.2-Preview 等价于 1.3.2；
+  已安装 1.3.2 或 1.3.2-beta.101 的用户不会收到自动升级提示，需在下载页手动引导下载。
+- variant 必须与包型一致：cpu / gpu / gpu-cu126，精确匹配，不交叉回退。
+- 清单缺少 signature 或验签失败，客户端会直接拒绝整份清单。
+- 当前环境变量里 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY 指向失效代理 127.0.0.1:44444，
+  做上传/curl 验证前先清空这些变量。
