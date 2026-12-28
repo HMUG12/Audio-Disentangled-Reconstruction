@@ -546,6 +546,20 @@ $stripOut = & $py -B $stripPy $OutDir
 if ($LASTEXITCODE -ne 0) { throw "bytecode strip failed" }
 Log ("bytecode caches stripped: {0}" -f $stripOut)
 
+Step "9 generate runtime.manifest.json (M4-a)"
+# 由 pyproject/adr/modules.toml/钉版清单/GSV commit 生成, 供 check_runtime #15 与
+# doctor --modules 校验; 纯标准库脚本, 不引入新依赖。放在 strip 之后保证清单不受清理影响。
+$manifestProfile = if (-not $AllowCuda) { "desktop-cpu" } else { "desktop-gpu" }
+$manifestVariant = if ($AllowCuda) { $CudaChannel } else { "cpu" }
+$genManifest = Join-Path $RepoRoot "scripts\gen_runtime_manifest.py"
+$manifestOut = Join-Path $OutDir "runtime.manifest.json"
+Enter-NativeStep
+& $py -B $genManifest --profile $manifestProfile --torch-variant $manifestVariant --out $manifestOut
+$manifestRc = $LASTEXITCODE
+Exit-NativeStep
+if ($manifestRc -ne 0) { throw "generate runtime.manifest.json failed" }
+Log ("runtime.manifest.json written: {0}" -f $manifestOut)
+
 Step "done"
 $variant = if ($AllowCuda) { "GPU ($CudaChannel, torch $TorchVersion)" } else { "CPU" }
 $sz = (Get-ChildItem $OutDir -Recurse -File | Measure-Object Length -Sum).Sum

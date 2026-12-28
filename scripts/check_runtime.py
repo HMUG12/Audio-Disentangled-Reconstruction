@@ -36,6 +36,8 @@ runtime 1.78GB。本脚本固化排除规则, 防止垃圾再混入。
 14. runtime 源码树必须与仓库一致 (build_installer.ps1 只打包现有 runtime,
     不同步仓库源码; 1.3.2 三包因 runtime 陈旧整体漏掉最新修复 — 仅对
     仓库 build/ 下的真实构建产物生效, 测试用临时 runtime 跳过)
+15. runtime.manifest.json (M4-a): 缺失只告警 (旧产物/临时 runtime 降级);
+    存在则校验 schema / 必需模块集合 (对照 adr/modules.toml) / 无绝对路径
 
 用法:
   python scripts/check_runtime.py                 # 自动探测 build/runtime-cpu|gpu
@@ -46,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -70,6 +73,17 @@ def dir_size_gb(p: Path) -> float:
     if not p.exists():
         return 0.0
     return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) / 1024**3
+
+
+def _load_core_decl(name: str):
+    """按文件路径加载 adr/core/<name>.py (纯标准库, 不触发 adr 包 __init__)。"""
+    import importlib.util
+    p = REPO / "adr" / "core" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"_adr_core_{name}", p)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _default_runtime() -> Path:
@@ -351,6 +365,35 @@ def main() -> int:
         if drift:
             fails.append("runtime 源码与仓库不一致 (打包前先同步/重建 runtime): "
                          + "; ".join(drift))
+
+    # 15) runtime.manifest.json (M4-a): 存在则严格校验, 缺失降级告警 (兼容旧产物)
+    mf = rt / "runtime.manifest.json"
+    if not mf.is_file():
+        warns.append("runtime.manifest.json 缺失 (M4-a 起构建应随包生成; 旧产物降级告警)")
+    else:
+        try:
+            import json as _json
+            mf_data = _json.loads(mf.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            fails.append(f"runtime.manifest.json 无法解析: {e}")
+        else:
+            try:
+                mf_mod = _load_core_decl("manifest")
+                mod_mod = _load_core_decl("modules")
+                _m = re.search(r'^version\s*=\s*"([^"]+)"',
+                               (REPO / "pyproject.toml").read_text(encoding="utf-8"),
+                               re.MULTILINE)
+                problems = mf_mod.validate_runtime_manifest(
+                    mf_data,
+                    expected_modules=mod_mod.required_module_ids(),
+                    adr_version=_m.group(1) if _m else None,
+                )
+            except Exception as e:  # noqa: BLE001 - 清单校验自身异常也要暴露
+                fails.append(f"runtime.manifest.json 校验失败: {e}")
+            else:
+                if problems:
+                    fails.append("runtime.manifest.json 与模块清单不一致: "
+                                 + "; ".join(problems[:6]))
 
     for w in warns:
         print(f"[WARN] {w}")

@@ -81,6 +81,7 @@ ADR 内部把能力切成模块，每个模块声明它需要的包与资产。�
 
 | 模块 | 必需 | 依赖（Python） | 依赖（资产/外部） | 说明 |
 | --- | --- | --- | --- | --- |
+| `core` | 是 | PyYAML、click、rich、tqdm | — | 基础运行时：配置加载与 CLI 输出（M4-a 实现补充） |
 | `server-api` | 是 | fastapi、uvicorn、python-multipart、cryptography | — | 低于此则服务起不来；cryptography 用于加密声线包导入导出（voice_package） |
 | `tts-core` | 是 | torch、torchaudio、numpy、soundfile、librosa、transformers | `pretrained_models`、`bin/ffmpeg` | 合成主链 |
 | `console` | 是 | （复用 server-api） | 静态页资源 | 控制台 API + 页面 |

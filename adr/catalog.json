@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "items": [
+    {
+      "id": "gpu-cu130",
+      "kind": "accelerator",
+      "title": "GPU 加速 (NVIDIA CUDA 13.0)",
+      "version": "1.0.0",
+      "provider": "official",
+      "status": "planned",
+      "vendor": "nvidia",
+      "requires": [],
+      "platforms": ["windows-x64"],
+      "gates": {"cuda_channel": "cu130", "min_arch": "sm_75", "torch": "2.10.0+cu130"},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {
+        "target": "components/gpu-cu130/1.0.0",
+        "verify": "torch.cuda.is_available()"
+      }
+    },
+    {
+      "id": "gpu-cu126",
+      "kind": "accelerator",
+      "title": "GPU 加速 (NVIDIA CUDA 12.6, 老卡)",
+      "version": "1.0.0",
+      "provider": "official",
+      "status": "planned",
+      "vendor": "nvidia",
+      "requires": [],
+      "platforms": ["windows-x64"],
+      "gates": {"cuda_channel": "cu126", "min_arch": "sm_60", "torch": "2.10.0+cu126"},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {
+        "target": "components/gpu-cu126/1.0.0",
+        "verify": "torch.cuda.is_available()"
+      }
+    },
+    {
+      "id": "gpu-amd",
+      "kind": "accelerator",
+      "title": "GPU 加速 (AMD, 试点预留)",
+      "version": "0.0.0",
+      "provider": "official",
+      "status": "reserved",
+      "vendor": "amd",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {"backend": "rocm|directml", "verified": false},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {"target": "components/gpu-amd/0.0.0", "verify": "torch.cuda|torch_directml"}
+    },
+    {
+      "id": "gpu-intel",
+      "kind": "accelerator",
+      "title": "GPU 加速 (Intel XPU, 预留)",
+      "version": "0.0.0",
+      "provider": "official",
+      "status": "reserved",
+      "vendor": "intel",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {"backend": "xpu", "verified": false},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {"target": "components/gpu-intel/0.0.0", "verify": "torch.xpu.is_available()"}
+    },
+    {
+      "id": "npu-generic",
+      "kind": "accelerator",
+      "title": "NPU 加速 (国产/边缘, 预留)",
+      "version": "0.0.0",
+      "provider": "official",
+      "status": "reserved",
+      "vendor": "npu",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {"backend": "npu", "verified": false},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {"target": "components/npu-generic/0.0.0", "verify": ""}
+    },
+    {
+      "id": "gsv-pretrained",
+      "kind": "model",
+      "title": "GSV 预训练底模",
+      "version": "1",
+      "provider": "official",
+      "status": "bootstrap",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {
+        "type": "zip",
+        "zip_name": "pretrained_models.zip",
+        "urls": {
+          "hfmirror": "https://hf-mirror.com/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/pretrained_models.zip",
+          "hf": "https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/pretrained_models.zip",
+          "modelscope": "https://www.modelscope.cn/models/XXXXRT/GPT-SoVITS-Pretrained/resolve/master/pretrained_models.zip"
+        },
+        "sha256": "66274394318cbf134b78d0d5aeeccb73e96f5d43cf6876ac43560a972cb1f3fc"
+      },
+      "install": {
+        "target": "models/gsv-pretrained",
+        "legacy_path": "third_party/gpt_sovits/GPT_SoVITS/pretrained_models",
+        "legacy_extract_to": "third_party/gpt_sovits/GPT_SoVITS",
+        "marker": "sv"
+      }
+    },
+    {
+      "id": "g2pw",
+      "kind": "model",
+      "title": "中文拼音前端 (G2PW)",
+      "version": "1",
+      "provider": "official",
+      "status": "bootstrap",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {
+        "type": "zip",
+        "zip_name": "G2PWModel.zip",
+        "urls": {
+          "hfmirror": "https://hf-mirror.com/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/G2PWModel.zip",
+          "hf": "https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/G2PWModel.zip",
+          "modelscope": "https://www.modelscope.cn/models/XXXXRT/GPT-SoVITS-Pretrained/resolve/master/G2PWModel.zip"
+        },
+        "sha256": "46292be0374a49308069233cd5c147ae4c41806558e4781a2467a31a4d8099da"
+      },
+      "install": {
+        "target": "models/g2pw",
+        "legacy_path": "third_party/gpt_sovits/GPT_SoVITS/text/G2PWModel",
+        "legacy_extract_to": "third_party/gpt_sovits/GPT_SoVITS/text",
+        "marker": ""
+      }
+    },
+    {
+      "id": "asr-whisper-medium",
+      "kind": "model",
+      "title": "语音识别底模 (faster-whisper medium)",
+      "version": "1",
+      "provider": "official",
+      "status": "bootstrap",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {
+        "type": "files",
+        "urls": {
+          "hfmirror": "https://hf-mirror.com/Systran/faster-whisper-medium/resolve/main/{rel}",
+          "hf": "https://huggingface.co/Systran/faster-whisper-medium/resolve/main/{rel}",
+          "modelscope": "https://www.modelscope.cn/models/XXXXRT/faster-whisper/resolve/master/faster-whisper-medium/{rel}"
+        },
+        "files": {
+          "config.json": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807",
+          "model.bin": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+          "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+          "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+        }
+      },
+      "install": {
+        "target": "models/asr-whisper-medium",
+        "legacy_path": "third_party/gpt_sovits/tools/asr/models/faster-whisper-medium",
+        "marker": "model.bin"
+      }
+    },
+    {
+      "id": "asr-fun-asr-nano",
+      "kind": "model",
+      "title": "中文语音识别 (Fun-ASR-Nano)",
+      "version": "1",
+      "provider": "official",
+      "status": "bootstrap",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {
+        "type": "files",
+        "urls": {
+          "hfmirror": "https://hf-mirror.com/FunAudioLLM/Fun-ASR-Nano-2512/resolve/main/{rel}",
+          "hf": "https://huggingface.co/FunAudioLLM/Fun-ASR-Nano-2512/resolve/main/{rel}",
+          "modelscope": "https://www.modelscope.cn/models/FunAudioLLM/Fun-ASR-Nano-2512/resolve/master/{rel}"
+        },
+        "files": {
+          "config.yaml": "daed38ea6484f5650fb32cbd9069b9aa13880acaf2bcb1f0bf4be2712837917c",
+          "configuration.json": "b64a3a55d35bcbe2cf4d31f2d3ef25a423d3ba2ebff203298c27fa055f3c7612",
+          "model.pt": "55ae0d2fee369f0f11cce0795f6927934ad17cf11b278a7e56a51272074160bb",
+          "multilingual.tiktoken": "747979631e813193436aabcff7c1c235d37de8097b71c563ec8b63b7a515c718",
+          "Qwen3-0.6B/config.json": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+          "Qwen3-0.6B/generation_config.json": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
+          "Qwen3-0.6B/merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+          "Qwen3-0.6B/tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+          "Qwen3-0.6B/tokenizer_config.json": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+          "Qwen3-0.6B/vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      },
+      "install": {
+        "target": "models/asr-fun-asr-nano",
+        "legacy_path": "third_party/gpt_sovits/tools/asr/models/Fun-ASR-Nano-2512",
+        "marker": "model.pt"
+      }
+    },
+    {
+      "id": "asr-fsmn-vad",
+      "kind": "model",
+      "title": "语音端点检测 (fsmn-vad)",
+      "version": "1",
+      "provider": "official",
+      "status": "bootstrap",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {
+        "type": "files",
+        "urls": {
+          "hfmirror": "https://hf-mirror.com/funasr/fsmn-vad/resolve/main/{rel}",
+          "hf": "https://huggingface.co/funasr/fsmn-vad/resolve/main/{rel}",
+          "modelscope": "https://www.modelscope.cn/models/iic/speech_fsmn_vad_zh-cn-16k-common-pytorch/resolve/master/{rel}"
+        },
+        "files": {
+          "am.mvn": "df189fd5f4352df84a0fd464eeab4e450a5e645665d6b38f13c832492261a739",
+          "config.yaml": "486861ca26ddb79081663b6179cb204c6bfae71c52f04aafc48a9e9d8dde1e93",
+          "configuration.json": "7bce8867e37d55c3dd8f672695ced18077a2be199ea529a5d432d5350fc0acba",
+          "model.pt": "b3be75be477f0780277f3bae0fe489f48718f585f3a6e45d7dd1fbb1a4255fc5"
+        }
+      },
+      "install": {
+        "target": "models/asr-fsmn-vad",
+        "legacy_path": "third_party/gpt_sovits/tools/asr/models/fsmn-vad",
+        "marker": "model.pt"
+      }
+    },
+    {
+      "id": "multilang",
+      "kind": "feature",
+      "title": "多语言 G2P 扩展",
+      "version": "1.0.0",
+      "provider": "official",
+      "status": "planned",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {"target": "components/multilang/1.0.0", "verify": "doctor --modules"}
+    },
+    {
+      "id": "rvc",
+      "kind": "feature",
+      "title": "RVC 声线转换",
+      "version": "1.0.0",
+      "provider": "official",
+      "status": "planned",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {"target": "components/rvc/1.0.0", "verify": "doctor --modules"}
+    },
+    {
+      "id": "emotion-ext",
+      "kind": "feature",
+      "title": "情感/语气扩展",
+      "version": "1.0.0",
+      "provider": "official",
+      "status": "planned",
+      "requires": [],
+      "platforms": ["windows-x64", "linux-x64"],
+      "gates": {},
+      "size_installed": 0,
+      "download": {"type": "component", "urls": [], "sha256": ""},
+      "install": {"target": "components/emotion-ext/1.0.0", "verify": "doctor --modules"}
+    }
+  ]
+}

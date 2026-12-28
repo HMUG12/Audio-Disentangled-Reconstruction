@@ -67,6 +67,7 @@ RUN pip install -r /tmp/requirements-linux.txt
 # ADR 本体: --no-deps 跳过依赖解析 (依赖已由上面清单钉版)
 # editable 安装保持源码布局 — REPO_ROOT=/app 锚定不被破坏
 COPY pyproject.toml README.md LICENSE ./
+COPY docker/requirements-linux.txt ./docker/requirements-linux.txt
 COPY adr/ ./adr/
 COPY configs/ ./configs/
 COPY scripts/ ./scripts/
@@ -83,6 +84,15 @@ RUN git clone ${GSV_PROXY_PREFIX}https://github.com/RVC-Boss/GPT-SoVITS.git \
         third_party/gpt_sovits \
     && git -C third_party/gpt_sovits checkout --detach "$GSV_COMMIT" \
     && python scripts/apply_compat_patches.py
+
+# 运行时清单 (M4-a): 构建期生成, 供 check_runtime #15 / doctor --modules 校验
+RUN if [ "$TORCH_VARIANT" = "cuda" ]; then \
+        python -B scripts/gen_runtime_manifest.py --profile docker-cuda --torch-variant cu130 \
+            --gsv-commit "$GSV_COMMIT" --out /app/runtime.manifest.json; \
+    else \
+        python -B scripts/gen_runtime_manifest.py --profile docker-cpu --torch-variant cpu \
+            --gsv-commit "$GSV_COMMIT" --out /app/runtime.manifest.json; \
+    fi
 
 # ================================ Stage 2: 运行时 ==============================
 FROM python:3.11-slim AS runtime

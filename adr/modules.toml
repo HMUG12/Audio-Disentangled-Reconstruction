@@ -1,0 +1,104 @@
+# ADR 模块清单 (M4-a / runtime-and-module-spec.md §4)
+#
+# 单一事实源: 每个能力模块声明依赖的 Python 导入名 (packages)、pip 分发明 (pip,
+# 供 check_requirements 归属断言) 与资产 (assets)。doctor --modules 据此自检,
+# runtime.manifest.json 的 modules/assets 字段据此生成。
+#
+# schema 破坏性变更才 +1。
+
+schema = 1
+
+# 仅 pip 名与 import 名不同的包登记于此 (check_requirements 归属断言用)
+[aliases]
+"PyYAML" = "yaml"
+"python-multipart" = "python_multipart"
+
+[[modules]]
+id = "core"
+required = true
+packages = ["yaml", "click", "rich", "tqdm"]
+pip = ["pyyaml", "click", "rich", "tqdm"]
+assets = []
+degrade = "配置加载与命令行不可用"
+
+[[modules]]
+id = "server-api"
+required = true
+packages = ["fastapi", "uvicorn", "python_multipart", "cryptography"]
+pip = ["fastapi", "uvicorn", "python-multipart", "cryptography"]
+assets = []
+degrade = "HTTP 服务无法启动"
+
+[[modules]]
+id = "tts-core"
+required = true
+packages = ["torch", "torchaudio", "numpy", "soundfile", "librosa", "transformers"]
+pip = ["torch", "torchaudio", "numpy", "soundfile", "librosa", "transformers"]
+# delivery:
+#   bundled   = 随基础包分发, 缺失即失败
+#   bootstrap = 首启自动下载 (核心底模/训练 ASR), 缺失只提示不失败
+#   path      = 随包文件或系统 PATH 提供 (容器/开发机可走 PATH), 都缺仅告警
+assets = [
+    { name = "pretrained_models", path = "third_party/gpt_sovits/GPT_SoVITS/pretrained_models", required = true, delivery = "bootstrap" },
+    { name = "g2pw", path = "third_party/gpt_sovits/GPT_SoVITS/text/G2PWModel", required = true, delivery = "bootstrap" },
+    { name = "ffmpeg", path = "bin/ffmpeg.exe", required = true, delivery = "path" },
+    { name = "ffprobe", path = "bin/ffprobe.exe", required = true, delivery = "path" },
+]
+degrade = "语音合成主链不可用"
+
+[[modules]]
+id = "console"
+required = true
+packages = []
+pip = []
+assets = [
+    { name = "console_page", path = "adr/server/static/index.html", required = true, delivery = "bundled" },
+]
+degrade = "Web 控制台不可用"
+
+[[modules]]
+id = "train"
+required = false
+packages = ["peft"]
+pip = ["peft"]
+assets = [
+    { name = "gsv_finetune", path = "scripts/gsv_finetune.py", required = true, delivery = "bundled" },
+    { name = "train_gate", path = "scripts/train_gate.py", required = true, delivery = "bundled" },
+]
+degrade = "训练功能不可用 (仅推理可用)"
+
+[[modules]]
+id = "multilang"
+required = false
+packages = ["pyopenjtalk", "jamo", "ToJyutping", "ko_pron"]
+pip = ["pyopenjtalk", "jamo", "ToJyutping", "ko_pron"]
+assets = []
+degrade = "日/韩/粤多语言合成不可用 (回退中文/英文)"
+
+[[modules]]
+id = "rvc"
+required = false
+packages = ["onnxruntime"]
+pip = ["onnxruntime"]
+assets = [
+    { name = "rvc_tree", path = "third_party/rvc", required = true, delivery = "bundled" },
+]
+degrade = "RVC 声线转换不可用"
+
+[[modules]]
+id = "diffsinger"
+required = false
+packages = []
+pip = []
+assets = [
+    { name = "diffsinger_tree", path = "third_party/DiffSinger", required = true, delivery = "bundled" },
+]
+degrade = "DiffSinger 相关用例跳过"
+
+[[modules]]
+id = "updater"
+required = false
+packages = []
+pip = []
+assets = []
+degrade = "仅桌面壳提供自动更新"

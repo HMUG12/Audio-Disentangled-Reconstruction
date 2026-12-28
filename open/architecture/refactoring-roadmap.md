@@ -147,6 +147,13 @@
 
 **范围**
 
+> **进度（M4-a）**：`adr/modules.toml`（core/server-api/tts-core/console 必需 + train/multilang/rvc/diffsinger/updater 可选）、
+> `adr/catalog.json`（加速/模型/功能条目骨架，与 `gsv_bootstrap`/`device.GPU_ARCHS` 有一致性测试）、
+> `adr/core/{catalog,manifest,modules,data_layout}.py`、`python -m adr doctor --modules`（含 `adr/__main__.py`）、
+> `scripts/gen_runtime_manifest.py`（`build_runtime.ps1` Step9 / Dockerfile 接线）、`check_runtime` #15（缺失告警、存在严格校验）、
+> `check_requirements` profile 钉版相等断言 + 容器独有包登记 + 核心依赖模块归属、数据目录 `models/` `components/` 与旧数据只读识别。
+> 测试：`tests/test_m4_modules.py`（14 条）。未做：重打 runtime/安装包（用户明确正式版前再打）。
+
 1. 新增 `adr/modules.toml` 与 `python -m adr doctor --modules`。
 2. 构建脚本生成 `runtime.manifest.json`；`check_runtime.py` 校验清单与模块一致性。
 3. `check_requirements.py` 升级为相等断言 + `allowed_drift` 白名单。

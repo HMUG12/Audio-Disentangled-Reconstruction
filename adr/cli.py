@@ -58,8 +58,19 @@ def info() -> None:
 @main.command()
 @click.option("--fix", is_flag=True,
               help="自动修复可修项 (档案 ref 超长裁剪 / STOP 残留清理)")
-def doctor(fix: bool) -> None:
+@click.option("--modules", "show_modules", is_flag=True,
+              help="模块清单自检 (adr/modules.toml / runtime.manifest.json / 数据目录)")
+def doctor(fix: bool, show_modules: bool) -> None:
     """一键环境自检: 依赖/权重/档案/端口/磁盘, --fix 自动修复可修项。"""
+    if show_modules:
+        from adr.core.modules import check_modules, render_modules_report
+
+        report = check_modules()
+        click.echo(render_modules_report(report))
+        if not report["required_ok"]:
+            sys.exit(1)
+        return
+
     from adr.core.doctor import run_checks
 
     report = run_checks(fix=fix)
