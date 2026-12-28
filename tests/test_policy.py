@@ -120,6 +120,9 @@ def test_load_caches_by_stamp(tmp_path, monkeypatch):
     assert policy.load(path) == {"policy_version": 1}
     assert len(reads) == 1                       # 第二次命中缓存
     path.write_text(json.dumps({"policy_version": 2}), encoding="utf-8")
+    # 同长度改写 + 粗粒度时钟下 mtime_ns/size 可能撞车: 显式把 mtime 拨后 1ms
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
     assert policy.load(path) == {"policy_version": 2}
     assert len(reads) == 2                       # 指纹变化 → 重读
 

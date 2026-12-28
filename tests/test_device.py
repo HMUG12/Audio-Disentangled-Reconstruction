@@ -9,7 +9,7 @@ def test_setup_device_default():
     cfg = setup_device(verbose=False)
     assert isinstance(cfg, DeviceConfig)
     assert cfg.device in ("cpu", "cuda", "mps")
-    assert cfg.vram_preset in ("4gb", "6gb", "8gb", "12gb+", "default")
+    assert cfg.vram_preset in (*VRAM_PRESETS, "default")
 
 
 def test_force_preset_4gb():

@@ -190,6 +190,8 @@ modelscope==1.35.3
 fastapi==0.129.0
 uvicorn[standard]==0.41.0
 python-multipart==0.0.31
+# cryptography: encrypted voice package export/import (adr/models/voice_package.py)
+cryptography==51.0.1
 faster-whisper==1.2.1
 # PyAV 19 移除了 av.open(metadata_errors=...)，而 faster-whisper 1.2.1 仍无条件
 # 传该参数 → 训练 2/7 ASR 直接 TypeError: unexpected keyword argument。

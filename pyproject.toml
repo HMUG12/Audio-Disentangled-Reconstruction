@@ -39,6 +39,8 @@ dependencies = [
     "fastapi>=0.110,<1",
     "uvicorn[standard]>=0.27,<1",
     "python-multipart>=0.0.9,<1",
+    # 加密声线包导出 (adr/models/voice_package.py 的 locked 分发)
+    "cryptography>=42.0,<52",
 ]
 
 # 可选依赖（按需安装）

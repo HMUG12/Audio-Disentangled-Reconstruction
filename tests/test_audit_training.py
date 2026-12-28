@@ -55,15 +55,17 @@ def _quant_attn():
     pytest.importorskip("bitsandbytes")
     from adr.training.efficient import _QuantizedSelfAttention
     torch.manual_seed(0)
-    mha = nn.MultiheadAttention(16, 4, batch_first=True).eval()
+    # embed_dim=64: bitsandbytes CPU 4bit 路径要求矩阵维数是 block_n(64) 的倍数
+    # (embed_dim=16 时 3*16=48 在 CI CPU torch 上直接断言失败)
+    mha = nn.MultiheadAttention(64, 4, batch_first=True).eval()
     return _QuantizedSelfAttention(mha).eval()
 
 
 def test_quantized_attn_key_padding_mask_ignores_pad():
     """P17: bool key_padding_mask True=PAD=忽略 (MHA 约定), 不能被 SDPA 当成"参与"。"""
     q = _quant_attn()
-    xv = torch.randn(1, 4, 16)
-    xp = torch.cat([xv, 1e3 * torch.ones(1, 2, 16)], dim=1)
+    xv = torch.randn(1, 4, 64)
+    xp = torch.cat([xv, 1e3 * torch.ones(1, 2, 64)], dim=1)
     kpm = torch.zeros(1, 6, dtype=torch.bool); kpm[:, 4:] = True
     out_masked, _ = q(xp, xp, xp, key_padding_mask=kpm)
     out_valid, _ = q(xv, xv, xv)
@@ -73,7 +75,7 @@ def test_quantized_attn_key_padding_mask_ignores_pad():
 def test_quantized_attn_bool_causal_mask_and_float_mask_combine():
     """P17: bool attn_mask True=禁止; float attn_mask + bool kpm 合并不崩溃。"""
     q = _quant_attn()
-    x = torch.randn(1, 5, 16)
+    x = torch.randn(1, 5, 64)
     causal = torch.triu(torch.ones(5, 5, dtype=torch.bool), diagonal=1)
     out, _ = q(x, x, x, attn_mask=causal)
     first, _ = q(x[:, :1], x[:, :1], x[:, :1])

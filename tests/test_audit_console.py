@@ -414,6 +414,19 @@ def test_profile_worker_logs_traceback(monkeypatch, caplog):
 
 # ─── 批次66: #14/#29 major — 看门狗 + stop 整树杀, 孙进程不拖住管道 ───
 
+def _shell_child_cmd(seconds: int) -> str:
+    """经 shell 起一个真正长睡的孙进程, 返回命令串。
+
+    跨平台: POSIX 下 shell=True 传 list 只把首项当命令串 (python -c 参数错位,
+    孙进程立即退出), 必须传字符串; Windows 用 list2cmdline 保持带引号路径。
+    """
+    argv = [sys.executable, "-c", f"import time;time.sleep({seconds})"]
+    if os.name == "nt":
+        return subprocess.list2cmdline(argv)
+    import shlex
+    return shlex.join(argv)
+
+
 def test_timeout_kills_grandchild_and_reader_finishes(monkeypatch, tmp_path):
     """批次66: 看门狗必须整树杀 — 父 Popen(shell=True) 孙, 只杀父时孙仍握管道
     reader 等不到 EOF。此测真起孙进程验证整树 kill 能让 reader 完成。"""
@@ -421,8 +434,8 @@ def test_timeout_kills_grandchild_and_reader_finishes(monkeypatch, tmp_path):
     monkeypatch.setattr(console, "OUTPUT_DIR", tmp_path / "output")
     script = tmp_path / "parent.py"
     script.write_text(
-        "import subprocess, sys\n"
-        "subprocess.run([sys.executable, '-c', 'import time;time.sleep(60)'], shell=True)\n",
+        "import subprocess\n"
+        f"subprocess.run({_shell_child_cmd(60)!r}, shell=True)\n",
         encoding="utf-8")
     proc = subprocess.Popen([sys.executable, str(script)],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -444,8 +457,8 @@ def test_train_stop_kills_tree_not_only_parent(monkeypatch, tmp_path, client):
     monkeypatch.setattr(console, "OUTPUT_DIR", tmp_path / "output")
     script = tmp_path / "p.py"
     script.write_text(
-        "import subprocess, sys\n"
-        "subprocess.run([sys.executable, '-c', 'import time;time.sleep(180)'], shell=True)\n",
+        "import subprocess\n"
+        f"subprocess.run({_shell_child_cmd(180)!r}, shell=True)\n",
         encoding="utf-8")
     proc = subprocess.Popen([sys.executable, str(script)],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

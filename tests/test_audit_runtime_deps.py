@@ -14,6 +14,8 @@
 """
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 BUILD_RUNTIME = REPO / "scripts" / "build_runtime.ps1"
 CHECK_RUNTIME = REPO / "scripts" / "check_runtime.py"
@@ -44,7 +46,11 @@ def test_runtime_pins_pyav_below_19():
 
 def test_gsv_asr_scripts_hard_import_modelscope():
     """事实锁定: 两个 ASR 脚本顶层 import modelscope — 证明它不是可选依赖。"""
-    for rel in ("tools/asr/fasterwhisper_asr.py", "tools/asr/funasr_asr.py"):
+    rels = ("tools/asr/fasterwhisper_asr.py", "tools/asr/funasr_asr.py")
+    # third_party/ 不入库 (.gitignore), CI 无 GSV 源码树 → 本事实锁跳过
+    if any(not (GSV / rel).exists() for rel in rels):
+        pytest.skip("third_party/gpt_sovits 未检出 (不入库), 跳过 GSV 源码事实锁")
+    for rel in rels:
         src = (GSV / rel).read_text(encoding="utf-8")
         assert "from modelscope import" in src, f"{rel} 不再依赖 modelscope — 可撤掉钉版"
 

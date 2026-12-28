@@ -214,8 +214,9 @@ def test_import_commit_failure_rolls_back_new_files(env, monkeypatch):
     assert (wdir / "post.pth").read_bytes() == b"OLDW"
     meta = json.loads((vdir / "meta.json").read_text(encoding="utf-8"))
     assert meta["prompt_text"] == "旧句"
-    assert [p.name for p in vdir.iterdir()] == ["meta.json", "ref.wav"]
-    assert [p.name for p in wdir.iterdir()] == ["post.pth"]
+    # iterdir 顺序依赖文件系统 (ext4 / APFS / NTFS 不同), 排序后比较
+    assert sorted(p.name for p in vdir.iterdir()) == ["meta.json", "ref.wav"]
+    assert sorted(p.name for p in wdir.iterdir()) == ["post.pth"]
 
 
 def test_materialize_ref_failure_keeps_existing_ref(env, monkeypatch):
@@ -233,7 +234,7 @@ def test_materialize_ref_failure_keeps_existing_ref(env, monkeypatch):
     with pytest.raises(OSError, match="no space"):
         vl._materialize_ref(str(src), dst)
     assert dst.read_bytes() == b"OLDBYTES"
-    assert [p.name for p in vdir.iterdir()] == ["ref.wav"]
+    assert sorted(p.name for p in vdir.iterdir()) == ["ref.wav"]
 
 
 def test_save_voice_auto_sweep_dir_isolated_and_cleaned(env, monkeypatch):

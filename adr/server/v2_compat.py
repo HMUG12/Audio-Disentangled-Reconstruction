@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import ntpath
+import posixpath
 import re
 from io import BytesIO
 from pathlib import Path
@@ -64,9 +66,11 @@ logger = logging.getLogger(__name__)
 def _wire_exc(exc: BaseException) -> str:
     """S3/S10: 回给客户端的异常原文抹掉本机绝对路径 (保留文件名与原因)。"""
     txt = str(exc)
-    txt = re.sub(r"[A-Za-z]:\\[^\s\"']+", lambda m: Path(m.group(0)).name, txt)
+    # 按路径风格选对应 basename: 在 POSIX 上 Path("C:\\...").name 不切分反斜杠,
+    # 在 Windows 上同样的事会落在另一种风格上 (CI 跨平台回归暴露)。
+    txt = re.sub(r"[A-Za-z]:\\[^\s\"']+", lambda m: ntpath.basename(m.group(0)), txt)
     txt = re.sub(r"(?<![\w.])/(?:[\w.\-]+/)+[\w.\-]+",
-                 lambda m: Path(m.group(0)).name, txt)
+                 lambda m: posixpath.basename(m.group(0)), txt)
     return txt[:600]
 
 router = APIRouter(prefix="/api/v2", tags=["tts"])

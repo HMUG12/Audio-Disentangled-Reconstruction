@@ -20,6 +20,9 @@ huggingface_hub==0.36.2
 fastapi==0.129.0
 uvicorn[standard]==0.41.0
 python-multipart==0.0.31
+# 加密声线包 (adr/models/voice_package.py) 运行时依赖: 之前未声明, 容器缺包
+# 导致 9 个导出/导入单测在收集后运行期全部 ModuleNotFoundError。
+cryptography==51.0.1
 faster-whisper==1.2.1
 # PyAV 19 移除 av.open(metadata_errors=...)，faster-whisper 1.2.1 仍传该参数
 # → ASR TypeError。与 Windows runtime 钉同一版本，避免容器训练路径回归。

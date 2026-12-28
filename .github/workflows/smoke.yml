@@ -175,6 +175,8 @@ jobs:
       - uses: rustsec/audit-check@v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # Cargo.lock 在 desktop/src-tauri, 默认扫仓库根会 "Couldn't load ./Cargo.lock"
+          working-directory: desktop/src-tauri
 
   lint:
     runs-on: ubuntu-latest
