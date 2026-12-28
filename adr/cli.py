@@ -620,7 +620,6 @@ def train(
 
     # 2. LoRA / QLoRA (必须先 apply_lora 再 quantize_4bit)
     if use_lora:
-        import torch
         from adr.training.lora import LoRAConfig, apply_lora
         lora_cfg = LoRAConfig(
             rank=lora_rank,
@@ -629,7 +628,6 @@ def train(
         )
         apply_lora(model, lora_cfg)
     if qlora:
-        import torch
         from adr.core.device import cuda_callable
         from adr.training.efficient import is_bnb_available, quantize_4bit
         if not is_bnb_available():

@@ -593,7 +593,6 @@ class _Coalescer:
     def _vits_serial(self, tts, sem, idxs_r, phs, refer_audio_spec, sv_emb,
                      speed_factor):
         """变速: 逐行 decode (stock L1362-1371)。"""
-        import torch
 
         batch_audio_fragment = []
         for i, idx in enumerate(idxs_r):

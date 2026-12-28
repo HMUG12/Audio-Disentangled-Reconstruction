@@ -11,8 +11,6 @@ sys.path.insert(0, str(REPO))
 from adr.core.config import adr_data_dir   # noqa: E402
 VOC_DIR = str(Path(adr_data_dir()) / "bigvgan")
 
-import torch
-from adr.data.phoneme_dict import load_default_phoneme_dict
 from adr.models.sovits import SoVITS, SoVITSConfig
 from adr.training import Trainer, TrainerConfig
 from adr.training.callbacks import ASRCallback, WavQualityCallback

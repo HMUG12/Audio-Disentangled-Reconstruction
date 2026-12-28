@@ -32,7 +32,7 @@ import torch
 from torch.cuda.graphs import CUDAGraph
 
 if TYPE_CHECKING:   # 仅类型标注; 运行时按需惰性导入, 无 third_party 也能 import 本模块
-    from AR.models.structs_cudagraph import T2SRequest, T2SResult, T2SSession
+    from AR.models.structs_cudagraph import T2SRequest, T2SResult
 
 _AR_STRUCTS = None
 

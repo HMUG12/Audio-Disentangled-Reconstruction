@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 import math
 import time
-from abc import ABC, abstractmethod
+from abc import ABC
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Optional
 
 import numpy as np
 
@@ -860,7 +860,7 @@ class ASRCallback(Callback):
                 vad_filter=True,
             )
             return " ".join(seg.text.strip() for seg in segments)
-        except RuntimeError as e:
+        except RuntimeError:
             # cublas/cudnn 缺失等 CUDA 运行时错误 → 回退 CPU
             cpu_asr = self._reload_asr_cpu(size=size)
             if cpu_asr is None:

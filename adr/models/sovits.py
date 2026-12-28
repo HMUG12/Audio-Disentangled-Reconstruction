@@ -13,15 +13,14 @@
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from adr.core import get_logger, register
+from adr.core import register
 from adr.models.base import BackboneConfig, BaseBackbone
 from adr.models.content_encoder import ContentEncoder
 from adr.models.timbre_encoder import TimbreEncoder
@@ -337,9 +336,6 @@ class SoVITS(BaseBackbone):
         Returns:
             (B, n_mels, T_mel)
         """
-        B = phoneme_ids.size(0)
-        device = phoneme_ids.device
-
         # DurationPredictor conv kernel=3, 音素序列至少 3 帧 (短文本兜底)
         if phoneme_ids.size(1) < 3:
             phoneme_ids = F.pad(phoneme_ids, (0, 3 - phoneme_ids.size(1)), value=0)

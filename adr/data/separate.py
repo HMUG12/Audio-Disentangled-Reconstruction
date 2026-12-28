@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
 
-import numpy as np
 
 from adr.core import get_logger
 from adr.utils.audio import AudioData, load_audio, save_audio

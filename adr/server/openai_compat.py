@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from adr.models import voice_library
-from adr.server import tts_cache, v2_compat
+from adr.server import v2_compat
 
 router = APIRouter(prefix="/v1", tags=["openai"])
 

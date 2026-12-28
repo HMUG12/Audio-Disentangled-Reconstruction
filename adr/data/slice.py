@@ -15,7 +15,7 @@ from typing import List, Optional, Union
 import numpy as np
 
 from adr.core import get_logger
-from adr.utils.audio import AudioData, load_audio, save_audio
+from adr.utils.audio import AudioData, save_audio
 
 
 @dataclass

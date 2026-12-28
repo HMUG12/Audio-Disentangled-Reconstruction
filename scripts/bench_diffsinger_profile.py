@@ -10,7 +10,6 @@ sys.path.insert(0, str(REPO))
 
 
 def main():
-    import torch
     from torch.profiler import ProfilerActivity, profile
     from adr.models.diffsinger_engine import get_engine
 

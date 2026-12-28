@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
@@ -27,7 +27,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from adr.core import get_logger, register
+from adr.core import register
 from adr.models.alignment import (
     alignment_from_durations,
     durations_from_alignment,
@@ -36,7 +36,6 @@ from adr.models.alignment import (
 )
 from adr.models.base import BackboneCapability, BackboneConfig, BaseBackbone
 from adr.models.content_encoder import ContentEncoder
-from adr.models.sovits import DurationPredictor
 from adr.models.timbre_encoder import TimbreEncoder
 from adr.models.vae import FlowDecoder, PosteriorEncoder, ResidualCouplingFlow
 

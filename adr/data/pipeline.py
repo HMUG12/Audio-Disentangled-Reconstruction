@@ -234,7 +234,6 @@ class DataPipeline:
             slices = []
         else:
             self.log.info("[3/6] Slicing audio into 3-10s segments")
-            from adr.data.slice import AudioSlice
             slices = slice_audio(audio, self.config.slice)
             self.log.info(f"  Got {len(slices)} slices")
             if not slices:

@@ -10,7 +10,6 @@ sys.path.insert(0, str(REPO))
 
 
 def main():
-    import torch
     from torch.profiler import ProfilerActivity, profile
     from adr.models.gsv_engine import GSVEngine
     from adr.models.voice_library import load_voice

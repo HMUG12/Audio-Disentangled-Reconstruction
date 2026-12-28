@@ -28,7 +28,6 @@ fallback 捕获干净基线, 无链式套壳):
 与 ADR_T2S_CUDAGRAPH / ADR_T2S_STATIC_KV 不强制互斥: 本补丁排在其后
 安装, 同开时本桥的 infer_panel 覆盖生效 (覆盖面仅非流式批路径)。
 """
-import os
 from typing import Dict, List, Optional
 
 import torch

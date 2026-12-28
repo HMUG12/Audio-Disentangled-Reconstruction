@@ -14,9 +14,8 @@
 
 from __future__ import annotations
 
-import functools
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 
 class Registry:

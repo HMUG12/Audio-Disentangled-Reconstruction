@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import re
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 import numpy as np
 
@@ -48,7 +48,6 @@ def f0_to_notes(
     """
     f0 = np.asarray(f0, dtype=np.float64)
     T = len(f0)
-    total_sec = T * hop_length / sample_rate
     notes: List[str] = []
     durs: List[float] = []
     bounds = np.linspace(0, T, n_syllables + 1).astype(int)

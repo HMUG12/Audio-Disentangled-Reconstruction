@@ -100,7 +100,7 @@ def test_slice_audio():
 
 def test_g2p_chinese():
     """测试中文 G2P。"""
-    from adr.data.g2p import G2P, G2PConfig, G2P
+    from adr.data.g2p import G2PConfig, G2P
 
     g2p = G2P(G2PConfig(backend="pypinyin", with_tone=True))
     result = g2p("你好世界")

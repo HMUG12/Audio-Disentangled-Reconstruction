@@ -8,18 +8,16 @@ Compares:
 Outputs actual measured peak GPU memory for each mode.
 """
 import sys
-import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import torch
-import torch.nn as nn
 
 from adr.models.sovits import SoVITS, SoVITSConfig
 from adr.training.lora import LoRAConfig, apply_lora
-from adr.training.efficient import print_trainable_parameters, get_memory_stats, is_bnb_available
+from adr.training.efficient import is_bnb_available
 
 
 def reset_gpu():
@@ -81,7 +79,7 @@ def bench_full_train(model, n_steps=5):
             peak_mem = max(peak_mem, peak)
         success = True
         error = None
-    except torch.cuda.OutOfMemoryError as e:
+    except torch.cuda.OutOfMemoryError:
         success = False
         peak_mem = torch.cuda.max_memory_allocated() / 1024**2
         error = f"OOM at peak {peak_mem:.0f}MB"
@@ -128,7 +126,7 @@ def bench_lora(model, rank=8, n_steps=5):
             peak = torch.cuda.max_memory_allocated() / 1024**2
             peak_mem = max(peak_mem, peak)
         success = True
-    except torch.cuda.OutOfMemoryError as e:
+    except torch.cuda.OutOfMemoryError:
         success = False
         peak_mem = torch.cuda.max_memory_allocated() / 1024**2
         error = f"OOM at peak {peak_mem:.0f}MB"
@@ -188,7 +186,7 @@ def bench_qlora(model, rank=8, n_steps=5):
             peak = torch.cuda.max_memory_allocated() / 1024**2
             peak_mem = max(peak_mem, peak)
         success = True
-    except torch.cuda.OutOfMemoryError as e:
+    except torch.cuda.OutOfMemoryError:
         success = False
         peak_mem = torch.cuda.max_memory_allocated() / 1024**2
         error = f"OOM at peak {peak_mem:.0f}MB"

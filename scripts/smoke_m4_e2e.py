@@ -1,16 +1,14 @@
 """M4 ASR End-to-End Smoke Test."""
-import sys, time, json
+import sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-import numpy as np
-import torch
-from adr.data.phoneme_dict import encode_phonemes, load_default_phoneme_dict
+from adr.data.phoneme_dict import load_default_phoneme_dict
 from adr.models.sovits import SoVITS, SoVITSConfig
 from adr.training import Trainer, TrainerConfig
-from adr.training.callbacks import ASRCallback, CheckpointCallback
+from adr.training.callbacks import ASRCallback
 
 print("=" * 60)
 print("M4 End-to-End: 50 samples, 3 epochs, ASR early stopping")

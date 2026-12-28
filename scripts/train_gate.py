@@ -20,7 +20,7 @@ GSV = REPO / "third_party" / "gpt_sovits"
 
 # 探测集 / 预训练钉死常量 / 克隆打分 / ref 裁剪 — 批次 51 收敛到 adr.eval.probes
 # (此前与 eval_heldout.py 各自复制一份 PROBES, 有双源漂移风险)
-from adr.eval.probes import PRE_S2G, PRE_T2S, clip_ref, score_probes
+from adr.eval.probes import clip_ref, score_probes
 
 
 def main():

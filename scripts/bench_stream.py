@@ -26,7 +26,6 @@ METHODS = ["cut0", "cut1", "cut3", "cut5"]
 
 
 def main():
-    import numpy as np
     from adr.models.gsv_engine import GSVEngine
     from adr.models.voice_library import load_voice
 

@@ -368,7 +368,6 @@ async def profile_import(package: UploadFile = File(...),
     import zipfile as _zipfile
 
     from adr.models import voice_package
-    from starlette.background import BackgroundTask
 
     suffix = Path(package.filename or "import.adrvoice").suffix or ".adrvoice"
     cap = _import_max_bytes()
