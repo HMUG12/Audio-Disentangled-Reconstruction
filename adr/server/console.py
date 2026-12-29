@@ -2323,6 +2323,11 @@ def stop_background_procs() -> None:
         procs = [_train["proc"], _train.get("gate")]
     with _dl_lock:
         procs.append(_dl["proc"])
+    try:
+        from adr.server import components_api
+        components_api.stop_background_proc()
+    except Exception:
+        logger.warning("退出回收积木任务失败", exc_info=True)
     for p in procs:
         try:
             _stop_proc(p)
@@ -2369,6 +2374,11 @@ def register_pages(app) -> None:
         return FileResponse(STATIC_DIR / "settings.html", media_type="text/html",
                             headers=_no_store)
 
+    @app.get("/components", include_in_schema=False)
+    async def _components():
+        return FileResponse(STATIC_DIR / "components.html", media_type="text/html",
+                            headers=_no_store)
+
     # 批次54: 控制台中英文切换运行时 (页面统一引用 /i18n.js, 同源不撞 CSP)
     @app.get("/i18n.js", include_in_schema=False)
     async def _i18n_js():
@@ -2378,7 +2388,7 @@ def register_pages(app) -> None:
     # 批次54: 各页字典 /i18n-easy.js /i18n-pro.js /i18n-call.js /i18n-settings.js (白名单, 缺文件 404)
     @app.get("/i18n-{page}.js", include_in_schema=False)
     async def _i18n_dict_js(page: str):
-        if page not in ("easy", "pro", "call", "index", "settings"):
+        if page not in ("easy", "pro", "call", "index", "settings", "components"):
             raise HTTPException(status_code=404)
         f = STATIC_DIR / f"i18n-{page}.js"
         if not f.is_file():

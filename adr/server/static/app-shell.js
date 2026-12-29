@@ -12,7 +12,7 @@
   if (!body) return;
   var page = body.getAttribute("data-adr-page") || "";
   var docsEnabled = body.getAttribute("data-adr-docs") !== "off" &&
-    ["index", "easy", "pro", "call", "settings"].indexOf(page) >= 0;
+    ["index", "easy", "pro", "call", "settings", "components"].indexOf(page) >= 0;
 
   var ICON = {
     docs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
@@ -26,6 +26,7 @@
     { id: "easy", href: "/easy", label: ["新手台", "Easy"] },
     { id: "pro", href: "/pro", label: ["专业台", "Pro"] },
     { id: "call", href: "/call", label: ["调用台", "API"] },
+    { id: "components", href: "/components", label: ["积木", "Components"] },
     { id: "settings", href: "/settings", label: ["设置", "Settings"] }
   ];
 

@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<title>ADR Studio · 积木管理</title>
+<script src="/theme.js?v=1.3.2"></script>
+<script src="/i18n.js?v=1.3.2"></script>
+<script src="/i18n-components.js?v=1.3.2"></script>
+<style>
+  :root { color-scheme: light; --bg:#f6f7fb; --card:#fff; --line:#e5e9f2; --txt:#1f2937;
+    --sub:#4b5563; --dim:#6b7280; --green:#10b981; --green-d:#059669; --blue:#3b82f6;
+    --red:#dc2626; --amber:#b7791f; --surface:#fff; --on-accent:#fff; --soft:#eef2f7;
+    --tint:#ecfdf5; --hover-line:#a7f3d0; --card-shadow:0 8px 30px #1f293710; }
+  [data-theme="default"] { --bg:#F0F7FF; --line:#DCEBFB; --txt:#1A202C; --sub:#64748B;
+    --dim:#5A6B80; --green:#5EAAF7; --green-d:#2B6CB0; --blue:#2B6CB0; --soft:#F0F7FF;
+    --tint:#EAF4FF; --hover-line:#A9D0FA; --card-shadow:0 8px 24px rgba(94,170,247,.15); }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Segoe UI Variable","Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    background:var(--bg); color:var(--txt); min-height:100vh; font-size:15px; }
+  header { display:flex; align-items:center; gap:12px; padding:18px 26px; }
+  .logo { font-size:20px; font-weight:800; color:var(--green-d); }
+  .logo small { font-weight:500; color:var(--sub); font-size:13px; margin-left:8px; }
+  #back { margin-left:auto; background:var(--surface); color:var(--sub); border:1.5px solid var(--line);
+    border-radius:999px; padding:8px 18px; cursor:pointer; font:inherit; font-size:13px; }
+  .wrap { max-width:1040px; margin:0 auto; padding:6px 20px 70px; }
+  .lead { color:var(--sub); font-size:13.5px; line-height:1.7; margin:2px 2px 16px; }
+  .card { background:var(--card); border:1.5px solid var(--line); border-radius:18px;
+    padding:20px 24px; box-shadow:var(--card-shadow); margin-bottom:15px; }
+  .card h2 { font-size:16px; font-weight:800; }
+  .desc,.hint { color:var(--sub); font-size:12.5px; line-height:1.65; margin-top:4px; }
+  .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; }
+  .grow { flex:1; min-width:220px; }
+  .btn { border:1.5px solid var(--line); background:var(--surface); color:var(--txt);
+    border-radius:10px; padding:8px 14px; cursor:pointer; font:inherit; font-size:12.5px; font-weight:650; }
+  .btn:hover:not(:disabled) { border-color:var(--green); }
+  .btn.primary { background:var(--green); border-color:var(--green); color:var(--on-accent); }
+  .btn.danger { color:var(--red); }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .status { display:none; padding:12px 15px; border-radius:11px; border:1px solid var(--line);
+    background:var(--tint); margin-bottom:15px; font-size:13px; line-height:1.6; white-space:pre-wrap; }
+  .status.show { display:block; }
+  .status.err { color:var(--red); background:#fef2f2; border-color:#fecaca; }
+  .banner { margin-top:12px; padding:11px 13px; border:1px solid rgba(183,119,31,.35);
+    background:rgba(183,119,31,.10); color:var(--amber); border-radius:10px; font-size:12.5px; line-height:1.6; }
+  .badge { display:inline-block; border-radius:999px; padding:3px 9px; background:var(--soft);
+    color:var(--sub); font-size:11.5px; margin:2px 4px 2px 0; }
+  .badge.ok { color:var(--green-d); background:var(--tint); }
+  .badge.warn { color:var(--amber); background:rgba(183,119,31,.10); }
+  .item { border-top:1px solid var(--line); padding:17px 0; }
+  .item:first-child { border-top:none; }
+  .item-head { display:flex; align-items:flex-start; gap:12px; }
+  .item-title { font-size:14.5px; font-weight:750; }
+  .item-actions { display:flex; gap:7px; flex-wrap:wrap; justify-content:flex-end; }
+  .progress { height:9px; border-radius:999px; overflow:hidden; background:var(--soft); margin-top:12px; }
+  .progress > i { display:block; width:0; height:100%; background:var(--green); transition:width .2s; }
+  .log { max-height:130px; overflow:auto; background:var(--soft); border-radius:9px; padding:9px 11px;
+    margin-top:10px; font:11px/1.55 Consolas,monospace; color:var(--sub); white-space:pre-wrap; }
+  input[type=file] { max-width:100%; color:var(--sub); font-size:12.5px; }
+  .check { display:flex; gap:8px; align-items:flex-start; margin-top:10px; font-size:12.5px; color:var(--sub); }
+  .check input { margin-top:3px; }
+  #jobCard[hidden],#degradedCard[hidden],#restartBanner[hidden] { display:none; }
+  @media (max-width:680px) { .wrap{padding:4px 13px 55px}.card{padding:17px 15px}.item-head{display:block}
+    .item-actions{justify-content:flex-start;margin-top:10px}.logo small{display:block;margin:3px 0 0} }
+</style>
+<link rel="stylesheet" href="/app-shell.css?v=1.3.2">
+</head>
+<body data-adr-page="components">
+<header>
+  <div class="logo" data-i18n-html="components.logo">ADR 积木管理<small>加速栈 · 功能扩展 · 离线包</small></div>
+  <button id="back" data-i18n="components.back">← 返回启动器</button>
+</header>
+<div class="wrap">
+  <p class="lead" data-i18n="components.lead"></p>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+
+  <section class="card">
+    <h2 data-i18n="components.stack">当前运行栈</h2>
+    <div id="stackDetail" class="row"></div>
+    <div id="restartBanner" class="banner" data-i18n="components.restart" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="components.hardware">显卡探测与推荐</h2>
+    <div id="hardwareDetail"></div>
+  </section>
+
+  <section id="jobCard" class="card" hidden>
+    <h2 data-i18n="components.job">下载与安装</h2>
+    <div id="jobDetail"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="components.import">导入离线积木</h2>
+    <p class="desc" data-i18n="components.import_hint"></p>
+    <div class="row"><input id="packageFile" type="file" accept=".adrcomp"></div>
+    <label class="check"><input id="allowUnknown" type="checkbox"><span data-i18n="components.allow_unknown"></span></label>
+    <label class="check"><input id="activateAfter" type="checkbox" checked><span data-i18n="components.activate_after"></span></label>
+    <div class="row"><button id="importBtn" class="btn primary" data-i18n="components.upload">导入并安装</button></div>
+  </section>
+
+  <section id="degradedCard" class="card" hidden>
+    <h2 data-i18n="components.degraded">可选功能降级</h2>
+    <p class="desc" data-i18n="components.degraded_hint"></p>
+    <div id="degradedList"></div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="margin-top:0">
+      <h2 class="grow" data-i18n="components.list">全部积木</h2>
+      <button id="refreshBtn" class="btn" data-i18n="components.refresh">刷新</button>
+    </div>
+    <div id="items"></div>
+  </section>
+</div>
+<script src="/app-shell.js?v=1.3.2"></script>
+<script>
+"use strict";
+I.init("components", { onSwitch: () => renderAll() });
+const $ = id => document.getElementById(id);
+let report = null, pollTimer = null, restartNeeded = false;
+
+function adrKey() {
+  let k = sessionStorage.getItem("adr_api_key");
+  if (!k) k = new URLSearchParams(location.search).get("api_key") || "";
+  if (!k && location.hash.indexOf("adr_k=") >= 0) k = new URLSearchParams(location.hash.slice(1)).get("adr_k") || "";
+  if (k) sessionStorage.setItem("adr_api_key", k);
+  return k || "";
+}
+function hdr(extra) { const h=Object.assign({},extra||{}),k=adrKey(); if(k)h["X-API-Key"]=k; return h; }
+adrKey();
+function esc(s) { return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtBytes(n) { n=Number(n)||0; if(n>=1073741824)return (n/1073741824).toFixed(2)+" GB"; if(n>=1048576)return(n/1048576).toFixed(1)+" MB"; return Math.round(n/1024)+" KB"; }
+function show(text,err) { const el=$("status"); el.textContent=text||""; el.className="status"+(text?" show":"")+(err?" err":""); }
+async function jf(url,opts) {
+  const o=Object.assign({},opts||{}); o.headers=hdr(o.headers);
+  let r; try { r=await fetch(url,o); } catch(e) { throw new Error(I.t("components.err_fetch")); }
+  if(r.ok)return r.json();
+  let msg=I.t("components.err_http",{s:r.status});
+  try { const b=await r.json(); msg=b.message||b.detail||msg; } catch(e) {}
+  const err=new Error(msg); err.status=r.status; throw err;
+}
+function busy() { return report&&report.job&&["downloading","installing"].includes(report.job.state); }
+function renderStack() {
+  const r=report.resolved||{},a=report.active||{};
+  let html="";
+  if(r.enabled) html='<span class="badge ok">'+esc(I.t("components.stack_component",{id:r.id,version:r.version}))+"</span>";
+  else {
+    html='<span class="badge ok">'+esc(I.t("components.stack_cpu"))+"</span>";
+    if(a.id)html+='<div class="hint">'+esc(I.t("components.stack_fallback",{id:a.id,reason:r.reason||"?"}))+"</div>";
+  }
+  $("stackDetail").innerHTML=html;
+  $("restartBanner").hidden=!restartNeeded;
+}
+function renderHardware() {
+  const h=report.hardware||{},rec=report.recommendation||{};
+  let html="";
+  (h.devices||[]).forEach(d=>{html+='<div class="hint">'+esc(I.t("components.gpu_line",{name:d.name,cc:d.cc||"?",vram:d.vram_gb||"?",driver:d.driver||"?"}))+"</div>";});
+  if(!(h.devices||[]).length)html+='<div class="hint">'+esc(h.reason||I.t("components.no_gpu"))+"</div>";
+  if(rec.reason)html+='<div class="hint" style="margin-top:8px">'+esc(rec.reason)+"</div>";
+  if(rec.id){
+    const item=(report.items||[]).find(x=>x.id===rec.id);
+    if(item&&item.download_ready&&!item.installed)html+='<div class="row"><button class="btn primary" data-action="install" data-id="'+esc(rec.id)+'">'+esc(I.t("components.install_recommended"))+"</button></div>";
+  }
+  $("hardwareDetail").innerHTML=html;
+}
+function renderJob() {
+  const j=(report&&report.job)||{state:"idle"};
+  const active=["downloading","installing","done","failed","cancelled"].includes(j.state);
+  $("jobCard").hidden=!active; if(!active)return;
+  const key=j.state==="downloading"?"components.job_download":j.state==="installing"?"components.job_install":
+    j.state==="done"?"components.job_done":j.state==="failed"?"components.job_failed":"components.job_cancelled";
+  const pct=Math.max(0,Math.min(100,Number(j.percent)||0));
+  let html='<div class="hint">'+esc(I.t(key,{title:j.title||j.component_id||""}))+"</div>";
+  html+='<div class="progress"><i style="width:'+pct+'%"></i></div>';
+  html+='<div class="hint">'+pct.toFixed(1)+"%";
+  if(j.downloaded_mb!=null)html+=" · "+esc(I.t("components.progress",{done:Number(j.downloaded_mb).toFixed(1),total:Number(j.total_mb||0).toFixed(1),speed:Number(j.speed_mbps||0).toFixed(2)}));
+  html+="</div>";
+  if(j.result&&j.result.signature_verified)html+='<span class="badge ok">'+esc(I.t("components.signature_ok"))+"</span>";
+  if(["downloading","installing"].includes(j.state))html+='<div class="row"><button class="btn danger" data-action="cancel">'+esc(I.t("components.cancel"))+"</button></div>";
+  if(j.log_tail&&j.log_tail.length)html+='<div class="log">'+esc(j.log_tail.slice(-8).join("\n"))+"</div>";
+  $("jobDetail").innerHTML=html;
+}
+function providerBadge(p){return '<span class="badge '+(p==="official"?"ok":p==="unknown"?"warn":"")+'">'+esc(I.t("components.provider_"+(p||"unknown")))+"</span>";}
+function renderItems() {
+  const list=report.items||[];
+  $("items").innerHTML=list.map(it=>{
+    const kind=I.t("components.kind_"+(it.kind||"feature"));
+    const st=I.t("components.status_"+(it.status||"local"));
+    let html='<div class="item"><div class="item-head"><div class="grow"><div class="item-title">'+esc(it.title||it.id)+'</div>';
+    html+='<div class="hint">'+esc(it.id)+" · "+esc(it.version)+'</div><div style="margin-top:6px">';
+    html+='<span class="badge">'+esc(kind)+"</span>"+providerBadge(it.provider)+'<span class="badge">'+esc(st)+"</span>";
+    if(it.active)html+='<span class="badge ok">'+esc(I.t("components.active"))+"</span>";
+    if(it.corrupted)html+='<span class="badge warn">'+esc(I.t("components.corrupted"))+"</span>";
+    html+="</div>";
+    (it.installed_versions||[]).forEach(v=>{html+='<div class="hint">'+esc(I.t("components.installed",{version:v.version,size:fmtBytes(v.size_bytes)}))+"</div>";});
+    html+='</div><div class="item-actions">';
+    const disabled=busy()?" disabled":"";
+    if(it.download_ready&&!it.installed)html+='<button class="btn primary" data-action="install" data-id="'+esc(it.id)+'"'+disabled+'>'+esc(I.t("components.install"))+"</button>";
+    if(it.installed&&!it.active)(it.installed_versions||[]).forEach(v=>{html+='<button class="btn" data-action="activate" data-id="'+esc(it.id)+'" data-version="'+esc(v.version)+'"'+disabled+'>'+esc(I.t("components.activate"))+"</button>";});
+    if(it.active&&it.kind==="accelerator")html+='<button class="btn" data-action="deactivate" data-id="'+esc(it.id)+'">'+esc(I.t("components.deactivate"))+"</button>";
+    (it.installed_versions||[]).forEach(v=>{html+='<button class="btn danger" data-action="uninstall" data-id="'+esc(it.id)+'" data-version="'+esc(v.version)+'"'+disabled+'>'+esc(I.t("components.uninstall"))+"</button>";});
+    if(!it.installed&&!it.download_ready)html+='<button class="btn" disabled>'+esc(I.t("components.unavailable"))+"</button>";
+    return html+"</div></div></div>";
+  }).join("");
+}
+function renderDegraded() {
+  const list=report.degraded_modules||[]; $("degradedCard").hidden=!list.length;
+  $("degradedList").innerHTML=list.map(m=>'<div class="hint" style="margin-top:8px">'+esc(I.t("components.degraded_item",{id:m.id,reason:m.degrade||m.missing_packages.join(", ")}))+"</div>").join("");
+}
+function renderAll(){if(!report)return;renderStack();renderHardware();renderJob();renderItems();renderDegraded();}
+async function loadAll(quiet) {
+  try { report=await jf("/api/adr/v1/components");renderAll();if(!quiet)show(""); }
+  catch(e){show(e.message,true);}
+}
+function startPolling(){
+  if(pollTimer)return;
+  pollTimer=setInterval(async()=>{
+    try{
+      const j=await jf("/api/adr/v1/components/job"); if(report)report.job=j;renderJob();
+      if(!["downloading","installing"].includes(j.state)){
+        clearInterval(pollTimer);pollTimer=null;
+        if(j.state==="done"){restartNeeded=restartNeeded||!!(j.result&&j.result.restart_required);show(I.t("components.restart_needed"));await loadAll(true);}
+        else if(j.state==="failed")show(I.t("components.job_failed"),true);
+      }
+    }catch(e){show(e.message,true);}
+  },1200);
+}
+async function action(el){
+  const a=el.dataset.action,id=el.dataset.id,ver=el.dataset.version;
+  try{
+    if(a==="cancel")await jf("/api/adr/v1/components/job/cancel",{method:"POST"});
+    else if(a==="install"){
+      const item=(report.items||[]).find(x=>x.id===id);
+      if(item&&item.provider==="unknown"&&!confirm(I.t("components.confirm_unknown")))return;
+      await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({activate:true,allow_unknown:!!(item&&item.provider==="unknown")})});
+      await loadAll(true);startPolling();
+    }else if(a==="activate"){
+      await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/activate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:ver})});
+      restartNeeded=true;show(I.t("components.restart_needed"));await loadAll(true);
+    }else if(a==="deactivate"){
+      await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/deactivate",{method:"POST"});restartNeeded=true;show(I.t("components.restart_needed"));await loadAll(true);
+    }else if(a==="uninstall"){
+      if(!confirm(I.t("components.confirm_uninstall",{id:id,version:ver})))return;
+      await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/"+encodeURIComponent(ver),{method:"DELETE"});restartNeeded=true;show(I.t("components.restart_needed"));await loadAll(true);
+    }
+  }catch(e){show(e.message,true);await loadAll(true);}
+}
+document.addEventListener("click",e=>{const el=e.target.closest("[data-action]");if(el&&!el.disabled)action(el);});
+$("refreshBtn").addEventListener("click",()=>loadAll());
+$("importBtn").addEventListener("click",async()=>{
+  const f=$("packageFile").files[0];if(!f){show(I.t("components.err_file"),true);return;}
+  const fd=new FormData();fd.append("file",f);fd.append("activate",$("activateAfter").checked?"true":"false");fd.append("allow_unknown",$("allowUnknown").checked?"true":"false");
+  try{await jf("/api/adr/v1/components/import",{method:"POST",body:fd});await loadAll(true);startPolling();}catch(e){show(e.message,true);}
+});
+loadAll().then(()=>{if(busy())startPolling();});
+</script>
+</body>
+</html>

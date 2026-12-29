@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from adr.core import settings
 from adr.server import (
+    components_api,
     console,
     docs_api,
     native,
@@ -341,6 +342,7 @@ def create_app(engine=None) -> FastAPI:
     app.include_router(openai_compat.router)  # 批次21: OpenAI 兼容面 (/v1/audio/speech)
     app.include_router(native.router)
     app.include_router(console.router)  # 批次14: 控制台 API (状态/训练/模型)
+    app.include_router(components_api.router)  # M4-c: 积木管理 (/components)
     app.include_router(settings_api.router)  # 控制台全局设置 (/settings, settings.json)
     app.include_router(docs_api.router)  # 内置文档中心 (本地全量 + 官方仓库增量)
     console.register_pages(app)         # 批次14: 静态控制台页 (/, /pro, /easy)
