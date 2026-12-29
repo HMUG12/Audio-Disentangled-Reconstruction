@@ -100,6 +100,12 @@
     <div class="row"><button id="importBtn" class="btn primary" data-i18n="components.upload">导入并安装</button></div>
   </section>
 
+  <section class="card">
+    <h2 data-i18n="components.plugins">插件（声明式扩展）</h2>
+    <p class="desc" data-i18n="components.plugins_hint"></p>
+    <div id="pluginList"></div>
+  </section>
+
   <section id="degradedCard" class="card" hidden>
     <h2 data-i18n="components.degraded">可选功能降级</h2>
     <p class="desc" data-i18n="components.degraded_hint"></p>
@@ -119,7 +125,7 @@
 "use strict";
 I.init("components", { onSwitch: () => renderAll() });
 const $ = id => document.getElementById(id);
-let report = null, pollTimer = null, restartNeeded = false;
+let report = null, plugins = [], pollTimer = null, restartNeeded = false;
 
 function adrKey() {
   let k = sessionStorage.getItem("adr_api_key");
@@ -191,17 +197,42 @@ function renderItems() {
     let html='<div class="item"><div class="item-head"><div class="grow"><div class="item-title">'+esc(it.title||it.id)+'</div>';
     html+='<div class="hint">'+esc(it.id)+" · "+esc(it.version)+'</div><div style="margin-top:6px">';
     html+='<span class="badge">'+esc(kind)+"</span>"+providerBadge(it.provider)+'<span class="badge">'+esc(st)+"</span>";
-    if(it.active)html+='<span class="badge ok">'+esc(I.t("components.active"))+"</span>";
+    if(it.active)html+='<span class="badge ok">'+esc(I.t(it.kind==="plugin"?"components.plugin_enabled":"components.active"))+"</span>";
     if(it.corrupted)html+='<span class="badge warn">'+esc(I.t("components.corrupted"))+"</span>";
     html+="</div>";
     (it.installed_versions||[]).forEach(v=>{html+='<div class="hint">'+esc(I.t("components.installed",{version:v.version,size:fmtBytes(v.size_bytes)}))+"</div>";});
     html+='</div><div class="item-actions">';
     const disabled=busy()?" disabled":"";
     if(it.download_ready&&!it.installed)html+='<button class="btn primary" data-action="install" data-id="'+esc(it.id)+'"'+disabled+'>'+esc(I.t("components.install"))+"</button>";
-    if(it.installed&&!it.active)(it.installed_versions||[]).forEach(v=>{html+='<button class="btn" data-action="activate" data-id="'+esc(it.id)+'" data-version="'+esc(v.version)+'"'+disabled+'>'+esc(I.t("components.activate"))+"</button>";});
+    if(it.installed&&!it.active&&it.kind!=="plugin")(it.installed_versions||[]).forEach(v=>{html+='<button class="btn" data-action="activate" data-id="'+esc(it.id)+'" data-version="'+esc(v.version)+'"'+disabled+'>'+esc(I.t("components.activate"))+"</button>";});
     if(it.active&&it.kind==="accelerator")html+='<button class="btn" data-action="deactivate" data-id="'+esc(it.id)+'">'+esc(I.t("components.deactivate"))+"</button>";
     (it.installed_versions||[]).forEach(v=>{html+='<button class="btn danger" data-action="uninstall" data-id="'+esc(it.id)+'" data-version="'+esc(v.version)+'"'+disabled+'>'+esc(I.t("components.uninstall"))+"</button>";});
     if(!it.installed&&!it.download_ready)html+='<button class="btn" disabled>'+esc(I.t("components.unavailable"))+"</button>";
+    return html+"</div></div></div>";
+  }).join("");
+}
+function renderPlugins() {
+  const list=plugins||[];
+  if(!list.length){$("pluginList").innerHTML='<div class="hint" style="margin-top:10px">'+esc(I.t("components.plugins_empty"))+"</div>";return;}
+  $("pluginList").innerHTML=list.map(p=>{
+    let html='<div class="item"><div class="item-head"><div class="grow"><div class="item-title">'+esc(p.title||p.id)+"</div>";
+    html+='<div class="hint">'+esc(p.id)+" · "+esc(p.version)+" · "+esc(I.t("components.origin_"+(p.origin||"installed")))+"</div>";
+    if(p.description)html+='<div class="hint">'+esc(p.description)+"</div>";
+    html+='<div style="margin-top:6px">'+providerBadge(p.provider);
+    (p.capabilities||[]).forEach(c=>{html+='<span class="badge">'+esc(I.t("components.capability_"+c))+"</span>";});
+    if(p.enabled)html+='<span class="badge ok">'+esc(I.t("components.plugin_enabled"))+"</span>";
+    if(p.corrupted)html+='<span class="badge warn">'+esc(I.t("components.plugin_corrupted"))+"</span>";
+    html+="</div>";
+    (p.resources||[]).forEach(r=>{
+      if(r.type==="prompt_tags"&&Array.isArray(r.data)){
+        const tags=r.data.map(t=>esc((t.zh||t.id)+(t.en?" / "+t.en:""))).join(" · ");
+        html+='<div class="hint">'+esc(I.t("components.resource_prompt_tags",{n:r.data.length}))+"："+tags+"</div>";
+      }
+    });
+    if(p.corrupted&&(p.problems||[]).length)html+='<div class="hint">'+esc((p.problems||[]).join("；"))+"</div>";
+    html+='</div><div class="item-actions">';
+    if(p.read_only)html+='<span class="badge">'+esc(I.t("components.plugin_builtin"))+"</span>";
+    else if(!p.corrupted)html+='<button class="btn'+(p.enabled?" danger":" primary")+'" data-action="plugin_toggle" data-id="'+esc(p.id)+'" data-version="'+esc(p.version)+'" data-enabled="'+(p.enabled?"1":"0")+'">'+esc(I.t(p.enabled?"components.plugin_disable":"components.plugin_enable"))+"</button>";
     return html+"</div></div></div>";
   }).join("");
 }
@@ -209,10 +240,13 @@ function renderDegraded() {
   const list=report.degraded_modules||[]; $("degradedCard").hidden=!list.length;
   $("degradedList").innerHTML=list.map(m=>'<div class="hint" style="margin-top:8px">'+esc(I.t("components.degraded_item",{id:m.id,reason:m.degrade||m.missing_packages.join(", ")}))+"</div>").join("");
 }
-function renderAll(){if(!report)return;renderStack();renderHardware();renderJob();renderItems();renderDegraded();}
+function renderAll(){if(!report)return;renderStack();renderHardware();renderJob();renderItems();renderPlugins();renderDegraded();}
 async function loadAll(quiet) {
-  try { report=await jf("/api/adr/v1/components");renderAll();if(!quiet)show(""); }
-  catch(e){show(e.message,true);}
+  try {
+    report=await jf("/api/adr/v1/components");
+    try { const pr=await jf("/api/adr/v1/plugins"); plugins=pr.plugins||[]; } catch(e) { plugins=[]; }
+    renderAll();if(!quiet)show("");
+  } catch(e){show(e.message,true);}
 }
 function startPolling(){
   if(pollTimer)return;
@@ -243,7 +277,13 @@ async function action(el){
       await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/deactivate",{method:"POST"});restartNeeded=true;show(I.t("components.restart_needed"));await loadAll(true);
     }else if(a==="uninstall"){
       if(!confirm(I.t("components.confirm_uninstall",{id:id,version:ver})))return;
-      await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/"+encodeURIComponent(ver),{method:"DELETE"});restartNeeded=true;show(I.t("components.restart_needed"));await loadAll(true);
+      const res=await jf("/api/adr/v1/components/"+encodeURIComponent(id)+"/"+encodeURIComponent(ver),{method:"DELETE"});
+      restartNeeded=restartNeeded||!!res.restart_required;
+      show(res.restart_required?I.t("components.restart_needed"):I.t("components.uninstall_done"));await loadAll(true);
+    }else if(a==="plugin_toggle"){
+      const on=el.dataset.enabled==="1";
+      await jf("/api/adr/v1/plugins/"+encodeURIComponent(id)+"/"+(on?"disable":"enable"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:ver})});
+      show(I.t(on?"components.plugin_disabled_ok":"components.plugin_enabled_ok"));await loadAll(true);
     }
   }catch(e){show(e.message,true);await loadAll(true);}
 }

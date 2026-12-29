@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "sample-prompt-tags",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "title": "官方样例：语气提示标签",
+  "provider": "official",
+  "site_packages": "",
+  "dll_dirs": []
+}

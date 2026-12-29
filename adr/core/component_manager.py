@@ -69,6 +69,10 @@ def _downloader():
     return _sibling("downloader")
 
 
+def _plugins():
+    return _sibling("plugins")
+
+
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -187,14 +191,24 @@ def recommend_accelerator(hardware: dict, catalog_items: list[dict]) -> dict:
 
 
 def _component_state(item: dict, installed: list[dict], active: dict | None,
-                     resolved: dict) -> dict:
+                     resolved: dict, enabled_plugins: set[tuple[str, str]] | None = None) -> dict:
     records = sorted((r for r in installed if r.get("id") == item.get("id")),
                      key=lambda r: str(r.get("version") or ""))
     active_id = str((active or {}).get("id") or "")
     active_version = str((active or {}).get("version") or "")
-    is_active = item.get("id") == active_id and any(
-        r.get("version") == active_version for r in records)
-    effective = bool(resolved.get("enabled") and resolved.get("id") == item.get("id"))
+    is_plugin = item.get("kind") == "plugin"
+    if is_plugin:
+        is_active = any((item.get("id"), r.get("version")) in (enabled_plugins or set())
+                        for r in records)
+        effective = is_active
+        corrupted = False
+        restart_required = False
+    else:
+        is_active = item.get("id") == active_id and any(
+            r.get("version") == active_version for r in records)
+        effective = bool(resolved.get("enabled") and resolved.get("id") == item.get("id"))
+        corrupted = bool(is_active and not effective)
+        restart_required = corrupted
     download = item.get("download") or {}
     out = {k: item.get(k) for k in
            ("id", "kind", "title", "version", "provider", "status", "vendor",
@@ -203,8 +217,8 @@ def _component_state(item: dict, installed: list[dict], active: dict | None,
         "installed": bool(records),
         "active": is_active,
         "effective": effective,
-        "corrupted": bool(is_active and not effective),
-        "restart_required": bool(is_active and not effective),
+        "corrupted": corrupted,
+        "restart_required": restart_required,
         "installed_versions": [{
             "version": r.get("version"), "path": r.get("path"),
             "source": r.get("source"), "sha256": r.get("sha256", ""),
@@ -240,10 +254,16 @@ def status_report(base: str | Path | None = None) -> dict:
                       "platforms": [], "gates": {}, "download": {}})
     hardware = hardware_probe()
     recommendation = recommend_accelerator(hardware, items)
+    try:
+        enabled_pairs = {(p["id"], p["version"])
+                         for p in _plugins().enabled_plugins(base)}
+    except Exception:
+        enabled_pairs = set()
     return {
         "schema": 1,
         "data_dir": str(stack.data_dir() if base is None else Path(base)),
-        "items": [_component_state(it, installed, active, resolved) for it in items],
+        "items": [_component_state(it, installed, active, resolved, enabled_pairs)
+                  for it in items],
         "active": active or {},
         "resolved": resolved,
         "hardware": hardware,
@@ -308,6 +328,10 @@ def install_package(package_path: str | Path, base: str | Path | None = None,
     if expected_sha256 and actual_sha.lower() != expected_sha256.strip().lower():
         raise stack.ComponentError("积木包 sha256 与 catalog 不一致，已拒绝安装")
     meta = inspect_package(path)
+    is_plugin = meta.get("kind") == "plugin"
+    if is_plugin:
+        # 插件只允许声明式资源; 安装前在服务端先做全量清单校验
+        _plugins().inspect_plugin_package(path)
     if catalog_item is not None:
         for key in ("id", "version", "kind"):
             if meta.get(key) != catalog_item.get(key):
@@ -340,6 +364,14 @@ def install_package(package_path: str | Path, base: str | Path | None = None,
                                       activate=False)
     rec.update({"provider": provider, "signature_verified": signature_ok,
                 "restart_required": False})
+    if is_plugin:
+        # 插件启用状态独立记录 (enabled.json), 不进加速栈 active.json
+        enabled = False
+        if activate:
+            _plugins().enable_plugin(rec["id"], rec["version"], base)
+            enabled = True
+        rec.update({"active": False, "enabled": enabled, "restart_required": False})
+        return rec
     if activate:
         activation = activate_with_rollback(rec["id"], rec["version"], base)
         rec.update({"active": True, "resolved": activation,
@@ -351,6 +383,10 @@ def activate_with_rollback(component_id: str, version: str,
                            base: str | Path | None = None) -> dict:
     """原子切换激活项并复核；新栈无效时恢复上一项，再不行回 CPU。"""
     stack = _stack()
+    meta = stack.read_component(
+        stack.component_dir(str(component_id), str(version), base))
+    if meta is not None and meta.get("kind") == "plugin":
+        raise stack.ComponentError("插件不是加速栈，请在插件列表中启用/停用")
     previous = stack.get_active(base)
     try:
         stack.activate_component(component_id, version, base)
@@ -442,10 +478,17 @@ def uninstall(component_id: str, version: str,
               base: str | Path | None = None) -> dict:
     """卸载并返回回退后的栈状态；激活项被删时自动回 CPU。"""
     stack = _stack()
+    meta = stack.read_component(
+        stack.component_dir(str(component_id), str(version), base))
     removed = stack.uninstall_component(component_id, version, base)
     if not removed:
         raise stack.ComponentError(f"积木未安装: {component_id} {version}")
     resolved = stack.resolve_active(base)
+    if meta is not None and meta.get("kind") == "plugin":
+        _plugins().clear_enabled(component_id, version, base)
+        resolved.update({"removed": True, "id": component_id, "version": version,
+                         "kind": "plugin", "restart_required": False})
+        return resolved
     resolved.update({"removed": True, "id": component_id, "version": version,
                      "restart_required": True})
     return resolved

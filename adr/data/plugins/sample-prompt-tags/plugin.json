@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "sample-prompt-tags",
+  "version": "1.0.0",
+  "title": "官方样例：语气提示标签",
+  "description": "声明式插件样例：只提供语气标签 JSON 资源，不含任何可执行代码。",
+  "capabilities": ["prompt_tags"],
+  "resources": [
+    {"type": "prompt_tags", "path": "resources/tags.json"}
+  ]
+}

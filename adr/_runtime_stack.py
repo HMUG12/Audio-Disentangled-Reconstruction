@@ -127,7 +127,12 @@ def _validate_component_meta(meta: dict | None) -> list[str]:
         problems.append("id/version 含非法路径字符")
     if meta["kind"] not in ("accelerator", "model", "feature", "plugin"):
         problems.append(f"kind 非法 {meta['kind']!r}")
-    if not _safe_rel(meta.get("site_packages", "")):
+    if meta["kind"] == "plugin":
+        # 插件是声明式资源包, 不需要 site_packages 载荷
+        sp_value = meta.get("site_packages")
+        if sp_value not in (None, "") and not _safe_rel(sp_value):
+            problems.append("site_packages 必须是组件内相对路径")
+    elif not _safe_rel(meta.get("site_packages", "")):
         problems.append("site_packages 必须是组件内相对路径")
     dll_dirs = meta.get("dll_dirs", [])
     if not isinstance(dll_dirs, list) or not all(_safe_rel(d) for d in dll_dirs):
@@ -188,6 +193,8 @@ def activate_component(component_id: str, version: str,
         raise ComponentError(f"组件未安装或元数据损坏: {component_id} {version}")
     if meta["id"] != component_id or meta["version"] != version:
         raise ComponentError("组件元数据与目录不一致")
+    if meta["kind"] == "plugin":
+        raise ComponentError("插件不是加速栈，请在插件列表中启用/停用")
     sp = cdir / meta["site_packages"]
     if not sp.is_dir():
         raise ComponentError(f"组件载荷缺失: {sp}")
@@ -255,6 +262,9 @@ def resolve_active(base: str | Path | None = None) -> dict:
         return out
     if meta["id"] != cid or meta["version"] != ver:
         out["reason"] = "meta-mismatch"
+        return out
+    if meta["kind"] == "plugin":
+        out["reason"] = "not-an-accelerator"
         return out
     sp = cdir / meta["site_packages"]
     if not sp.is_dir():
@@ -509,11 +519,15 @@ def install_local_package(package_path: str | Path,
         cdir = component_dir(meta["id"], meta["version"], base)
         if cdir.exists():
             raise ComponentError(f"组件已安装: {meta['id']} {meta['version']}")
-        sp = stage / meta["site_packages"]
-        if not sp.is_dir():
-            raise ComponentError("组件包缺少声明的 site_packages 载荷")
-        if meta["kind"] == "accelerator" and not (sp / "torch").is_dir():
-            raise ComponentError("加速组件包缺少 torch 栈")
+        if meta["kind"] == "plugin":
+            if not (stage / "plugin.json").is_file():
+                raise ComponentError("插件包缺少 plugin.json 清单")
+        else:
+            sp = stage / meta["site_packages"]
+            if not sp.is_dir():
+                raise ComponentError("组件包缺少声明的 site_packages 载荷")
+            if meta["kind"] == "accelerator" and not (sp / "torch").is_dir():
+                raise ComponentError("加速组件包缺少 torch 栈")
         _write_json_atomic(stage / INSTALL_META, {
             "schema": SCHEMA, "id": meta["id"], "version": meta["version"],
             "sha256": sha, "size": pkg.stat().st_size, "source": "local-package"})
@@ -529,7 +543,7 @@ def install_local_package(package_path: str | Path,
     rec = dict(meta)
     rec.update({"path": str(cdir), "sha256": sha, "source": "local-package",
                 "active": False})
-    if activate:
+    if activate and meta["kind"] != "plugin":
         activate_component(meta["id"], meta["version"], base)
         rec["active"] = True
     return rec

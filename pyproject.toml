@@ -96,7 +96,15 @@ include = ["adr*"]
 exclude = ["tests*", "examples*", "scripts*"]
 
 [tool.setuptools.package-data]
-adr = ["py.typed", "configs/*.yaml", "modules.toml", "catalog.json"]
+adr = [
+    "py.typed",
+    "configs/*.yaml",
+    "modules.toml",
+    "catalog.json",
+    "data/plugins/*/plugin.json",
+    "data/plugins/*/component.json",
+    "data/plugins/*/resources/*.json",
+]
 
 [tool.black]
 line-length = 100

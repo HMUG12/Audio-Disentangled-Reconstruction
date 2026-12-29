@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from adr.core import component_manager
+from adr.core import plugins as plugin_manager
 from adr.server.origin_guard import require_browser_safe
 
 logger = logging.getLogger(__name__)
@@ -225,6 +226,16 @@ async def components_install(component_id: str, body: ComponentInstallReq | None
     existing = next((r for r in installed if r.get("id") == component_id
                      and r.get("version") == item.get("version")), None)
     if existing:
+        if existing.get("kind") == "plugin":
+            if body.activate:
+                try:
+                    await asyncio.to_thread(plugin_manager.enable_plugin,
+                                            component_id, str(item["version"]))
+                except component_manager._stack().ComponentError as exc:
+                    raise HTTPException(400, str(exc)) from exc
+                return {"state": "already", "id": component_id, "enabled": True,
+                        "restart_required": False}
+            return {"state": "already", "id": component_id, "restart_required": False}
         if body.activate:
             try:
                 resolved = await asyncio.to_thread(
@@ -348,6 +359,8 @@ async def components_import(file: UploadFile = File(...),
         raise HTTPException(400, "上传文件为空")
     try:
         meta = await asyncio.to_thread(component_manager.inspect_package, dest)
+        if meta.get("kind") == "plugin":
+            await asyncio.to_thread(plugin_manager.inspect_plugin_package, dest)
     except component_manager._stack().ComponentError as exc:
         dest.unlink(missing_ok=True)
         raise HTTPException(400, str(exc)) from exc
@@ -364,6 +377,58 @@ async def components_import(file: UploadFile = File(...),
     except Exception:
         dest.unlink(missing_ok=True)
         raise
+
+
+class PluginToggleReq(BaseModel):
+    version: str = ""
+
+
+@router.get("/plugins", summary="插件列表（内置官方样例 + 本地已安装）与声明式资源")
+async def plugins_status():
+    return {"schema": 1,
+            "plugins": await asyncio.to_thread(plugin_manager.list_plugins)}
+
+
+@router.post("/plugins/{plugin_id}/enable", summary="启用本地声明式插件")
+async def plugins_enable(plugin_id: str, body: PluginToggleReq | None = None,
+                         _: None = Depends(require_browser_safe)):
+    version = body.version if body else ""
+    views = await asyncio.to_thread(plugin_manager.list_plugins)
+    matches = [p for p in views if p.get("id") == plugin_id
+               and (not version or p.get("version") == version)]
+    if not matches:
+        raise HTTPException(404, f"插件未安装: {plugin_id}" + (f" {version}" if version else ""))
+    view = max(matches, key=lambda p: str(p.get("version") or ""))
+    if view.get("read_only"):
+        raise HTTPException(400, "内置样例插件默认启用，无需重复启用")
+    try:
+        await asyncio.to_thread(plugin_manager.enable_plugin,
+                                plugin_id, str(view["version"]))
+    except component_manager._stack().ComponentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"schema": 1, "id": plugin_id, "version": view["version"],
+            "enabled": True, "plugins": await asyncio.to_thread(plugin_manager.list_plugins)}
+
+
+@router.post("/plugins/{plugin_id}/disable", summary="停用本地声明式插件")
+async def plugins_disable(plugin_id: str, body: PluginToggleReq | None = None,
+                          _: None = Depends(require_browser_safe)):
+    version = body.version if body else ""
+    views = await asyncio.to_thread(plugin_manager.list_plugins)
+    matches = [p for p in views if p.get("id") == plugin_id
+               and (not version or p.get("version") == version)]
+    if not matches:
+        raise HTTPException(404, f"插件不存在: {plugin_id}")
+    view = max(matches, key=lambda p: str(p.get("version") or ""))
+    if view.get("read_only"):
+        raise HTTPException(400, "内置样例插件默认启用，不可停用")
+    try:
+        await asyncio.to_thread(plugin_manager.disable_plugin,
+                                plugin_id, str(view["version"]))
+    except component_manager._stack().ComponentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"schema": 1, "id": plugin_id, "version": view["version"],
+            "enabled": False, "plugins": await asyncio.to_thread(plugin_manager.list_plugins)}
 
 
 def stop_background_proc() -> None:

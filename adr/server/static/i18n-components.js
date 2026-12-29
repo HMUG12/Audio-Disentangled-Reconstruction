@@ -39,7 +39,7 @@ const I18N_DICT = {
   "components.choose": ["选择文件", "Choose file"],
   "components.no_file": ["未选择文件", "No file selected"],
   "components.allow_unknown": ["我了解未知来源风险，允许安装未签名第三方积木", "I understand the risk and allow unsigned third-party components"],
-  "components.activate_after": ["安装后启用（重启应用生效）", "Activate after installation (restart required)"],
+  "components.activate_after": ["安装后启用（加速积木需重启应用生效）", "Activate after installation (restart required for accelerator components)"],
   "components.upload": ["导入并安装", "Import & install"],
   "components.degraded": ["可选功能降级", "Optional features degraded"],
   "components.degraded_hint": ["以下功能缺少可选模块；界面会显示不可用，不会影响基础合成。", "These features lack optional modules. They appear unavailable without affecting basic synthesis."],
@@ -71,5 +71,23 @@ const I18N_DICT = {
   "components.err_http": ["请求失败（HTTP {s}）。", "Request failed (HTTP {s})."],
   "components.err_fetch": ["连不上本地服务，请确认服务仍在运行。", "Cannot reach the local service. Make sure it is still running."],
   "components.err_file": ["请先选择 .adrcomp 文件。", "Choose a .adrcomp file first."],
-  "components.degraded_item": ["{id}：{reason}", "{id}: {reason}"]
+  "components.degraded_item": ["{id}：{reason}", "{id}: {reason}"],
+  "components.plugins": ["插件（声明式扩展）", "Plugins (declarative add-ons)"],
+  "components.plugins_hint": [
+    "插件只包含声明式 JSON 资源与受限能力白名单，不含任何可执行代码；在“导入离线积木”中选择插件 .adrcomp 即可安装。",
+    "Plugins contain only declarative JSON resources and whitelisted capabilities, with no executable code. Install a plugin .adrcomp via “Import offline component”."
+  ],
+  "components.plugins_empty": ["尚未安装插件。", "No plugins available."],
+  "components.origin_builtin": ["内置官方样例", "Built-in official sample"],
+  "components.origin_installed": ["本地已安装", "Installed locally"],
+  "components.plugin_enabled": ["已启用", "Enabled"],
+  "components.plugin_enable": ["启用", "Enable"],
+  "components.plugin_disable": ["停用", "Disable"],
+  "components.plugin_builtin": ["内置样例 · 常开", "Built-in sample · always on"],
+  "components.plugin_corrupted": ["清单损坏 · 未启用", "Corrupted manifest · disabled"],
+  "components.plugin_enabled_ok": ["插件已启用，声明式资源立即生效。", "Plugin enabled; declarative resources take effect immediately."],
+  "components.plugin_disabled_ok": ["插件已停用。", "Plugin disabled."],
+  "components.uninstall_done": ["已卸载。", "Uninstalled."],
+  "components.capability_prompt_tags": ["语气标签", "Prompt tags"],
+  "components.resource_prompt_tags": ["{n} 组语气标签", "{n} prompt tag groups"]
 };

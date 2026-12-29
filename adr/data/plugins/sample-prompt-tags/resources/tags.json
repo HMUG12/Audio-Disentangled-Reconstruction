@@ -1,0 +1,6 @@
+[
+  {"id": "gentle", "zh": "温柔", "en": "Gentle", "tags": ["soft", "gentle", "warm"]},
+  {"id": "cheerful", "zh": "轻快", "en": "Cheerful", "tags": ["bright", "cheerful", "light"]},
+  {"id": "calm", "zh": "平静", "en": "Calm", "tags": ["calm", "steady", "neutral"]},
+  {"id": "sad", "zh": "忧伤", "en": "Sad", "tags": ["sad", "slow", "low"]}
+]
