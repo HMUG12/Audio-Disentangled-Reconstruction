@@ -20,6 +20,15 @@ __version__ = "1.3.2-Preview"
 __author__ = "ADR Team"
 __license__ = "AGPL-3.0-only"
 
+# M4-b: 先于任何 import torch, 把已启用的 GPU 加速积木 (独立 torch 栈) 挂到
+# sys.path / DLL 搜索路径最前; 未启用/损坏/任何异常都静默回退基础 CPU 栈。
+try:
+    from adr._runtime_stack import apply_active_stack as _apply_active_stack
+
+    _apply_active_stack()
+except Exception:  # noqa: BLE001 - 引导失败绝不能阻止 import (CPU 栈保底)
+    pass
+
 # 触发插件注册 (各子模块 @register 装饰器在此执行)
 # 只要用户 import adr,所有内置插件即可被 REGISTRY 检索到
 from adr.core import REGISTRY  # noqa: F401

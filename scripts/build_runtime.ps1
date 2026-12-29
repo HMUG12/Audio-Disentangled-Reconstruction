@@ -560,6 +560,25 @@ Exit-NativeStep
 if ($manifestRc -ne 0) { throw "generate runtime.manifest.json failed" }
 Log ("runtime.manifest.json written: {0}" -f $manifestOut)
 
+if ($AllowCuda) {
+    Step "10 package GPU accelerator component (M4-b offline .adrcomp)"
+    # 独立 GPU 积木包: 从刚构建好的 GPU runtime 抽出 torch 栈 (torch/torchaudio/
+    # torchgen/functorch + CUDA DLL), 与基础 CPU runtime (唯一安装包) 双栈互换。
+    # 产物同时带 .meta.json (外层 sha256/size), 发布时回填 catalog。
+    $compId = "gpu-$CudaChannel"
+    $compVersion = "1.0.0"
+    $compDir = Join-Path $RepoRoot "build\components"
+    New-Item -ItemType Directory -Force -Path $compDir | Out-Null
+    $compOut = Join-Path $compDir ("{0}-{1}.adrcomp" -f $compId, $compVersion)
+    $compBuilder = Join-Path $RepoRoot "scripts\build_component.py"
+    Enter-NativeStep
+    & $py -B $compBuilder --runtime $OutDir --id $compId --version $compVersion --out $compOut
+    $compRc = $LASTEXITCODE
+    Exit-NativeStep
+    if ($compRc -ne 0) { throw "build GPU component failed" }
+    Log ("GPU component package: {0}" -f $compOut)
+}
+
 Step "done"
 $variant = if ($AllowCuda) { "GPU ($CudaChannel, torch $TorchVersion)" } else { "CPU" }
 $sz = (Get-ChildItem $OutDir -Recurse -File | Measure-Object Length -Sum).Sum

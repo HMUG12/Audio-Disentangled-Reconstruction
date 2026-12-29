@@ -15,6 +15,12 @@
 ;   ADR-Studio-<ver>-x64-gpu-setup.exe        (GPU 包, cu130)
 ;   ADR-Studio-<ver>-x64-gpu-cu126-setup.exe  (GPU 旧卡包, cu126)
 ;
+; M4-b (1.3.2): 唯一发布包 = 基础版 (CPU 推理 + CPU 训练依赖, runtime-cpu)。
+;   GPU 加速 (NVIDIA cu130 / cu126) 改为软件内按需下载的独立积木 (.adrcomp),
+;   不再出 GPU 整包; -Gpu / -LegacyGpu 仅保留为旧三包回退分支 (同 AppId 原地切换)。
+; 旧 GPU 整包升级: 安装前由 CurStepChanged(ssInstall) 调旧 python 把旧 runtime\python
+;   移入 <数据目录>\components\gpu-<channel>\0.0.0-legacy 并登记 active.json (免重下),
+;   随后新基础包写入干净 CPU 树; 安装后 ssPostInstall 跑 doctor --modules 自检提示。
 ; 三个包共用同一 AppId: 任意包装在另一包上 = 原地切换 runtime, 不产生双份安装;
 ; 安装器按 runtime\BUILD_VARIANT.txt 判断换包并清理旧 python 树 (CPU/gpu/gpu-cu126)。
 
@@ -49,24 +55,27 @@
     #define VariantSuffix "-gpu-cu126"
     #define VariantName "gpu-cu126"
     #define VariantShort "GPU cu126"
-    #define VariantTitle "GPU 版 · cu126 旧卡包"
+    #define VariantTitle "GPU 版 · cu126 旧卡包（旧三包回退分支）"
     #define VariantDesc1 "适配 Pascal 老卡（P106/P104/P102、GTX 10 系、MX150/250/350）与 Volta/Maxwell。"
     #define VariantDesc2 "RTX 20 及更新的 N 卡也能用，但建议选 cu130 GPU 包以获得更好的驱动兼容。"
+    #define VariantNote "三个安装包（CPU / GPU cu130 / GPU cu126）共用同一安装位置，可原地切换；声音档案与已下载模型会保留。"
   #else
     #define VariantSuffix "-gpu"
     #define VariantName "gpu"
     #define VariantShort "GPU cu130"
-    #define VariantTitle "GPU 版 · cu130"
+    #define VariantTitle "GPU 版 · cu130（旧三包回退分支）"
     #define VariantDesc1 "适配 Turing 及更新的 NVIDIA 显卡：RTX 20/30/40/50、GTX 16、T4、A10、A100、H100 等。"
     #define VariantDesc2 "P106/GTX 10 等 Pascal 老卡请改用 cu126 旧卡包，否则会自动回退 CPU。"
+    #define VariantNote "三个安装包（CPU / GPU cu130 / GPU cu126）共用同一安装位置，可原地切换；声音档案与已下载模型会保留。"
   #endif
 #else
   #define VariantSuffix ""
   #define VariantName "cpu"
-  #define VariantShort "CPU"
-  #define VariantTitle "CPU 版"
-  #define VariantDesc1 "不包含 CUDA 运行时，任何 Windows 电脑都能安装。"
-  #define VariantDesc2 "即使有 NVIDIA 显卡也走 CPU 推理（较慢）；需要 GPU 加速请改装 GPU 包。"
+  #define VariantShort "基础版"
+  #define VariantTitle "基础版（CPU 推理 + CPU 训练依赖）"
+  #define VariantDesc1 "唯一基础安装包：含 CPU 推理与 CPU 训练所需依赖，任何 Windows 电脑都能安装。"
+  #define VariantDesc2 "GPU 加速（NVIDIA cu130 / cu126）以积木形式在软件内按需下载安装，旧 GPU 整包升级会登记复用、不重新下载。"
+  #define VariantNote "本安装包为基础版；GPU 加速积木可按需安装/卸载，同一时刻只生效一套加速栈，卸载或损坏自动回退 CPU。声音档案与已下载模型会保留。"
 #endif
 
 [Setup]
@@ -136,6 +145,9 @@ Source: "..\..\open\architecture\windows-install-acceptance.md"; DestDir: "{app}
 Source: "..\..\over\release-notes-v1.3.2.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#RuntimeDir}\*"; DestDir: "{app}\runtime"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
+; M4-b: 旧 GPU 整包升级前登记复用 + 安装后模块自检 — 仅解到 {tmp}, 安装器调用
+Source: "{#RuntimeDir}\adr\_runtime_stack.py"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "register_legacy_gpu.py"; DestDir: "{tmp}"; Flags: dontcopy
 
 [InstallDelete]
 ; 三个包共用同一 AppId (原地升级), 换包型 (CPU ↔ GPU cu130 ↔ GPU cu126) 时
@@ -198,7 +210,7 @@ begin
     '{#VariantTitle}' + #13#10#13#10 +
     '{#VariantDesc1}' + #13#10 +
     '{#VariantDesc2}' + #13#10#13#10 +
-    '三个安装包（CPU / GPU cu130 / GPU cu126）共用同一安装位置，可原地切换；' + #13#10 +
+    '{#VariantNote}' + #13#10#13#10 +
     '声音档案与已下载模型会保留。';
 end;
 
@@ -252,6 +264,76 @@ begin
                 '', '', SW_SHOWNORMAL, ewNoWait, R);
     Result := False;
   end;
+end;
+
+// ---------------------------------------------------------------------------
+// M4-b: 旧 GPU 整包升级 → 文件拷贝前把旧 runtime\python 移入数据目录登记为积木
+// ---------------------------------------------------------------------------
+// 仅当已装 runtime\BUILD_VARIANT.txt 以 gpu 开头且旧 python.exe 存在时触发;
+// 用旧 python 跑安装器临时解出的 register_legacy_gpu.py (标准库, 加载同目录
+// _runtime_stack.py): 移动整树到 <data>\components\gpu-<channel>\0.0.0-legacy
+// 并写 active.json。失败不阻断安装 (新基础包照装, 旧 GPU 树随后被清理)。
+function RegisterLegacyGpuIfNeeded(): Boolean;
+var
+  VariantFile, Variant, OldPython, RuntimeDir, Helper, StackFile, Params: String;
+  ResultCode: Integer;
+  S: AnsiString;
+begin
+  Result := True;
+  VariantFile := ExpandConstant('{app}\runtime\BUILD_VARIANT.txt');
+  if not FileExists(VariantFile) then Exit;
+  if not LoadStringFromFile(VariantFile, S) then Exit;
+  Variant := Lowercase(Trim(String(S)));
+  if Copy(Variant, 1, 3) <> 'gpu' then Exit;
+  OldPython := ExpandConstant('{app}\runtime\python\python.exe');
+  if not FileExists(OldPython) then Exit;
+  ExtractTemporaryFile('_runtime_stack.py');
+  ExtractTemporaryFile('register_legacy_gpu.py');
+  RuntimeDir := ExpandConstant('{app}\runtime');
+  Helper := ExpandConstant('{tmp}\register_legacy_gpu.py');
+  StackFile := ExpandConstant('{tmp}\_runtime_stack.py');
+  Params := '"' + Helper + '" --runtime "' + RuntimeDir + '" --stack "' + StackFile + '"';
+  if (not Exec(OldPython, Params, RuntimeDir, SW_HIDE, ewWaitUntilTerminated, ResultCode))
+     or (ResultCode <> 0) then
+  begin
+    Result := False;
+    if not WizardSilent then
+      MsgBox('旧 GPU 运行时登记失败（退出码 ' + IntToStr(ResultCode) + '）。' + #13#10 +
+             '安装将继续，旧的 GPU 加速树会被清理；可稍后在软件内重新安装 GPU 积木。',
+             mbError, MB_OK);
+  end;
+end;
+
+// ---------------------------------------------------------------------------
+// M4-b: 安装后模块自检 — 调 doctor --modules (失败只提示, 不回滚安装)
+// ---------------------------------------------------------------------------
+procedure RunPostInstallSelfCheck();
+var
+  CheckPy, Params: String;
+  ResultCode: Integer;
+begin
+  CheckPy := ExpandConstant('{app}\runtime\python\python.exe');
+  if not FileExists(CheckPy) then Exit;
+  // cwd=runtime: python -m adr 以 cwd 为 sys.path[0], 不依赖 PYTHONPATH
+  Params := '-m adr doctor --modules';
+  if not Exec(CheckPy, Params, ExpandConstant('{app}\runtime'), SW_HIDE,
+              ewWaitUntilTerminated, ResultCode) then
+    ResultCode := -1;
+  if ResultCode <> 0 then
+  begin
+    if not WizardSilent then
+      MsgBox('安装后模块自检发现缺失或异常（退出码 ' + IntToStr(ResultCode) + '）。' + #13#10 +
+             '软件仍可启动；可在命令行运行 "python -m adr doctor --modules" 查看明细，' +
+             '或重新运行安装程序修复。', mbInformation, MB_OK);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    RegisterLegacyGpuIfNeeded();
+  if CurStep = ssPostInstall then
+    RunPostInstallSelfCheck();
 end;
 
 // ---------------------------------------------------------------------------

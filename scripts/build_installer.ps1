@@ -5,20 +5,20 @@
 # 单一交付路径: Tauri 只负责产出 adr-desktop.exe (tauri.conf bundle.active=false,
 # 本脚本再显式传 --no-bundle); 安装包唯一来源 = Inno Setup (installer.iss)。
 #
-# 三包 (2026-12 起): CPU 包 (默认) / GPU 包 (-Gpu, cu130) / GPU 旧卡包
-# (-LegacyGpu, cu126, 面向 P106/GTX10/MX150-350 等 Pascal 老卡)。
+# M4-b (1.3.2 起): 唯一发布包 = 基础版 (CPU 推理 + CPU 训练依赖, runtime-cpu)。
+# GPU 加速改为软件内积木 (gpu-cu130 / gpu-cu126, 由 build_runtime.ps1 -AllowCuda
+# 顺带产出 .adrcomp 离线包), 不再发布 GPU 整包; 旧 GPU 整包升级由安装器登记复用。
+# -Gpu / -LegacyGpu 仅保留为旧三包回退分支 (open/architecture/v1.3.2-plan.md §7)。
 #
 # Usage (from repo root):
-#   powershell -File scripts\build_installer.ps1              # CPU 包
-#   powershell -File scripts\build_installer.ps1 -Gpu         # GPU 包 (cu130)
-#   powershell -File scripts\build_installer.ps1 -LegacyGpu   # GPU 旧卡包 (cu126)
-#   powershell -File scripts\build_installer.ps1 -Gpu -Preview  # 预览版 (默认即 Preview, 当前 1.3.2-Preview)
+#   powershell -File scripts\build_installer.ps1              # 唯一基础包 (默认)
+#   powershell -File scripts\build_installer.ps1 -Preview     # 预览版 (当前即 1.3.2-Preview)
 #   powershell -File scripts\build_installer.ps1 -DryRun      # 只跑门禁 + 前置预检 (批次70)
+#   powershell -File scripts\build_installer.ps1 -Gpu         # [回退分支] GPU 整包 (cu130)
+#   powershell -File scripts\build_installer.ps1 -LegacyGpu   # [回退分支] GPU 旧卡整包 (cu126)
 # Output:
 #   desktop\src-tauri\target\release\bundle\inno\
-#     ADR-Studio-<ver>-x64-setup.exe            (CPU)
-#     ADR-Studio-<ver>-x64-gpu-setup.exe        (GPU cu130)
-#     ADR-Studio-<ver>-x64-gpu-cu126-setup.exe  (GPU cu126 旧卡)
+#     ADR-Studio-<ver>-x64-setup.exe            (唯一基础包; 另两块仅回退分支)
 param(
     # 打 GPU 包: 文件名加 -gpu 后缀 + 体检按 --allow-cuda 放行 nvidia_* 库
     [switch]$Gpu,

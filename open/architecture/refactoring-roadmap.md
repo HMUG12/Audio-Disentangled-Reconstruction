@@ -153,6 +153,14 @@
 > `scripts/gen_runtime_manifest.py`（`build_runtime.ps1` Step9 / Dockerfile 接线）、`check_runtime` #15（缺失告警、存在严格校验）、
 > `check_requirements` profile 钉版相等断言 + 容器独有包登记 + 核心依赖模块归属、数据目录 `models/` `components/` 与旧数据只读识别。
 > 测试：`tests/test_m4_modules.py`（14 条）。未做：重打 runtime/安装包（用户明确正式版前再打）。
+>
+> **进度（M4-b）**：`adr/_runtime_stack.py`（纯标准库独立双栈：`apply_active_stack` 在 `adr/__init__.py` 先于 torch 挂载
+> 已启用 GPU 积木，损坏/缺失自动回退 CPU；本地 `.adrcomp` 原子安装/卸载/激活；旧 GPU 树整树移入数据目录登记为
+> `gpu-<channel>/0.0.0-legacy` 不重下）与 `adr/core/components.py` 对外出口；`scripts/build_component.py` 离线积木包
+> 制作（catalog 单源、可复现 zip + `.meta.json` sha256），`build_runtime.ps1` Step10 在 `-AllowCuda` 时顺带产出；
+> 安装器改唯一基础包口径：`installer.iss` 基础版文案 + 安装前 `CurStepChanged(ssInstall)` 调旧 python 登记旧 GPU 树 +
+> 安装后 `ssPostInstall` 跑 `doctor --modules` 自检提示（ISCC 桩载荷编译通过）；`-Gpu`/`-LegacyGpu` 保留为旧三包回退分支。
+> 测试：`tests/test_m4b_components.py`（7 条）。未做：真机重打 runtime/安装包与装机验收（正式版收尾）。
 
 1. 新增 `adr/modules.toml` 与 `python -m adr doctor --modules`。
 2. 构建脚本生成 `runtime.manifest.json`；`check_runtime.py` 校验清单与模块一致性。
