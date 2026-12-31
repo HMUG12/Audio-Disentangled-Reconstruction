@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     # 汇总: 每条件 RTF/TTFB/SECS 均值, 供决策门直接比较
     for cond in report["conditions"].values():
         rtfs = [r["nonstream"]["rtf"] for r in cond["sents"]
-                if r["nonstream"]["rtf"]]
+                if r.get("nonstream", {}).get("rtf") is not None]
         secs = [r["nonstream"]["secs"] for r in cond["sents"]
                 if r.get("nonstream", {}).get("secs") is not None]
         ttfbs = [r["stream"]["ttfb_s"] for r in cond["sents"]
