@@ -134,10 +134,16 @@ except OSError as e:
 - `loading.html` 增加 18 秒兜底「返回启动器」按钮。
 - `build_installer.ps1 -DryRun` 不再改写版本面（stamp 传 `--dry-run`），避免干跑冲掉显式构建号。
 
-未做（仍建议）：
+未做（仍建议；2027-01-01 复核更新）：
 
-- 单实例（`tauri-plugin-single-instance` 或 `CreateMutexW` + `GetLastError` 判重）。
-- `reap_orphans` 收窄到「父进程已退出」或带 `--shell-pid` 标记。
-- 运行期假死监控（进程存活但 `/health` 连续失败）。
-- `doctor.py` 读取实际监听端口。
-- `prewarm.html` 重试改非阻塞；`pro.html` 断线遮罩。
+- 单实例：**已修（2027-01-01 复核）**——未引入 `tauri-plugin-single-instance`，改走判重方案：
+  `system.rs:111-132` 在 `CreateMutexW` 后检查 `ERROR_ALREADY_EXISTS`，`lib.rs:91-112` 打包态检测到
+  已有实例时激活旧窗口并直接退出，双开不再抢端口/收编。
+- `reap_orphans` 收窄到「父进程已退出」或带 `--shell-pid` 标记（未修，`lifecycle.rs:618-649`
+  仍按命令行含 `-m adr.server` 全杀）。
+- 运行期假死监控：**部分实现**——`commands.rs:416-480` `engine_status()` 在 Ready 下探测
+  `/health`，连续 ≥3 次失败才报 `stopped`（查询式，前端主动拉取）；无自动导航/统一断线遮罩，
+  `pro.html` 仍缺（`easy`/`call` 已有轮询展示）。
+- `doctor.py` 读取实际监听端口（未修，`doctor.py:452-474` 端口自检仍写死 9881，动态端口下误报）。
+- `prewarm.html` 重试改非阻塞（未修，`prewarm.html:802-807` 仍为阻塞到预热结束的 invoke）；
+  `pro.html` 断线遮罩（未修）。
