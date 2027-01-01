@@ -161,6 +161,17 @@
 > 安装器改唯一基础包口径：`installer.iss` 基础版文案 + 安装前 `CurStepChanged(ssInstall)` 调旧 python 登记旧 GPU 树 +
 > 安装后 `ssPostInstall` 跑 `doctor --modules` 自检提示（ISCC 桩载荷编译通过）；`-Gpu`/`-LegacyGpu` 保留为旧三包回退分支。
 > 测试：`tests/test_m4b_components.py`（7 条）。未做：真机重打 runtime/安装包与装机验收（正式版收尾）。
+>
+> **进度（M4-c，2027-01-01 回填）**：`adr/core/component_manager.py`（catalog 状态合并 + GPU 推荐按
+> `min_arch` 严格匹配 + 官方积木 Ed25519 强制验签 + `unknown` 来源显式确认 + 多源下载重试/续传残留
+> 清理/失败清理 + 激活回滚）、`adr/core/component_worker.py`（独立子进程执行安装，按文件路径加载、
+> 不 import torch）、`adr/server/components_api.py`（`/components` 路由，任务忙冲突断言）与控制台页
+> `adr/server/static/components.html`（含 i18n、启动器入口接线）；本地离线 `.adrcomp` 导入复用
+> `_runtime_stack.install_local_package`（sha256 校验 + staging 原子落盘）；插件 v0 复用同一通道
+> （`adr/core/plugins.py` + 官方样例 `adr/data/plugins/sample-prompt-tags`）。
+> 测试：`tests/test_m4c_components.py`（24 条：推荐与状态 / 本地包分级与签名 / 多源下载与续传 /
+> worker 子进程端到端 / API / 页面接线）。
+> 未做：真机 GPU 积木装/卸/切换与损坏回退验证（无真卡，与 M4-b 一致留待发布前）。
 
 1. 新增 `adr/modules.toml` 与 `python -m adr doctor --modules`。
 2. 构建脚本生成 `runtime.manifest.json`；`check_runtime.py` 校验清单与模块一致性。
@@ -210,6 +221,9 @@
 - **建议方案**：先加**薄适配器** `GsvEngineAdapter(BaseEngine)`（只转调现有单例，不改 GSV 内部实现），
   注册为默认引擎；调用方逐步改为 `get_engine()`。回退 = 删除适配器，无数据/协议影响。
 - **触发条件**：新增第二套引擎，或需要注入 mock 引擎做集成测试时。
+- **2027-01-01 复核**：`adr/models/base.py` 现为训练侧 `BaseBackbone` 抽象（M8.6，含能力位声明与
+  REGISTRY 自动注册），本文所述 `BaseEngine` 引擎注册表已不在该文件；`GsvEngine` 仍以模块级单例
+  对外、未接入任何引擎抽象/注册表，问题本身成立，落点需按现状重估。
 
 ### B. `console.py` 编排过重：HTTP 层直接编排训练、模型与档案
 

@@ -40,9 +40,36 @@
 
 ---
 
-## 三、 实施闭环
+## 三、 实施状态（2027-01-01 复核修正）
 
-以上降级策略已在 `adr/core/policy.py`、`adr/models/gsv_engine.py` 及 `adr/core/device.py` 中形成闭环：
-- 启动时通过探针自动识别硬件档位；
-- 运行时根据 Policy 动态下发参数覆盖；
-- 任何极端异常触发 OOM 或锁超时时，通过自动重置与 503 优雅降级确保宿主机永不宕机。
+> 本节原表述「以上降级策略已在 `policy.py` / `gsv_engine.py` / `device.py` 中形成闭环」不准确，
+> 按当前代码修正如下。§一（三档矩阵）与 §二（降级策略）仍为**设计目标态**，未全部落地。
+
+**已有等价能力（已落地）**：
+
+- **OOM / 锁超时自愈**（§二.4 的"绝不崩溃"底线）：`gsv_engine.py` 120s 窗口累计 3 次 CUDA OOM
+  触发 `reset_engine` 自动重置；引擎锁 55s 超时抛 `EngineStalledError` 转 503，流式 worker 卡死
+  走 `_mark_stalled` / `_drop_stalled_model` 降级重建；另有进程级看门狗（`ADR_ENGINE_WATCHDOG_SEC`）。
+- **CPU ONNX BERT**（§二.1 的 ORT 替代）：`gsv_engine.py` `_OnnxBertFeat`（`bert_onnx="auto"`，
+  CPU 环境自动启用，含导出缓存与 torch 回退）。
+- **慢机收短分块**（§二.2 的单一阈值版本）：`policy.py` `slow_rtf > 1.0` 收短流式分块，
+  `runtime.py` 滚动窗口 RTF 中位数联动同值——但收窄到 8~10 字 / 长句 30 字的**档位化**数值未实现。
+- **PCM 段缓存**（§二.3）：`_SEG_CACHE` 进程内 LRU 双上限（条数 `ADR_SEG_CACHE_MAX`、字节
+  `ADR_SEG_CACHE_MB`），高频短语零前向命中。
+- **训练让路**（§二.4）：`console.py` 训练启动前 `reset_engine` 释放常驻推理显存（有合成在跑 /
+  释放失败返回 409 中止本轮），训练结束无排队任务时后台预热恢复。
+- **RVC 可选降级**：`modules.toml` rvc 模块 `required = false` + degrade 提示（但按显存自动关闭
+  RVC Index 未实现）。
+
+**未落地（仍是设计目标）**：
+
+- **Tier 1/2/3 三档显式判定**：`device.py` / `policy.py` 无分档枚举，仅 `slow_rtf` 单一阈值；
+  启动探针不输出档位结论。
+- **Tier 3 自动裁剪矩阵**（§二.1/2/4 的档位化部分）：自动禁 CUDA Graph、按显存自动关 RVC Index、
+  首包 8~10 字 / 长句 30 字硬切——均未实现，现靠 env / 壳配置（`shell.json` → `ENV_REGISTRY`）
+  手动控制。
+- **CPU 线程动态调整**：`policy.py` 未实现自动 `cores - 1`；现走 `ADR_TORCH_THREADS` 显式配置。
+- **ONNX BERT 的"30% 前端开销降低"量化验收**：能力已落地，收益未按本规范口径实测留证。
+
+结论：已有能力覆盖了"极端异常不崩溃 + 纯 CPU 可跑 + 训练让路"的底线，但"启动识别档位 → 运行时
+按档位自动下发参数覆盖"这条主链路尚未闭环，§一矩阵落地前本文状态应视为**设计中**而非已完成。
