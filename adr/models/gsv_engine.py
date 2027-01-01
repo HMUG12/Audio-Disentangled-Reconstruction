@@ -1231,12 +1231,17 @@ class GSVEngine:
         传权重时额外热换到目标权重 — 否则首次流式调用要付 ~12s 的
         init_vits_weights 罚金 (实测 bench_stream_variance)。
 
-        传 ref_audio 时再做一次前向 dry-run (只取首块即弃): 把 CUDA
-        kernel 编译 / BERT / HuBERT 首跑开销消化在启动期。实测 (2027-01-01
-        eval_full_report.json): 无前向预热时首个业务请求 TTFB 20~50s;
-        预热后稳态首包 1.5~2s。注意 dry-run 必须在引擎锁外 — 它内部走
-        调度准入 + 引擎锁, 而 ``_lock`` 不可重入 (prewarm 原 _kernel_warm
-        语义: 只取首块, 剩余段由生成器 finally cancel + drain)。
+        传 ref_audio 时再做前向 dry-run: 把 CUDA kernel 编译 / BERT /
+        HuBERT 首跑开销消化在启动期。实测 (2027-01-01 eval_full_report.json):
+        无前向预热时首个业务请求 TTFB 20~50s; 预热后稳态首包 1.5~2s。
+
+        批次134 双路径预热: 流式 dry-run 会被上游自动关闭并行推理 + 分桶
+        处理, 而非流式路径的"并行推理 + 分桶处理"首次启用另有一次性 JIT
+        编译开销 (实测首个非流式请求 RTF 1.51, 稳态 0.83~0.92) — 两条
+        路径各跑一次短句, 换首个业务请求干净。注意 dry-run 必须在引擎锁外
+        — 它内部走调度准入 + 引擎锁, 而 ``_lock`` 不可重入 (prewarm 原
+        _kernel_warm 语义: 流式只取首块即弃, 剩余段由生成器 finally
+        cancel + drain)。
         """
         with self._engine_lock():
             self._lazy_init()
@@ -1246,6 +1251,10 @@ class GSVEngine:
                                             vits_weights=vits_weights,
                                             split_method="cut0"):
                 break
+            self.synthesize("引擎预热。", ref_audio,
+                            vits_weights=vits_weights,
+                            t2s_weights=t2s_weights,
+                            split_method="cut0")
 
     def _ensure_weights(self, vits_weights: str | None,
                         t2s_weights: str | None):

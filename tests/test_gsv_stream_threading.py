@@ -388,27 +388,43 @@ def test_stream_head_split_cuts_at_sentence_end():
     assert rest == text[len(head):]
 
 
-# ---- 批次134: warmup 前向 dry-run (引擎级 kernel 预热入口) ----
+# ---- 批次134: warmup 前向 dry-run (引擎级 kernel 预热入口, 双路径) ----
 
-def test_warmup_forward_dry_run_runs_once_and_outside_lock(eng, monkeypatch):
-    """传 ref_audio 时执行一次前向 dry-run (首块即弃); 不传则不跑。"""
+def test_warmup_forward_dry_run_streams_once_and_nonstream_once(eng, monkeypatch):
+    """传 ref_audio 时流式 dry-run 一次 + 非流式 dry-run 一次 (双路径预热)。
+
+    实测 (probe_mixed_rtf): 只预热流式路径时, 非流式路径的并行推理 +
+    分桶处理首次启用有一次性 JIT 开销 — 首个业务请求 RTF 1.51 (稳态
+    0.83~0.92)。两条路径都必须消化。
+    """
     from pathlib import Path
 
-    calls: list[tuple] = []
+    stream_calls: list[tuple] = []
+    nonstream_calls: list[tuple] = []
 
     def fake_stream(text, ref, **kw):
-        calls.append((text, ref, kw.get("split_method")))
+        stream_calls.append((text, ref, kw.get("split_method")))
         # 模拟只产一个块 (warmup 只取首块即 break)
         yield (np.zeros(8, dtype=np.float32), 32000)
 
+    def fake_synthesize(text, ref, **kw):
+        nonstream_calls.append((text, ref, kw.get("split_method")))
+        return np.zeros(8, dtype=np.float32), 32000
+
     monkeypatch.setattr(eng, "synthesize_stream", fake_stream)
+    monkeypatch.setattr(eng, "synthesize", fake_synthesize)
 
     eng.warmup(ref_audio="ref.wav")
-    assert len(calls) == 1
-    text, ref, method = calls[0]
+    assert len(stream_calls) == 1
+    text, ref, method = stream_calls[0]
     assert text == "引擎预热。"
     assert Path(ref).name == "ref.wav"   # synthesize_stream 入参原样透传
     assert method == "cut0"
+    assert len(nonstream_calls) == 1
+    nt, nr, nm = nonstream_calls[0]
+    assert nt == "引擎预热。"
+    assert Path(nr).name == "ref.wav"
+    assert nm == "cut0"
 
 
 def test_warmup_without_ref_audio_skips_forward(eng, monkeypatch):
@@ -419,7 +435,12 @@ def test_warmup_without_ref_audio_skips_forward(eng, monkeypatch):
         calls.append((text, ref))
         yield (np.zeros(8, dtype=np.float32), 32000)
 
+    def fake_synthesize(text, ref, **kw):
+        calls.append((text, ref, "nonstream"))
+        return np.zeros(8, dtype=np.float32), 32000
+
     monkeypatch.setattr(eng, "synthesize_stream", fake_stream)
+    monkeypatch.setattr(eng, "synthesize", fake_synthesize)
     eng.warmup()
     assert calls == []
 
