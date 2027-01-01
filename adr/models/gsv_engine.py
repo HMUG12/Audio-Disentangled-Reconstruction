@@ -1224,15 +1224,28 @@ class GSVEngine:
             _ta.load = _sf_load
 
     def warmup(self, vits_weights: str | None = None,
-               t2s_weights: str | None = None):
+               t2s_weights: str | None = None,
+               ref_audio: str | None = None):
         """预热: 后台线程调用, 把权重加载从首次合成挪到启动期 (A1)。
 
         传权重时额外热换到目标权重 — 否则首次流式调用要付 ~12s 的
         init_vits_weights 罚金 (实测 bench_stream_variance)。
+
+        传 ref_audio 时再做一次前向 dry-run (只取首块即弃): 把 CUDA
+        kernel 编译 / BERT / HuBERT 首跑开销消化在启动期。实测 (2027-01-01
+        eval_full_report.json): 无前向预热时首个业务请求 TTFB 20~50s;
+        预热后稳态首包 1.5~2s。注意 dry-run 必须在引擎锁外 — 它内部走
+        调度准入 + 引擎锁, 而 ``_lock`` 不可重入 (prewarm 原 _kernel_warm
+        语义: 只取首块, 剩余段由生成器 finally cancel + drain)。
         """
         with self._engine_lock():
             self._lazy_init()
             self._ensure_weights(vits_weights, t2s_weights)
+        if ref_audio:
+            for _ in self.synthesize_stream("引擎预热。", ref_audio,
+                                            vits_weights=vits_weights,
+                                            split_method="cut0"):
+                break
 
     def _ensure_weights(self, vits_weights: str | None,
                         t2s_weights: str | None):
@@ -1656,10 +1669,14 @@ class GSVEngine:
         vits_weights = resolve_weights_path(vits_weights) if vits_weights else None
         # 批次63 第三子批: 调度准入 (N=1 硬预算), 计数/报告由调度器持有
         # 批次 67: 跨请求合批门控 — 总开关 (默认开) × 行种子桥 (行隔离
-        # 内核, 默认关) × 调度并发 >=2 (单并发合批无意义) — 默认配置走 solo
+        # 内核, 默认关) × 调度并发 >=3 — 默认配置走 solo。
+        # 2027-01-01 实测 (output/eval_full): N=2 时合批纯回退 — solo
+        # 9.55s/吞吐 1.24x vs 合批 11.01s/1.07x (凑批等待 + worker 轮次
+        # 开销 > 批边际收益, N=2 每轮最多凑 2 行本就无批可合); 并发 >=3
+        # 起一轮才可能凑 >2 行, 合批才可能转正。
         coalesce_on = (settings.t2s_coalesce_enabled()
                        and settings.t2s_batch_rng()
-                       and settings.scheduler_max_concurrency() >= 2)
+                       and settings.scheduler_max_concurrency() >= 3)
 
         def _build_inputs(with_weights: bool) -> dict:
             d = {
@@ -2158,14 +2175,13 @@ def prewarm(default_profile: str | None = None) -> None:
         weights = {k: v for k, v in kw.items() if v}
 
         def _kernel_warm() -> bool:
-            # kernel JIT 预热: 否则首次合成再付 ~14s CUDA 编译 (只取首块)
+            # kernel JIT 预热: 否则首次合成再付 ~14s CUDA 编译 (只取首块)。
+            # 收口到 engine.warmup(ref_audio=...) — 引擎级统一入口 (服务/
+            # 评测/测试共用), 语义与原 dry-run 等价 (权重已热换则幂等跳过)。
             if not prof:
                 return False
-            for _ in eng.synthesize_stream(
-                    "引擎预热。", prof["ref_audio"],
-                    vits_weights=kw.get("vits_weights"),
-                    split_method="cut0"):
-                break
+            eng.warmup(vits_weights=kw.get("vits_weights"),
+                       ref_audio=prof["ref_audio"])
             return True
 
         def _fallback_cpu(reason: BaseException) -> None:

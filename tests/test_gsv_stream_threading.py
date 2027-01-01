@@ -388,6 +388,42 @@ def test_stream_head_split_cuts_at_sentence_end():
     assert rest == text[len(head):]
 
 
+# ---- 批次134: warmup 前向 dry-run (引擎级 kernel 预热入口) ----
+
+def test_warmup_forward_dry_run_runs_once_and_outside_lock(eng, monkeypatch):
+    """传 ref_audio 时执行一次前向 dry-run (首块即弃); 不传则不跑。"""
+    from pathlib import Path
+
+    calls: list[tuple] = []
+
+    def fake_stream(text, ref, **kw):
+        calls.append((text, ref, kw.get("split_method")))
+        # 模拟只产一个块 (warmup 只取首块即 break)
+        yield (np.zeros(8, dtype=np.float32), 32000)
+
+    monkeypatch.setattr(eng, "synthesize_stream", fake_stream)
+
+    eng.warmup(ref_audio="ref.wav")
+    assert len(calls) == 1
+    text, ref, method = calls[0]
+    assert text == "引擎预热。"
+    assert Path(ref).name == "ref.wav"   # synthesize_stream 入参原样透传
+    assert method == "cut0"
+
+
+def test_warmup_without_ref_audio_skips_forward(eng, monkeypatch):
+    """不传 ref_audio (纯权重预热) 不触发前向 dry-run — 无 ref 无法合成。"""
+    calls: list = []
+
+    def fake_stream(text, ref, **kw):
+        calls.append((text, ref))
+        yield (np.zeros(8, dtype=np.float32), 32000)
+
+    monkeypatch.setattr(eng, "synthesize_stream", fake_stream)
+    eng.warmup()
+    assert calls == []
+
+
 # ---- 批次94 (R3-CON-02): 非流式 run() 卡死也要置降级 ----
 
 def test_nonstream_run_hang_marks_stalled_and_bounded(eng, monkeypatch):
@@ -431,7 +467,11 @@ def test_nonstream_run_normal_path_returns_audio(eng):
 
 
 def test_coalesce_wait_timeout_marks_stalled(eng, monkeypatch):
-    """合批 future 永不完成 → 置降级标记 (看门狗 / /readyz 可见), 不只抛 503。"""
+    """合批 future 永不完成 → 置降级标记 (看门狗 / /readyz 可见), 不只抛 503。
+
+    批次134: 合批门控收紧为调度并发 >=3 (N=2 实测纯回退), 故这里用 3
+    触发合批路径。
+    """
     import contextlib
     from concurrent.futures import Future
 
@@ -440,7 +480,7 @@ def test_coalesce_wait_timeout_marks_stalled(eng, monkeypatch):
 
     monkeypatch.setattr(settings, "t2s_coalesce_enabled", lambda: True)
     monkeypatch.setattr(settings, "t2s_batch_rng", lambda: True)
-    monkeypatch.setattr(settings, "scheduler_max_concurrency", lambda: 2)
+    monkeypatch.setattr(settings, "scheduler_max_concurrency", lambda: 3)
     monkeypatch.setattr(gsv_engine, "_COALESCE_WAIT_SEC", 0.2)
     monkeypatch.setattr(eng, "_admit", contextlib.nullcontext)
 
