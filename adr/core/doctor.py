@@ -148,8 +148,8 @@ def run_checks(fix: bool = False) -> dict:
     # 1. 设备 / torch -----------------------------------------------
     try:
         import torch
-        from adr.core.device import (detect_device, min_driver_version,
-                                     probe_gpu_compat)
+
+        from adr.core.device import detect_device, min_driver_version, probe_gpu_compat
         compat = probe_gpu_compat(with_driver=True)
         dev = detect_device()
         gpu_show = dev.gpu_name or compat.get("name") or "-"

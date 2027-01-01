@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-import torch.nn as nn
+from torch import nn
 
 from adr.models.alignment import _maximum_path_single
 from adr.training.callbacks import ASRCallback, WavQualityCallback
@@ -236,6 +236,7 @@ def _write_fake_bigvgan(d: Path) -> None:
 def test_bigvgan_import_restores_sys_path_and_modules(tmp_path, monkeypatch):
     """#6: 导入后 sys.path 还原, 原有 utils 模块恢复, 泛名不残留。"""
     import types
+
     import adr.vocoder.bigvgan as bv
     _write_fake_bigvgan(tmp_path)
     for n in ("env", "activations", "bigvgan"):
@@ -263,7 +264,7 @@ def test_dead_code_functions_removed():
     """#45-49: 无调用方的函数应已删除。"""
     import adr.training.efficient as eff
     import adr.training.grad_ckpt as gcp
-    import adr.training.lora as lora
+    from adr.training import lora
     # #45 enable_flash_attention / get_sdpa_backends / is_sdpa_available
     assert not hasattr(eff, "enable_flash_attention"), "#45 enable_flash_attention 应已删"
     assert not hasattr(eff, "get_sdpa_backends")

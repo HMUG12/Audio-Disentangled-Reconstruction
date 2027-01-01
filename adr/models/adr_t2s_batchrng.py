@@ -28,7 +28,6 @@ fallback 捕获干净基线, 无链式套壳):
 与 ADR_T2S_CUDAGRAPH / ADR_T2S_STATIC_KV 不强制互斥: 本补丁排在其后
 安装, 同开时本桥的 infer_panel 覆盖生效 (覆盖面仅非流式批路径)。
 """
-from typing import Dict, List, Optional
 
 import torch
 
@@ -36,10 +35,10 @@ import torch
 class _Row:
     """批内一行的采样参数 + 独立 generator (槽位省内存, 批行数 ≤ 两位数)."""
 
-    __slots__ = ("top_k", "top_p", "temperature", "repetition_penalty", "generator")
+    __slots__ = ("generator", "repetition_penalty", "temperature", "top_k", "top_p")
 
 
-def derive_row_seeds(n: int, first_seed: int) -> List[int]:
+def derive_row_seeds(n: int, first_seed: int) -> list[int]:
     """行种子派生: 段 0 用请求种子 (set_seed 后的首段与 stock 同种子位等),
     其余段抽 Python 全局 random — run() 内 set_seed(actual_seed) 已重播
     该流, 请求内确定性 (同文本+同种子 → 全部段种子可复现)。"""
@@ -50,11 +49,11 @@ def derive_row_seeds(n: int, first_seed: int) -> List[int]:
     return seeds
 
 
-def _build_rows(n: int, row_seeds: List[int],
-                row_sampling: Optional[List[Dict]], device: torch.device,
+def _build_rows(n: int, row_seeds: list[int],
+                row_sampling: list[dict] | None, device: torch.device,
                 top_k: int, top_p: float, temperature: float,
-                repetition_penalty: float) -> List[_Row]:
-    rows: List[_Row] = []
+                repetition_penalty: float) -> list[_Row]:
+    rows: list[_Row] = []
     for i in range(n):
         r = _Row()
         r.top_k, r.top_p = top_k, top_p
@@ -75,7 +74,7 @@ def _build_rows(n: int, row_seeds: List[int],
 
 
 def _sample_rows(logits: torch.Tensor, y: torch.Tensor,
-                 local_rows: List[_Row]) -> torch.Tensor:
+                 local_rows: list[_Row]) -> torch.Tensor:
     """逐行采样: 行 logits 切片 → logits_to_probs(行参数) →
     exponential_(generator=行 generator) → argmax。
 
@@ -99,9 +98,9 @@ def _sample_rows(logits: torch.Tensor, y: torch.Tensor,
     return out
 
 
-def _batch_rng_decode(model, x: List[torch.Tensor], x_lens: torch.Tensor,
-                      prompts: torch.Tensor, bert_feature: List[torch.Tensor],
-                      rows: List[_Row], top_k: int, top_p: float,
+def _batch_rng_decode(model, x: list[torch.Tensor], x_lens: torch.Tensor,
+                      prompts: torch.Tensor, bert_feature: list[torch.Tensor],
+                      rows: list[_Row], top_k: int, top_p: float,
                       early_stop_num: int, temperature: float,
                       repetition_penalty: float, max_len) -> tuple:
     """infer_panel_batch_infer 逐行复刻, 差异仅: tqdm→range、采样换

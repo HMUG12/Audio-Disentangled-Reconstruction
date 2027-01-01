@@ -254,9 +254,8 @@ def auth_client(engine, monkeypatch):
 
 def test_ws_rejected_without_credential(auth_client):
     """有 key 配置 + 无凭据 → accept 前 close 4401。"""
-    with pytest.raises(WebSocketDisconnect) as ei:
-        with auth_client.websocket_connect(WS_PATH):
-            pass
+    with pytest.raises(WebSocketDisconnect) as ei, auth_client.websocket_connect(WS_PATH):
+        pass
     assert ei.value.code == 4401
 
 
@@ -515,10 +514,9 @@ def test_s2_dns_rebinding_host_blocked(open_client):
 
 def test_s2_ws_cross_site_rejected(open_client):
     """WS 握手不受 CORS 约束, 由守卫在 accept 前拒绝 (4403)。"""
-    with pytest.raises(WebSocketDisconnect) as ei:
-        with open_client.websocket_connect(
-                WS_PATH, headers={"Origin": "https://evil.example"}):
-            pass
+    with pytest.raises(WebSocketDisconnect) as ei, open_client.websocket_connect(
+            WS_PATH, headers={"Origin": "https://evil.example"}):
+        pass
     assert ei.value.code == 4403
 
 

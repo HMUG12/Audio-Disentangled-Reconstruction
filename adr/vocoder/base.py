@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import abc
 from dataclasses import dataclass
-from typing import Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from adr.core import get_logger
 
@@ -19,7 +18,7 @@ class VocoderConfig:
     sample_rate: int = 22050
     n_mels: int = 80
     hop_length: int = 256
-    pretrained_path: Optional[str] = None
+    pretrained_path: str | None = None
 
 
 class BaseVocoder(nn.Module, abc.ABC):
@@ -27,7 +26,7 @@ class BaseVocoder(nn.Module, abc.ABC):
 
     config_class = VocoderConfig
 
-    def __init__(self, config: Optional[VocoderConfig] = None):
+    def __init__(self, config: VocoderConfig | None = None):
         super().__init__()
         self.config = config or self.config_class()
         self.log = get_logger(f"adr.vocoder.{self.__class__.__name__}")

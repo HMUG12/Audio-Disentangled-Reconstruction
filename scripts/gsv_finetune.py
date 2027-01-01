@@ -516,7 +516,7 @@ def main():
             raise SystemExit(
                 "[abort] 训练步骤需要 NVIDIA GPU (CUDA)。当前无 NVIDIA 环境。\n"
                 "  已完成的切片/ASR/特征产物已缓存, 换 NVIDIA 环境后 "
-                f"--skip-to s2 可直接续跑训练。\n"
+                "--skip-to s2 可直接续跑训练。\n"
                 "  如确需用 CPU 训练, 请在控制台训练页勾选「允许 CPU 训练」后重试。")
         # s2 (SoVITS/VITS 声学) 微调
         os.makedirs(logs / "logs_s2_v2", exist_ok=True)  # ckpt 保存需要

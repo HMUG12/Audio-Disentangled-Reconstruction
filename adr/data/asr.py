@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Union
 
 import numpy as np
 
@@ -21,7 +20,7 @@ class ASRConfig:
     model_size: str = "small"        # tiny/base/small/medium/large-v3
     device: str = "auto"             # auto/cpu/cuda
     compute_type: str = "auto"       # auto/int8/float16/float32
-    language: Optional[str] = None   # None=自动检测, "zh"/"en"...
+    language: str | None = None   # None=自动检测, "zh"/"en"...
     beam_size: int = 5
     vad_filter: bool = True          # 启用 VAD
     min_silence_duration_ms: int = 500
@@ -33,7 +32,7 @@ class ASRResult:
     text: str
     language: str
     confidence: float = 0.0
-    segments: List[dict] = None
+    segments: list[dict] = None
 
     def __repr__(self) -> str:
         return f"ASRResult(text='{self.text[:30]}...', lang={self.language}, conf={self.confidence:.2f})"
@@ -42,7 +41,7 @@ class ASRResult:
 class ASR:
     """Faster-Whisper 封装 (懒加载)。"""
 
-    def __init__(self, config: Optional[ASRConfig] = None):
+    def __init__(self, config: ASRConfig | None = None):
         self.config = config or ASRConfig()
         self._model = None
         self.log = get_logger("adr.data.asr")
@@ -124,8 +123,8 @@ class ASR:
 
     def transcribe(
         self,
-        audio: Union[str, Path, np.ndarray],
-        sample_rate: Optional[int] = None,
+        audio: str | Path | np.ndarray,
+        sample_rate: int | None = None,
     ) -> ASRResult:
         """转录音频。
 
@@ -147,6 +146,7 @@ class ASR:
         else:
             # numpy array
             import tempfile
+
             import soundfile as sf
 
             sr = sample_rate or 16000  # whisper 默认 16k
@@ -194,9 +194,9 @@ class ASR:
 
     def transcribe_slices(
         self,
-        slices: List,
+        slices: list,
         progress: bool = True,
-    ) -> List[ASRResult]:
+    ) -> list[ASRResult]:
         """批量转录切片。"""
         results = []
         for i, s in enumerate(slices):

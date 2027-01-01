@@ -21,7 +21,6 @@ import json
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import List, Optional, Union
 
 import numpy as np
 
@@ -88,13 +87,13 @@ class TrainSample:
     waveform: np.ndarray
     sample_rate: int
     text: str
-    phonemes: List[str]
+    phonemes: list[str]
     f0: np.ndarray
-    mel: Optional[np.ndarray] = None
+    mel: np.ndarray | None = None
     start_sec: float = 0.0
     end_sec: float = 0.0
 
-    def save(self, path: Union[str, Path]) -> None:
+    def save(self, path: str | Path) -> None:
         """保存到 npz。"""
         path = str(path)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -115,7 +114,7 @@ class TrainSample:
         )
 
     @staticmethod
-    def load(path: Union[str, Path]) -> "TrainSample":
+    def load(path: str | Path) -> TrainSample:
         """从 npz 加载。
 
         批次87/90 (SEC-03): 一律 allow_pickle=False — npz 里的 object 数组
@@ -123,7 +122,7 @@ class TrainSample:
         dtype) 不再自动回落, 而是报错并提示重跑预处理: 静默 pickle 反序列化
         陌生 npz 的风险远大于重跑一次预处理的成本。
         """
-        def _read(data) -> "TrainSample":
+        def _read(data) -> TrainSample:
             # npz 是惰性读取: object 数组的 ValueError 在**取键**时才抛,
             # 所以取值必须放在 try 内 (只包 np.load 兜不住)。
             return TrainSample(
@@ -150,10 +149,10 @@ class TrainSample:
 @dataclass
 class PipelineResult:
     """流水线结果。"""
-    samples: List[TrainSample] = field(default_factory=list)
+    samples: list[TrainSample] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
     skipped: int = 0
-    errors: List[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -168,7 +167,7 @@ class PipelineResult:
 class DataPipeline:
     """数据流水线编排器。"""
 
-    def __init__(self, config: Optional[PipelineConfig] = None):
+    def __init__(self, config: PipelineConfig | None = None):
         self.config = config or PipelineConfig()
         self.log = get_logger("adr.data.pipeline")
 
@@ -190,8 +189,8 @@ class DataPipeline:
 
     def run(
         self,
-        input_path: Union[str, Path],
-        output_dir: Optional[Union[str, Path]] = None,
+        input_path: str | Path,
+        output_dir: str | Path | None = None,
     ) -> PipelineResult:
         """运行完整流水线。
 

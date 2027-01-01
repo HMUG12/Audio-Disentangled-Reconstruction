@@ -14,11 +14,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from adr.core import register
 from adr.models.base import BackboneConfig, BaseBackbone
@@ -80,7 +79,7 @@ class DurationPredictor(nn.Module):
         ])
         self.proj = nn.Linear(hidden_dim, 1)
 
-    def forward(self, x: torch.Tensor, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
         """
         Args:
             x: (B, T_phoneme, D)
@@ -119,7 +118,7 @@ class SoVITS(BaseBackbone):
     from adr.models.base import BackboneCapability as _Cap
     capabilities = _Cap.TTS | _Cap.SVS | _Cap.F0_COND | _Cap.LORA_READY
 
-    def __init__(self, config: Optional[SoVITSConfig] = None):
+    def __init__(self, config: SoVITSConfig | None = None):
         super().__init__(config)
         config = self.config  # type: SoVITSConfig
 
@@ -179,7 +178,7 @@ class SoVITS(BaseBackbone):
     def encode_content(
         self,
         phoneme_ids: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
+        mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """内容编码。"""
         return self.content_encoder(phoneme_ids, mask)
@@ -192,7 +191,7 @@ class SoVITS(BaseBackbone):
         self,
         x: torch.Tensor,
         durations: torch.Tensor,
-        max_len: Optional[int] = None,
+        max_len: int | None = None,
     ) -> torch.Tensor:
         """根据预测时长重复 token。
 
@@ -219,7 +218,7 @@ class SoVITS(BaseBackbone):
     def _inject_f0(
         self,
         regulated: torch.Tensor,
-        f0: Optional[torch.Tensor],
+        f0: torch.Tensor | None,
     ) -> torch.Tensor:
         """把 F0 注入 length-regulated 序列 (mel 帧级)。
 
@@ -325,7 +324,7 @@ class SoVITS(BaseBackbone):
         ref_mel: torch.Tensor,
         n_timesteps: int = 20,
         min_mel_frames: int = 80,   # ~0.93s @ 22kHz/256
-        f0: Optional[torch.Tensor] = None,  # (B, T_mel) Hz, SVS 旋律条件
+        f0: torch.Tensor | None = None,  # (B, T_mel) Hz, SVS 旋律条件
         **kwargs,
     ) -> torch.Tensor:
         """推理: 音素 + ref_mel → mel。

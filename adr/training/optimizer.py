@@ -10,10 +10,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 
 @dataclass
@@ -36,7 +35,7 @@ class OptimizerConfig:
 
 def build_optimizer(
     model: nn.Module,
-    config: Optional[OptimizerConfig] = None,
+    config: OptimizerConfig | None = None,
 ) -> torch.optim.Optimizer:
     """构造优化器。
 
@@ -87,7 +86,7 @@ def build_optimizer(
 
 def build_scheduler(
     optimizer: torch.optim.Optimizer,
-    config: Optional[OptimizerConfig] = None,
+    config: OptimizerConfig | None = None,
     total_steps: int = 1000,
 ):
     """构造 LR scheduler。

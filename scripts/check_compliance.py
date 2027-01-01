@@ -41,7 +41,7 @@ def main() -> int:
         if "Version 3" not in lic_text:
             problems.append('LICENSE: 未找到 "Version 3" (AGPL-3.0 全文标记)')
 
-    m = re.search(r'^license\s*=\s*\{text\s*=\s*"([^"]+)"\}', _read("pyproject.toml"), re.M)
+    m = re.search(r'^license\s*=\s*\{text\s*=\s*"([^"]+)"\}', _read("pyproject.toml"), re.MULTILINE)
     if not m or m.group(1) != "AGPL-3.0-only":
         problems.append(
             f'pyproject.toml: license 应为 {{text = "AGPL-3.0-only"}}，实际 {m.group(1) if m else "未找到"}'

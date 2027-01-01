@@ -11,13 +11,10 @@
 """
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 from adr.core import get_logger
-
 
 _log = get_logger("adr.training.efficient")
 
@@ -46,7 +43,7 @@ class _QuantizedSelfAttention(nn.Module):
     def __init__(
         self,
         mha: nn.MultiheadAttention,
-        compute_dtype: Optional[torch.dtype] = None,
+        compute_dtype: torch.dtype | None = None,
         quant_type: str = "nf4",
     ):
         super().__init__()
@@ -80,7 +77,7 @@ class _QuantizedSelfAttention(nn.Module):
         self.out_proj = mha.out_proj
 
     @property
-    def in_proj_bias(self) -> Optional[torch.Tensor]:
+    def in_proj_bias(self) -> torch.Tensor | None:
         """兼容 nn.TransformerEncoderLayer fast path 探测 (映射到 qkv.bias)。"""
         return self.qkv.bias
 
@@ -89,8 +86,8 @@ class _QuantizedSelfAttention(nn.Module):
         query: torch.Tensor,
         key: torch.Tensor,
         value: torch.Tensor,
-        attn_mask: Optional[torch.Tensor] = None,
-        key_padding_mask: Optional[torch.Tensor] = None,
+        attn_mask: torch.Tensor | None = None,
+        key_padding_mask: torch.Tensor | None = None,
         need_weights: bool = True,
         average_attn_weights: bool = True,
         is_causal: bool = False,
@@ -306,7 +303,7 @@ def dequantize_4bit(model: nn.Module) -> nn.Module:
 # ============================================================
 # 显存统计
 # ============================================================
-def get_memory_stats(device: Optional[torch.device] = None) -> dict:
+def get_memory_stats(device: torch.device | None = None) -> dict:
     """获取 GPU 显存使用统计 (轮子不含该卡算力时按不可用处理)。"""
     from adr.core.device import cuda_callable
     if not cuda_callable():

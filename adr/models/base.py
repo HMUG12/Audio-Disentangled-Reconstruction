@@ -11,12 +11,12 @@
 from __future__ import annotations
 
 import abc
+from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import IntFlag
-from typing import Iterator, Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from adr.core import get_logger
 
@@ -48,7 +48,7 @@ class BaseBackbone(nn.Module, abc.ABC):
     config_class = BackboneConfig
     capabilities: BackboneCapability = BackboneCapability.TTS
 
-    def __init__(self, config: Optional[BackboneConfig] = None):
+    def __init__(self, config: BackboneConfig | None = None):
         super().__init__()
         self.config = config or self.config_class()
         self.log = get_logger(f"adr.models.{self.__class__.__name__}")

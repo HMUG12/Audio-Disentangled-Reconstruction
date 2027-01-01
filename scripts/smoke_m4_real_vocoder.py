@@ -2,13 +2,16 @@
 
 100 samples, small model, 5 epochs. 后台运行, 结果写 m4_real_result.txt。
 """
-import sys, time, json
+import json
+import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from adr.core.config import adr_data_dir   # noqa: E402
+from adr.core.config import adr_data_dir
+
 VOC_DIR = str(Path(adr_data_dir()) / "bigvgan")
 
 from adr.models.sovits import SoVITS, SoVITSConfig

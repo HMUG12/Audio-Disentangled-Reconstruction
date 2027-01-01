@@ -262,7 +262,7 @@ def process(input: str, output: str, preset: str, no_asr: bool, no_f0: bool) -> 
         output_dir=output,
     )
 
-    log.info(f"Running data pipeline...")
+    log.info("Running data pipeline...")
     log.info(f"  Input:  {input}")
     log.info(f"  Output: {output}")
     log.info(f"  ASR:    {not no_asr}")
@@ -285,7 +285,7 @@ def process(input: str, output: str, preset: str, no_asr: bool, no_f0: bool) -> 
 def slice(input: str, output: str, min_sec: float, max_sec: float) -> None:
     """仅切分音频 (Day 2 完整实现)。"""
     from adr.core import get_logger
-    from adr.data.slice import SliceConfig, slice_audio, save_slices
+    from adr.data.slice import SliceConfig, save_slices, slice_audio
     from adr.utils import load_audio
 
     log = get_logger("adr.cli")
@@ -422,7 +422,6 @@ def export(fmt: str) -> None:
 @main.group()
 def model() -> None:
     """预训练模型管理 (list/download/info/search)。"""
-    pass
 
 
 @model.command("list")
@@ -669,6 +668,7 @@ def train(
     if config:
         try:
             import yaml
+
             from adr.training.trainer import apply_yaml_to_trainer_config
             with open(config, encoding="utf-8") as f:
                 yaml_cfg = yaml.safe_load(f)

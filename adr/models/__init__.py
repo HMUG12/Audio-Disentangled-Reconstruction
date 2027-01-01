@@ -8,13 +8,12 @@
 - hub:            预训练模型管理 (下载/缓存/版本)
 """
 
-from adr.models.base import BaseBackbone, BackboneConfig
+# 注册 SoVITS
+from adr.models import sovits  # noqa: F401  (触发注册)
+from adr.models.base import BackboneConfig, BaseBackbone
 from adr.models.content_encoder import ContentEncoder
 from adr.models.hub import PretrainedHub, get_hub
 from adr.models.timbre_encoder import TimbreEncoder
-
-# 注册 SoVITS
-from adr.models import sovits  # noqa: F401  (触发注册)
 
 __all__ = [
     "BackboneConfig",

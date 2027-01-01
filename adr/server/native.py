@@ -14,16 +14,15 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
+from adr.core.exceptions import EngineStalledError
 from adr.models import voice_library
 from adr.server import pathsafe
-from adr.core.exceptions import EngineStalledError
 from adr.server.exceptions import (
     BUSY,
     DELETE_FAILED,
@@ -261,8 +260,9 @@ async def profile_export(name: str, request: Request, kind: str = "source",
     import os
     import tempfile
 
-    from adr.models import voice_package
     from starlette.background import BackgroundTask
+
+    from adr.models import voice_package
 
     if not pathsafe.is_safe_name(name):
         return json_error(400, f"invalid profile name: {name}", INVALID_NAME)
@@ -411,16 +411,16 @@ class NativeTTS_Request(BaseModel):
     """原生合成请求: 档案名必填, 其余可选覆盖档案默认值。"""
     text: str
     profile: str
-    prompt_text: Optional[str] = None
+    prompt_text: str | None = None
     # 批次53: 语言可省 → 默认联动档案语种 (无档案时兜底 zh, 见 _resolve_profile)
-    text_lang: Optional[str] = None
-    prompt_lang: Optional[str] = None
+    text_lang: str | None = None
+    prompt_lang: str | None = None
     speed_factor: float = 1.0
     seed: int = -1
     media_type: str = "wav"        # wav/raw/ogg/aac
     streaming_mode: bool = False   # True → 分段流 (首块 WAV 头 + 裸 PCM)
-    t2s_weights: Optional[str] = None
-    vits_weights: Optional[str] = None
+    t2s_weights: str | None = None
+    vits_weights: str | None = None
     # 采样参数 (批次14E 控制台高级面板透传)
     top_k: int = 15
     top_p: float = 1.0

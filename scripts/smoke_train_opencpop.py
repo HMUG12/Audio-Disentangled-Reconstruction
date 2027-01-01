@@ -27,7 +27,6 @@ from adr.data.phoneme_dict import encode_phonemes, load_default_phoneme_dict
 from adr.models.sovits import SoVITS, SoVITSConfig
 from adr.training import Trainer, TrainerConfig
 
-
 PRESET_SIZES = {
     "small":  (256, 4, 4, 256, 128),
     "medium": (512, 6, 8, 512, 256),
@@ -132,8 +131,9 @@ def main():
     use_lora = args.use_lora or args.quantize_4bit
     if args.quantize_4bit:
         import torch
-        from adr.training.lora import LoRAConfig, apply_lora
+
         from adr.training.efficient import is_bnb_available, quantize_4bit
+        from adr.training.lora import LoRAConfig, apply_lora
         if not is_bnb_available():
             raise RuntimeError("--quantize-4bit 需要 bitsandbytes")
         if not torch.cuda.is_available():
@@ -145,7 +145,7 @@ def main():
         print("  [QLoRA] 4-bit 量化基座已应用")
 
     # 2. 加载真实数据
-    print(f"\n[2/4] Loading real OpenCpop data ...")
+    print("\n[2/4] Loading real OpenCpop data ...")
     pd = load_default_phoneme_dict()
 
     data_dir = Path(args.data_dir)
@@ -206,7 +206,7 @@ def main():
     # 替换 dataloader 使用我们已经加载的样本 (而不是再走 npz 加载)
     # 可选: 加入 WavQualityCallback 用于 wav-based 早停
     if args.wav_quality_patience > 0:
-        from adr.training.callbacks import WavQualityCallback, CheckpointCallback
+        from adr.training.callbacks import CheckpointCallback, WavQualityCallback
         # 根据 vocoder_path 决定 placeholder 或真实
         use_placeholder = args.vocoder_path is None
         wav_cb = WavQualityCallback(
@@ -331,7 +331,7 @@ def main():
     print(f"  final loss: {metrics.get('train/loss', 'N/A')}")
 
     # 4. 保存
-    print(f"\n[4/4] Saving artifacts ...")
+    print("\n[4/4] Saving artifacts ...")
     ckpt_path = output / "final.pt"
     # 优先级: best_asr.pt > best_wav.pt > final.pt (避免过拟合)
     best_asr_ckpt = output / "train" / "checkpoints" / "best_asr.pt"
@@ -339,11 +339,11 @@ def main():
     if args.asr_wer_patience > 0 and best_asr_ckpt.exists():
         import shutil
         shutil.copy(best_asr_ckpt, ckpt_path)
-        print(f"  [Note] Using best_asr.pt (ASR CER peak)")
+        print("  [Note] Using best_asr.pt (ASR CER peak)")
     elif args.wav_quality_patience > 0 and best_wav_ckpt.exists():
         import shutil
         shutil.copy(best_wav_ckpt, ckpt_path)
-        print(f"  [Note] Using best_wav.pt (wav quality peak)")
+        print("  [Note] Using best_wav.pt (wav quality peak)")
     elif args.use_lora:
         from adr.training.lora import get_lora_state_dict
         state = get_lora_state_dict(model)

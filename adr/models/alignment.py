@@ -101,7 +101,7 @@ def durations_from_alignment(path: torch.Tensor) -> torch.Tensor:
 
 
 def alignment_from_durations(durations: torch.Tensor,
-                             T: "int | torch.Tensor") -> torch.Tensor:
+                             T: int | torch.Tensor) -> torch.Tensor:
     """时长 → 对齐矩阵 (MAS warmup 用: 打破零开局对称性)。
 
     Args:

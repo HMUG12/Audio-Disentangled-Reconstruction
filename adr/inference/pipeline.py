@@ -19,7 +19,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
 
 import numpy as np
 import torch
@@ -61,7 +60,7 @@ class InferConfig:
     output_rms: float = 0.25          # 输出响度归一化 (0=关闭; mel_v2 域输出偏小)
 
     # 路径
-    vocoder_path: Optional[str] = None  # BigVGAN 权重目录,None = 不加载
+    vocoder_path: str | None = None  # BigVGAN 权重目录,None = 不加载
     use_placeholder_vocoder: bool = False  # vocoder 失败时是否退化 (默认 False)
 
 
@@ -77,8 +76,8 @@ class InferPipeline:
     def __init__(
         self,
         backbone: torch.nn.Module,
-        config: Optional[InferConfig] = None,
-        vocoder: Optional[object] = None,
+        config: InferConfig | None = None,
+        vocoder: object | None = None,
     ):
         self.config = config or InferConfig()
         self.log = get_logger("adr.inference")
@@ -118,13 +117,13 @@ class InferPipeline:
     @classmethod
     def from_checkpoint(
         cls,
-        checkpoint_path: Union[str, Path],
-        backbone_cls: Optional[type] = None,
-        backbone_config: Optional[object] = None,
-        config: Optional[InferConfig] = None,
-        vocoder: Optional[object] = None,
-        vocoder_path: Optional[str] = None,
-    ) -> "InferPipeline":
+        checkpoint_path: str | Path,
+        backbone_cls: type | None = None,
+        backbone_config: object | None = None,
+        config: InferConfig | None = None,
+        vocoder: object | None = None,
+        vocoder_path: str | None = None,
+    ) -> InferPipeline:
         """从 checkpoint 构造。
 
         Args:
@@ -200,7 +199,9 @@ class InferPipeline:
         is_lora_ckpt = bool(ckpt.get("use_lora")) or ("lora_state" in ckpt)
         if is_lora_ckpt:
             from adr.training.lora import (
-                LoRAConfig, apply_lora, load_lora_state_dict,
+                LoRAConfig,
+                apply_lora,
+                load_lora_state_dict,
             )
             trainer_cfg = ckpt.get("config")
             rank = lora_cfg_saved.get("rank", getattr(trainer_cfg, "lora_rank", 8))
@@ -271,7 +272,7 @@ class InferPipeline:
         return cls(model, config=config, vocoder=vocoder)
 
     @staticmethod
-    def _load_vocoder(vocoder_path: str) -> Optional[object]:
+    def _load_vocoder(vocoder_path: str) -> object | None:
         """从路径加载 vocoder (默认尝试 BigVGAN)。"""
         from adr.core import REGISTRY
         log = get_logger("adr.inference")
@@ -306,7 +307,7 @@ class InferPipeline:
         from adr.data.phoneme_dict import encode_phonemes, load_default_phoneme_dict
 
         if not text or not text.strip():
-            raise ValueError(f"Empty text")
+            raise ValueError("Empty text")
         max_chars = _env_cap("ADR_INFER_MAX_TEXT_CHARS", DEFAULT_MAX_TEXT_CHARS)
         if len(text) > max_chars:
             # 批次66: 整段一次编码, 注意力显存随长度平方增长
@@ -336,7 +337,7 @@ class InferPipeline:
         # 字符级也用字典 encode,OOV 自动 UNK
         return [pd.encode(c) for c in char_phonemes]
 
-    def ref_audio_to_mel(self, ref_audio: Union[str, Path, AudioData]) -> np.ndarray:
+    def ref_audio_to_mel(self, ref_audio: str | Path | AudioData) -> np.ndarray:
         """ref 音频 → log-mel 频谱 (n_mels, T)。"""
         if isinstance(ref_audio, (str, Path)):
             audio = load_audio(
@@ -361,9 +362,9 @@ class InferPipeline:
     def synthesize(
         self,
         text: str,
-        ref_audio: Union[str, Path, AudioData],
-        n_timesteps: Optional[int] = None,
-        f0: Optional[np.ndarray] = None,
+        ref_audio: str | Path | AudioData,
+        n_timesteps: int | None = None,
+        f0: np.ndarray | None = None,
     ) -> np.ndarray:
         """text + ref → wav。
 
@@ -467,8 +468,8 @@ class InferPipeline:
     def save_wav(
         self,
         waveform: np.ndarray,
-        path: Union[str, Path],
-        sample_rate: Optional[int] = None,
+        path: str | Path,
+        sample_rate: int | None = None,
     ) -> None:
         """保存 wav 到文件。"""
         sr = sample_rate or self.config.ref_sample_rate

@@ -12,7 +12,6 @@ import os
 import sys
 import threading
 from pathlib import Path
-from typing import Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RVC_DIR = REPO_ROOT / "third_party" / "rvc"
@@ -52,12 +51,12 @@ class RVCEngine:
         self,
         audio_path: str,
         model_name: str,
-        index_path: Optional[str] = None,
+        index_path: str | None = None,
         index_rate: float = 0.75,
         pitch: int = 0,
         rms_mix_rate: float = 0.25,
         protect: float = 0.33,
-    ) -> "tuple":
+    ) -> tuple:
         """音频 → 目标音色 (wav float32, sr)。
 
         model_name: assets/weights 下的 .pth 文件名
@@ -98,7 +97,7 @@ class RVCEngine:
         return audio, int(sr)
 
 
-_ENGINE: Optional[RVCEngine] = None
+_ENGINE: RVCEngine | None = None
 
 
 def get_rvc_engine() -> RVCEngine:

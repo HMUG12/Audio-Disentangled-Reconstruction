@@ -34,9 +34,11 @@ except Exception:  # noqa: BLE001 - 引导失败绝不能阻止 import (CPU 栈�
 from adr.core import REGISTRY  # noqa: F401
 
 # Backbones
-from adr.models import sovits  # noqa: F401
-from adr.models import content_encoder  # noqa: F401
-from adr.models import timbre_encoder  # noqa: F401
+from adr.models import (
+    content_encoder,  # noqa: F401
+    sovits,  # noqa: F401
+    timbre_encoder,  # noqa: F401
+)
 
 # Vocoders
 from adr.vocoder import bigvgan  # noqa: F401

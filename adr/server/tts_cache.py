@@ -59,7 +59,7 @@ _scan_lock = threading.Lock()   # 串行化首次磁盘扫描, 避免两次扫�
 # key -> (bytes, 盘上文件名 | None, 记账字节数)。bytes 为 b"" 且有文件名 = 磁盘条目未读入
 # 记账字节数为条目真实大小: 磁盘条目按落盘文件 size (os.path.getsize) 记,
 # 内存条目按 len(data) 记; 逐出/剔除一律按记录值回减, 防 _total_bytes 漂移
-_cache: "OrderedDict[str, tuple[bytes, str | None, int]]" = OrderedDict()
+_cache: OrderedDict[str, tuple[bytes, str | None, int]] = OrderedDict()
 _total_bytes = 0
 _loaded = False  # 缓存目录是否已扫描重建 (惰性, 首次 get/put 触发)
 

@@ -16,8 +16,8 @@ import adr.server.pathsafe / adr.server.audio_codec, 则测试侧
 v2_compat 循环导入; 故这两个 adr.server 子模块在函数体内延迟导入
 (它们自身无反向依赖, 延迟仅为绕开包 __init__ 链)。
 """
+from collections.abc import Iterator
 from io import BytesIO
-from typing import Iterator
 
 from adr.core.exceptions import (
     ProfileInvalidError,
@@ -40,6 +40,7 @@ def _audit_synthesis(text, ref_audio_path) -> None:
     审计写失败已由 audit.log_event 内部降级, 不影响合成。
     """
     from pathlib import Path as _Path
+
     from adr.core.audit import log_event, text_fp
     log_event("synthesis",
               text_fp=text_fp(text), text_len=len(text),
@@ -175,7 +176,10 @@ class SynthesisService:
         其余参数同 stream_chunks。
         """
         from adr.server.audio_codec import (  # 延迟导入, 见模块 docstring
-            pack_audio, to_int16, wave_header_chunk)
+            pack_audio,
+            to_int16,
+            wave_header_chunk,
+        )
 
         mt = media_type
         first = True
@@ -190,7 +194,6 @@ class SynthesisService:
     @staticmethod
     def frame_bytes(chunk, sr) -> bytes:
         """v3 websocket 帧契约: 每句逐帧完整 WAV (44B 头 + s16le PCM)。"""
-        from adr.server.audio_codec import (  # 延迟导入, 见模块 docstring
-            to_int16, wave_header_chunk)
+        from adr.server.audio_codec import to_int16, wave_header_chunk  # 延迟导入, 见模块 docstring
 
         return wave_header_chunk(sample_rate=sr) + to_int16(chunk).tobytes()

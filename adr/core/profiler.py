@@ -46,6 +46,7 @@ def _get_device_info() -> dict:
     """当前设备概要 (不带型号厂商完整名, 避免设备表耦合)."""
     try:
         import torch
+
         from adr.core.device import cuda_callable
         if not cuda_callable():
             return {"type": "cpu"}
@@ -71,9 +72,10 @@ def _measure_rtf_mem(
 
     Returns: (rtf, mem_mb)
     """
-    from adr.models import gsv_engine
     import torch
+
     from adr.core.device import cuda_callable
+    from adr.models import gsv_engine
 
     eng = gsv_engine.get_gsv_engine()
     # 与引擎实际设备同口径: 驱动可见但轮子不含该架构时按 CPU 测 (不读 CUDA 峰值)

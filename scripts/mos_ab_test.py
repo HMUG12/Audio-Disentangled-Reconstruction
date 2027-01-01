@@ -40,6 +40,7 @@ SYSTEMS = ["zeroshot", "finetuned"]
 
 def cmd_generate(args):
     import soundfile as sf
+
     from adr.eval.speaker_sim import similarity
     from adr.models.gsv_engine import get_gsv_engine
     from adr.models.voice_library import load_voice

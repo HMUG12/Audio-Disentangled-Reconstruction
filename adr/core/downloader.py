@@ -34,8 +34,9 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Optional
 
 BLOCK_BYTES = 8 << 20          # 每个分块 8MB
 _CHUNK = 1 << 20               # 读缓冲 1MB
@@ -125,7 +126,7 @@ class _Reporter:
         target = new_bytes / (mbps * (1 << 20))
         return max(0.0, target - elapsed)
 
-    def speed_and_eta_locked(self) -> tuple[float, Optional[float]]:
+    def speed_and_eta_locked(self) -> tuple[float, float | None]:
         now = time.monotonic()
         self._samples.append((now, self.done))
         cutoff = now - 4.0
@@ -236,14 +237,14 @@ def _probe(url: str, headers: dict, timeout: float,
         return 0, False
 
 
-def _check_cancel(cancel: Optional[threading.Event]) -> None:
+def _check_cancel(cancel: threading.Event | None) -> None:
     if cancel is not None and cancel.is_set():
         raise DownloadCancelled("download cancelled")
 
 
 def _download_single(url: str, dest: Path, sha256: str, headers: dict,
                      timeout: float, no_proxy: bool, progress: ProgressFn,
-                     throttle_mbps: float, cancel: Optional[threading.Event],
+                     throttle_mbps: float, cancel: threading.Event | None,
                      fallback_total: int = 0) -> None:
     """单流下载 (源不支持 Range 或总大小未知时的退路), 支持文件级续传。"""
     part = dest.with_name(dest.name + ".part")
@@ -318,7 +319,7 @@ def _block_file(pdir: Path, start: int, end: int) -> Path:
 
 def _fetch_block(url: str, start: int, end: int, target: Path, headers: dict,
                  timeout: float, no_proxy: bool,
-                 cancel: Optional[threading.Event], rep: _Reporter) -> None:
+                 cancel: threading.Event | None, rep: _Reporter) -> None:
     """下载一个分块 [start, end] 到 target (先 .tmp 后改名), 失败重试。"""
     want = end - start + 1
     tmp = target.with_name(target.name + ".tmp")
@@ -393,7 +394,7 @@ def _download_blocks(url: str, dest: Path, total: int, sha256: str,
                      threads: int, headers: dict, timeout: float,
                      no_proxy: bool, progress: ProgressFn,
                      throttle_mbps: float,
-                     cancel: Optional[threading.Event]) -> None:
+                     cancel: threading.Event | None) -> None:
     """分块并行下载 + 断点续传 + 拼装校验。"""
     import concurrent.futures as _cf
 
@@ -500,10 +501,10 @@ def _download_blocks(url: str, dest: Path, total: int, sha256: str,
 
 
 def download(url: str, dest, *, sha256: str = "", threads: int = 4,
-             timeout: float = 60.0, headers: Optional[dict] = None,
+             timeout: float = 60.0, headers: dict | None = None,
              no_proxy: bool = False, progress: ProgressFn = None,
              throttle_mbps: float = 0.0,
-             cancel: Optional[threading.Event] = None) -> Path:
+             cancel: threading.Event | None = None) -> Path:
     """下载 url 到 dest (多线程 + 断点续传 + 校验), 返回 dest。
 
     progress(payload) 载荷: {downloaded, total, speed_bps, eta_sec, percent}。
@@ -528,7 +529,7 @@ def download(url: str, dest, *, sha256: str = "", threads: int = 4,
     return dest
 
 
-def _main(argv: Optional[list[str]] = None) -> int:
+def _main(argv: list[str] | None = None) -> int:
     """独立下载进程入口 (纯标准库, 不 import adr 包 → 秒级启动)。
 
     控制台 /models/download 直接以文件路径方式启动本脚本, 避免
@@ -561,7 +562,7 @@ def _main(argv: Optional[list[str]] = None) -> int:
                             total, p.get("speed_bps"), p.get("eta_sec")),
               flush=True)
 
-    last_err: Optional[Exception] = None
+    last_err: Exception | None = None
     for i, url in enumerate(args.url):
         if i:
             print(f"  ↻ 改用备用源重试: {url}", flush=True)

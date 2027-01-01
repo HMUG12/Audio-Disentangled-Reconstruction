@@ -29,9 +29,10 @@ for _p in (str(REPO), str(GSV_DIR)):
 # (必须在 import adr.models.adr_t2s_bucketed 之前: 该模块自身也 import AR)
 pytest.importorskip("AR.models.structs_cudagraph",
                     reason="需要 third_party/gpt_sovits 子模块")
-import adr.models.adr_t2s_bucketed as bk  # noqa: E402
-from AR.models.structs_cudagraph import T2SRequest, T2SSession  # noqa: E402
-from AR.models.t2s_model_cudagraph import KVCacheNHD, T2SDecoder  # noqa: E402
+from AR.models.structs_cudagraph import T2SRequest, T2SSession
+from AR.models.t2s_model_cudagraph import KVCacheNHD, T2SDecoder
+
+import adr.models.adr_t2s_bucketed as bk
 
 CONFIG = {"model": {
     "hidden_dim": 32, "embedding_dim": 32, "head": 2, "n_layer": 2,

@@ -22,11 +22,10 @@ import hashlib
 import json
 import threading
 from collections import OrderedDict
-from typing import Optional
 
 from adr.core import settings
 
-_SEG_CACHE: "OrderedDict[str, tuple[bytes, int]]" = OrderedDict()
+_SEG_CACHE: OrderedDict[str, tuple[bytes, int]] = OrderedDict()
 _SEG_LOCK = threading.Lock()
 _SEG_BYTES = 0   # 当前缓存占用量 (int16 PCM 字节)
 
@@ -39,7 +38,7 @@ def _seg_cache_key(seg: str, ref_audio: str, prompt_text: str,
                    text_lang: str, prompt_lang: str, split_method: str,
                    top_k: int, top_p: float, temperature: float,
                    speed_factor: float, fragment_interval: float,
-                   t2s_weights: Optional[str], vits_weights: Optional[str],
+                   t2s_weights: str | None, vits_weights: str | None,
                    ref_stamp: tuple = (), seed: int = -1,
                    t2s_stamp: tuple = (), vits_stamp: tuple = ()) -> str:
     """段缓存 key。ref_stamp 为参考音频文件指纹 (路径, mtime_ns, size),

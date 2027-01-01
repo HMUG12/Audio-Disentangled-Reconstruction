@@ -17,7 +17,7 @@ def _clean(monkeypatch, tmp_path):
     for k in _KEYS:
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(policy, "_applied", {})
-    from adr.core import profiler                  # 不随测试机真实设备变化
+    from adr.core import profiler  # 不随测试机真实设备变化
     monkeypatch.setattr(profiler, "current_device_type", lambda: "cpu")
 
 

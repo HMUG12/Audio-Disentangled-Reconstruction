@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import copy
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Union
 
 import numpy as np
 import torch
@@ -30,14 +30,14 @@ from adr.data.pipeline import TrainSample
 @dataclass
 class CollatedBatch:
     """整理后的 batch,字段都是 tensor。"""
-    sample_ids: List[str]
+    sample_ids: list[str]
     phoneme_ids: torch.Tensor           # (B, T_p_max) int64
     phoneme_mask: torch.Tensor          # (B, T_p_max) bool
     ref_mel: torch.Tensor               # (B, n_mels, T_ref)
     target_mel: torch.Tensor            # (B, n_mels, T_mel_max)
     target_mel_mask: torch.Tensor       # (B, T_mel_max) bool
     target_durations: torch.Tensor      # (B, T_p_max) int64
-    texts: List[str]
+    texts: list[str]
     f0: torch.Tensor                    # (B, T_mel_max)
     waveform: torch.Tensor              # (B, T_wav_max)
 
@@ -69,7 +69,7 @@ def _strip_tone(phoneme: str) -> str:
 
 def collate_samples(
     samples: Sequence[TrainSample],
-    phoneme_to_id: Optional[dict] = None,
+    phoneme_to_id: dict | None = None,
 ) -> CollatedBatch:
     """把一组变长 TrainSample 整理成 batch tensor。
 
@@ -202,10 +202,10 @@ class VoiceCloneDataset(Dataset):
 
     def __init__(
         self,
-        npz_dir: Optional[Union[str, Path]] = None,
-        samples: Optional[List[TrainSample]] = None,
-        max_samples: Optional[int] = None,
-        speaker_ids: Optional[Sequence[str]] = None,
+        npz_dir: str | Path | None = None,
+        samples: list[TrainSample] | None = None,
+        max_samples: int | None = None,
+        speaker_ids: Sequence[str] | None = None,
     ):
         if samples is not None:
             self.samples = samples
@@ -232,7 +232,7 @@ class VoiceCloneDataset(Dataset):
         self._ref_pools = self._build_ref_pools()
 
     @staticmethod
-    def _load_npz_dir(npz_dir: Union[str, Path]) -> List[TrainSample]:
+    def _load_npz_dir(npz_dir: str | Path) -> list[TrainSample]:
         """递归加载目录下所有 .npz 训练样本 (批次77 / CODE_REVIEW #10)。
 
         数据流水线写到 ``<output>/samples/*.npz``, 而 CLI 文档示例传
@@ -269,7 +269,7 @@ class VoiceCloneDataset(Dataset):
         return samples
 
     @staticmethod
-    def _build_phoneme_dict(samples: List[TrainSample]) -> dict:
+    def _build_phoneme_dict(samples: list[TrainSample]) -> dict:
         """构音素词典 (0 = padding)。
 
         优先用 DiffSinger PhonemeDict (607 音素) — 与模型 vocab_size 对齐。
@@ -294,16 +294,16 @@ class VoiceCloneDataset(Dataset):
     def __len__(self) -> int:
         return len(self.samples)
 
-    def _build_ref_pools(self) -> List[List[int]]:
+    def _build_ref_pools(self) -> list[list[int]]:
         """按说话人分组构建 ref_mel 候选池 (池中不含自身, 防模型抄同一样本的答案)。"""
         log = get_logger("adr.training.dataset")
-        groups: dict[str, List[int]] = {}
+        groups: dict[str, list[int]] = {}
         for i, (s, spk) in enumerate(zip(self.samples, self.speaker_ids)):
             if s.mel is None:
                 continue
             groups.setdefault(spk, []).append(i)
 
-        pools: List[List[int]] = [[] for _ in self.samples]
+        pools: list[list[int]] = [[] for _ in self.samples]
         for spk, idxs in groups.items():
             if len(idxs) < 2:
                 log.warning(
@@ -327,7 +327,7 @@ class VoiceCloneDataset(Dataset):
     def collate(self, batch: Sequence[TrainSample]) -> CollatedBatch:
         return collate_samples(batch, phoneme_to_id=self.phoneme_to_id)
 
-    def split(self, val_ratio: float = 0.1, seed: int = 42) -> tuple["VoiceCloneDataset", "VoiceCloneDataset"]:
+    def split(self, val_ratio: float = 0.1, seed: int = 42) -> tuple[VoiceCloneDataset, VoiceCloneDataset]:
         """划分 train/val。
 
         批次81 (#9): 原先 ``n_val = max(1, ...)`` 会把唯一一条样本划进 val,

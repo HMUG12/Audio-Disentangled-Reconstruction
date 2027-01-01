@@ -11,7 +11,6 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from adr.core import get_logger
 from adr.core.config import adr_data_dir
@@ -24,7 +23,7 @@ class PretrainedInfo:
     category: str          # backbone / vocoder / content_encoder / ...
     url: str               # 下载 URL
     filename: str          # 保存文件名
-    sha256: Optional[str] = None
+    sha256: str | None = None
     size_mb: float = 0.0
     description: str = ""
     version: str = "1.0.0"
@@ -80,7 +79,7 @@ PRETRAINED_REGISTRY: dict[str, PretrainedInfo] = {
 class PretrainedHub:
     """预训练模型管理。"""
 
-    def __init__(self, cache_dir: Optional[Path] = None):
+    def __init__(self, cache_dir: Path | None = None):
         self.cache_dir = Path(cache_dir or os.path.expanduser("~/.cache/adr/pretrained"))
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.log = get_logger("adr.models.hub")
@@ -139,8 +138,8 @@ class PretrainedHub:
         # 线程数取全局设置 download.threads (1~16, 默认 4); 进度行含
         # 百分比 / 速度 / 预计剩余时间, 控制台按正则解析展示。
         from adr.core import settings_store
-        from adr.core.downloader import DownloadCancelled
-        from adr.core.downloader import download as _dl_download, progress_line
+        from adr.core.downloader import DownloadCancelled, progress_line
+        from adr.core.downloader import download as _dl_download
 
         try:
             threads = int(settings_store.get_settings()["download"]["threads"])
@@ -160,7 +159,7 @@ class PretrainedHub:
                                 total, p.get("speed_bps"), p.get("eta_sec")),
                   flush=True)
 
-        last_err: Optional[Exception] = None
+        last_err: Exception | None = None
         for i, url in enumerate(download_urls(info)):
             if i:
                 self.log.info(f"  ↻ 改用备用源重试: {url}")

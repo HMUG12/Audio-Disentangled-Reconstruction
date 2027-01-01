@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-
 import numpy as np
 import pytest
 import torch
@@ -18,7 +17,7 @@ import torch
 
 def test_base_backbone_abstract():
     """BaseBackbone 是抽象类。"""
-    from adr.models.base import BaseBackbone, BackboneConfig
+    from adr.models.base import BackboneConfig, BaseBackbone
 
     config = BackboneConfig(hidden_dim=128, n_layers=2)
     # 抽象类不能直接实例化

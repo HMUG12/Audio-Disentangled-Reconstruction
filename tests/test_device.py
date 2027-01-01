@@ -222,7 +222,7 @@ def test_probe_genuine_cpu_wheel_still_reported(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.version, "cuda", None)
     monkeypatch.setattr(torch, "__version__", "2.10.0+cpu")
-    monkeypatch.setattr(dev, "_wheel_arch_list", lambda: [])
+    monkeypatch.setattr(dev, "_wheel_arch_list", list)
     monkeypatch.setattr(dev, "_nvidia_smi_info", lambda index=0: {
         "name": "NVIDIA GeForce MX250", "cc": (6, 1),
         "vram_gb": 2.0, "driver": "445.87"})

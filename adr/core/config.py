@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 import yaml
 
@@ -246,9 +246,9 @@ def _from_dict(cls: type, data: dict[str, Any]) -> Any:
 
 
 def load_config(
-    config_path: Optional[str | Path] = None,
+    config_path: str | Path | None = None,
     preset: Literal["default", "vram_4gb", "vram_6gb", "vram_8gb"] = "default",
-    override: Optional[dict[str, Any]] = None,
+    override: dict[str, Any] | None = None,
 ) -> ADRConfig:
     """加载配置。
 

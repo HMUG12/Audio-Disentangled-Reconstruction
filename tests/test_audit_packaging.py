@@ -221,7 +221,7 @@ def test_installer_cleans_python_tree_on_variant_switch():
     iss = INSTALLER_ISS.read_text(encoding="utf-8")
     assert "[InstallDelete]" in iss, "installer.iss 缺 [InstallDelete] 段"
     # 注释里也提到过 [InstallDelete], 只认行首的段头
-    m = re.search(r"^\[InstallDelete\]$(.*?)(?=^\[|\Z)", iss, re.S | re.M)
+    m = re.search(r"^\[InstallDelete\]$(.*?)(?=^\[|\Z)", iss, re.DOTALL | re.MULTILINE)
     assert m, "installer.iss 缺 [InstallDelete] 段"
     section = m.group(1)
     assert r'runtime\python' in section
@@ -245,7 +245,7 @@ def test_installer_launches_app_after_silent_upgrade():
     run = iss.partition("[Run]")[2].partition("[Code]")[0]
     # 条目跨行 (行尾反斜杠续行) → 整段匹配, 只看 MyAppExe 那条
     m = re.search(r'Filename: "\{app\}\\\{#MyAppExe\}".*?(?=\nFilename:|\n\[|\Z)',
-                  run, re.S)
+                  run, re.DOTALL)
     assert m, "[Run] 缺拉起应用的条目"
     entry = m.group(0)
     assert "skipifsilent" not in entry

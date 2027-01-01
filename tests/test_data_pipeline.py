@@ -37,7 +37,7 @@ def make_synthetic_wav(
 
 def test_audio_utils():
     """测试音频 I/O。"""
-    from adr.utils import load_audio, AudioData
+    from adr.utils import AudioData, load_audio
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         tmp = f.name
@@ -100,7 +100,7 @@ def test_slice_audio():
 
 def test_g2p_chinese():
     """测试中文 G2P。"""
-    from adr.data.g2p import G2PConfig, G2P
+    from adr.data.g2p import G2P, G2PConfig
 
     g2p = G2P(G2PConfig(backend="pypinyin", with_tone=True))
     result = g2p("你好世界")
@@ -143,7 +143,7 @@ def test_g2p_language_detection():
 
 def test_f0_pyin():
     """测试 F0 提取 (pyin)。"""
-    from adr.data.f0 import F0Extractor, F0Config
+    from adr.data.f0 import F0Config, F0Extractor
 
     sr = 24000
     duration = 2.0
@@ -363,7 +363,7 @@ def test_asr_real_inference_opt_in(request):
 
 def test_separator_vad_fallback():
     """测试 Separator VAD fallback。"""
-    from adr.data.separate import Separator, SeparateConfig
+    from adr.data.separate import SeparateConfig, Separator
     from adr.utils.audio import AudioData
 
     sep = Separator(SeparateConfig(method="vad"))

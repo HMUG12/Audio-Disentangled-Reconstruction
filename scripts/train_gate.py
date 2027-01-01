@@ -52,7 +52,7 @@ def main():
     stop_file = GSV / "logs" / args.exp / "STOP"
     curve_path = REPO / "output" / f"train_gate_{args.exp}.jsonl"
 
-    from adr.models.gsv_engine import get_gsv_engine, GSVEngine, GSVEngineConfig
+    from adr.models.gsv_engine import GSVEngine, GSVEngineConfig, get_gsv_engine
     if args.cpu:
         eng = GSVEngine(GSVEngineConfig(device="cpu", half=False))
     else:

@@ -13,7 +13,6 @@ from fastapi.responses import JSONResponse
 
 from adr.core.exceptions import error_code
 
-
 # ── wire 错误码表 (M3-a) ──────────────────────────────────────────────────
 # 五套 HTTP/WS 面 (v2 / v3 / OpenAI / native / console) 的错误外壳只做字段
 # 形态转换, 码值一律引用本表, 协议文件不再写字面量。

@@ -1,9 +1,8 @@
 """测试 adr.models.voice_library (批次 8 档案绑定风格)。"""
 
-import soundfile as sf
 import numpy as np
 import pytest
-
+import soundfile as sf
 
 
 def _mk_wav(tmp_path, name="ref.wav"):

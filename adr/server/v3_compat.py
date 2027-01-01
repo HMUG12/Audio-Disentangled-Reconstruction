@@ -23,7 +23,6 @@ import asyncio
 import itertools
 import logging
 import threading
-from typing import Optional
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
@@ -119,7 +118,7 @@ class _TextBuffer:
         return self._value()
 
 
-def _resolve_voice(voice_id: str, app) -> Optional[dict]:
+def _resolve_voice(voice_id: str, app) -> dict | None:
     """voice_id → 档案 dict {ref_audio, prompt_text, t2s_weights, vits_weights}。
 
     "_default" → app.state.default_profile 或第一个档案; 无档案可用返回 None。
@@ -142,7 +141,7 @@ _OVERRIDE_FIELDS = (
 )
 
 
-def _normalize_overrides(data: dict) -> tuple[dict, Optional[str]]:
+def _normalize_overrides(data: dict) -> tuple[dict, str | None]:
     """批次69: overrides 收口 — 类型归一 + 区间/有限性/语言校验。
 
     批次70 (D5): 规则与 v2 HTTP 面共用 param_norm.normalize_params,
@@ -196,7 +195,7 @@ async def tts_ws_stream_input(websocket: WebSocket):
         await websocket.accept()
 
     app = websocket.app
-    voice: Optional[dict] = None
+    voice: dict | None = None
     overrides: dict = {}
     text_buffer = _TextBuffer()
     task_ids = itertools.count(1)

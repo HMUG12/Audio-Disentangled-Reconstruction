@@ -31,7 +31,6 @@ from adr.core.exceptions import (
 )
 from adr.server import create_app
 
-
 # ─── core.exceptions 错误码 ───
 
 @pytest.mark.parametrize("exc, code", [

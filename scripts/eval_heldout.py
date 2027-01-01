@@ -44,6 +44,7 @@ def find_clean_weights() -> Path:
 def main():
     import numpy as np
     import soundfile as sf
+
     from adr.eval.speaker_sim import similarity
     from adr.models.gsv_engine import GSVEngine
 

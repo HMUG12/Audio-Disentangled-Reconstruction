@@ -23,7 +23,6 @@ import random
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Union
 
 import numpy as np
 import torch
@@ -127,10 +126,10 @@ class Trainer:
     def __init__(
         self,
         model: BaseBackbone,
-        train_data: Union[VoiceCloneDataset, str, Path],
-        val_data: Optional[VoiceCloneDataset] = None,
-        config: Optional[TrainerConfig] = None,
-        callbacks: Optional[List[Callback]] = None,
+        train_data: VoiceCloneDataset | str | Path,
+        val_data: VoiceCloneDataset | None = None,
+        config: TrainerConfig | None = None,
+        callbacks: list[Callback] | None = None,
     ):
         self.config = config or TrainerConfig()
         self.log = get_logger("adr.training")
@@ -494,7 +493,7 @@ class Trainer:
 
         return {"loss": epoch_loss / max(1, n_batches)}
 
-    def save_checkpoint(self, path: Union[str, Path]) -> None:
+    def save_checkpoint(self, path: str | Path) -> None:
         """保存 checkpoint (model + optimizer + config)。
 
         LoRA 模式: 只保存 LoRA 参数,大幅减小 checkpoint 体积。
@@ -521,7 +520,7 @@ class Trainer:
         else:
             # 批次66 #2: dequantize 需要复制模型, 不能就地破坏正在训练的 self.model
             # 全量保存前反量化 4bit 层, 避免 uint8 权重与未量化模型 shape/keys 不匹配
-            from adr.training.efficient import has_quantized_modules, dequantize_4bit
+            from adr.training.efficient import dequantize_4bit, has_quantized_modules
             if has_quantized_modules(self.model):
                 self.log.info("  checkpoint: 4bit layers detected, dequantizing a copy for save")
                 import copy
@@ -590,7 +589,7 @@ class Trainer:
             except OSError:
                 pass
 
-    def load_checkpoint(self, path: Union[str, Path]) -> None:
+    def load_checkpoint(self, path: str | Path) -> None:
         """加载 checkpoint。
 
         LoRA 模式: 用 load_lora_state_dict 加载。
@@ -677,10 +676,10 @@ class Trainer:
     def from_config(
         cls,
         model: BaseBackbone,
-        train_data: Union[VoiceCloneDataset, str, Path],
-        config_path: Optional[Union[str, Path]] = None,
+        train_data: VoiceCloneDataset | str | Path,
+        config_path: str | Path | None = None,
         **kwargs,
-    ) -> "Trainer":
+    ) -> Trainer:
         """从 YAML 配置构造 (M2 完整实现)。"""
         config = TrainerConfig(**kwargs)
         return cls(model=model, train_data=train_data, config=config)
@@ -706,7 +705,7 @@ YAML_TRAIN_KEY_MAP: dict = {
 _AMP_DTYPE_ALIASES = {"fp16": "fp16", "float16": "fp16", "bf16": "bf16", "bfloat16": "bf16"}
 
 
-def apply_yaml_to_trainer_config(yaml_cfg: dict, cfg: "TrainerConfig", log=None) -> List[str]:
+def apply_yaml_to_trainer_config(yaml_cfg: dict, cfg: TrainerConfig, log=None) -> list[str]:
     """把 YAML 配置的 train 节显式映射到 TrainerConfig。
 
     - 仅处理顶层 'train' 子节 (若不存在则视 yaml_cfg 本身为 train 节)
@@ -718,8 +717,8 @@ def apply_yaml_to_trainer_config(yaml_cfg: dict, cfg: "TrainerConfig", log=None)
     """
     log = log or get_logger("adr.training")
     train_cfg = yaml_cfg.get("train", yaml_cfg) if isinstance(yaml_cfg, dict) else {}
-    applied: List[str] = []
-    unmapped: List[str] = []
+    applied: list[str] = []
+    unmapped: list[str] = []
     for key, value in train_cfg.items():
         field_name = YAML_TRAIN_KEY_MAP.get(key)
         if field_name is None:

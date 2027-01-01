@@ -18,8 +18,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from adr.server import create_app
-from adr.server import tts_cache
+from adr.server import create_app, tts_cache
 
 
 class FakeEngine:

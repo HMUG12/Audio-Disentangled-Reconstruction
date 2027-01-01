@@ -61,10 +61,10 @@ def check_adr_core() -> bool:
     """检查 adr.core 模块。"""
     try:
         from adr.core import (
+            REGISTRY,
+            get_logger,
             load_config,
             setup_device,
-            get_logger,
-            REGISTRY,
         )
 
         # 实际调用一次

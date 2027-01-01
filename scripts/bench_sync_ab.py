@@ -77,7 +77,7 @@ def measure_stream(eng, text, ref, vits) -> dict:
 def consist_wav(eng, ref, vits):
     wav, sr = eng.synthesize(CONSIST_TEXT, ref, vits_weights=vits,
                              split_method="cut0", seed=0)
-    return int(sr), int(len(wav)), wav
+    return int(sr), len(wav), wav
 
 
 def diff_stats(w1, w2) -> dict:

@@ -19,7 +19,6 @@ import torch
 from adr.inference.pipeline import InferConfig, InferPipeline
 from adr.models.sovits import SoVITS, SoVITSConfig
 
-
 PRESET_SIZES = {
     "small":  (256, 4, 4, 256, 128),
     "medium": (512, 6, 8, 512, 256),
@@ -74,7 +73,7 @@ def run_model(ckpt_path: Path, preset: str, ref_wav: str, n_timesteps: int = 20)
         sd = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         is_lora = sd.get("use_lora", False) or "lora_state" in sd
         if is_lora:
-            from adr.training.lora import apply_lora, LoRAConfig, load_lora_state_dict
+            from adr.training.lora import LoRAConfig, apply_lora, load_lora_state_dict
             apply_lora(model, LoRAConfig(rank=8, alpha=16,
                                          target_modules=["out_proj", "linear1", "linear2"]))
             load_lora_state_dict(model, sd.get("lora_state", sd.get("model_state", {})))

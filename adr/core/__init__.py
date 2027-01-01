@@ -13,9 +13,9 @@ from adr.core.logging import get_logger, setup_logging
 from adr.core.registry import REGISTRY, Registry, register
 
 __all__ = [
+    "REGISTRY",
     "ADRConfig",
     "DeviceConfig",
-    "REGISTRY",
     "Registry",
     "get_config",
     "get_device",

@@ -11,7 +11,7 @@ import pytest
 import soundfile as sf
 from click.testing import CliRunner
 
-import adr.core.doctor as doctor
+from adr.core import doctor
 from adr.models.hub import PRETRAINED_REGISTRY, PretrainedHub
 
 REPO = Path(__file__).resolve().parent.parent
@@ -156,7 +156,7 @@ def test_doctor_endpoint_merges_engine_check(monkeypatch):
 
 # ---- P16 ------------------------------------------------------------------
 def test_cli_does_not_shadow_builtin_list():
-    import adr.cli as cli
+    from adr import cli
     assert getattr(cli, "list", builtins.list) is builtins.list
     assert "list" in cli.main.commands  # 子命令名不变
 
@@ -192,8 +192,7 @@ def test_dead_imports_removed(rel, names):
 # ---- #24 (批次89): adr train 接入质量回调, 默认关闭 ----
 def _run_train(tmp_path, monkeypatch, extra_args):
     """跑 adr train, 用假 Trainer 捕获构造参数 (不真正训练)。"""
-    import adr.cli as cli
-    import adr.training as training
+    from adr import cli, training
     from adr.core import registry as registry_mod
 
     class _Model:

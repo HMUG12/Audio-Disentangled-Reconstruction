@@ -20,12 +20,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
 
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from adr.core import register
 from adr.models.alignment import (
@@ -107,7 +106,7 @@ class StochasticDurationHead(nn.Module):
         return mu.squeeze(-1), log_std.squeeze(-1).clamp(-5.0, 3.0)
 
     def nll(self, h: torch.Tensor, log_dur_target: torch.Tensor,
-            mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+            mask: torch.Tensor | None = None) -> torch.Tensor:
         """训练损失: log_dur_target 在高斯头下的 NLL (每音素均值)。"""
         mu, log_std = self(h)
         nll = log_std + 0.5 * (log_dur_target - mu) ** 2 * torch.exp(-2 * log_std)
@@ -132,7 +131,7 @@ class ADR2(BaseBackbone):
     capabilities = (BackboneCapability.TTS | BackboneCapability.SVS
                     | BackboneCapability.F0_COND | BackboneCapability.LORA_READY)
 
-    def __init__(self, config: Optional[ADR2Config] = None):
+    def __init__(self, config: ADR2Config | None = None):
         super().__init__(config)
         config = self.config  # type: ADR2Config
 
@@ -320,7 +319,7 @@ class ADR2(BaseBackbone):
 
     # ---- M9.4: 条件构造 (z + F0 + g) ----
     def _make_cond(self, z: torch.Tensor, g_c: torch.Tensor,
-                   f0: Optional[torch.Tensor], T: int) -> torch.Tensor:
+                   f0: torch.Tensor | None, T: int) -> torch.Tensor:
         """组装 FlowDecoder 逐帧条件。
 
         Args:
@@ -352,8 +351,8 @@ class ADR2(BaseBackbone):
         phoneme_ids: torch.Tensor,
         ref_mel: torch.Tensor,
         n_timesteps: int = 20,
-        f0: Optional[torch.Tensor] = None,
-        mode: Optional[object] = None,   # "tts"/"svs"/0/1, None=config.default_mode
+        f0: torch.Tensor | None = None,
+        mode: object | None = None,   # "tts"/"svs"/0/1, None=config.default_mode
         min_mel_frames: int = 80,
         noise_scale: float = 1.0,
         **kwargs,

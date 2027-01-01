@@ -12,10 +12,9 @@ import shutil
 import subprocess
 import threading
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal
 
 import torch
-
 
 # ===== RVC 范式: 显存档位参数 =====
 # 参考 RVC configs/config.py 的设计
@@ -226,7 +225,7 @@ class DeviceConfig:
         return "\n".join(lines)
 
 
-def _arch_cc(tag: str) -> Optional[tuple[int, int]]:
+def _arch_cc(tag: str) -> tuple[int, int] | None:
     """sm_86 / sm_120 → (major, minor)。"""
     m = _ARCH_TAG.match(str(tag).strip().lower())
     if not m:
@@ -312,7 +311,7 @@ def _nvidia_smi_info(index: int = 0) -> dict:
         return {}
 
 
-def cuda_compute_capability(index: int = 0) -> Optional[tuple[int, int]]:
+def cuda_compute_capability(index: int = 0) -> tuple[int, int] | None:
     """当前可见 CUDA 设备的算力 (major, minor); 不可用/读取失败返回 None。"""
     try:
         if not torch.cuda.is_available():
@@ -540,7 +539,7 @@ def cuda_callable() -> bool:
             return False
 
 
-def resolve_device(device: Optional[str]) -> str:
+def resolve_device(device: str | None) -> str:
     """推理入口显式设备收口: 请求 cuda 但 GPU 不可调用时回落 cpu。
 
     只降不升; "auto" 原样返回由调用方探测。用于 DiffSinger/InferPipeline/
@@ -568,7 +567,7 @@ def _arch_list() -> list[str]:
     return _wheel_arch_list()
 
 
-def _device_row(idx: int, name: str, cc: Optional[tuple[int, int]],
+def _device_row(idx: int, name: str, cc: tuple[int, int] | None,
                 vram_gb: float, arch_list: list[str]) -> dict:
     meta = describe_arch(cc) if cc else {}
     support = "unsupported"
@@ -671,7 +670,7 @@ def list_cuda_devices() -> list[dict]:
     return _list_devices_from_torch()
 
 
-def _cc_of(info: dict) -> Optional[tuple[int, int]]:
+def _cc_of(info: dict) -> tuple[int, int] | None:
     """probe 结果里的 "8.6" → (8, 6)。"""
     txt = str(info.get("cc") or "")
     if txt.count(".") != 1:
@@ -683,7 +682,7 @@ def _cc_of(info: dict) -> Optional[tuple[int, int]]:
         return None
 
 
-def safe_precision(precision: str, cc: Optional[tuple[int, int]]) -> str:
+def safe_precision(precision: str, cc: tuple[int, int] | None) -> str:
     """按算力降级精度: bf16 需 Ampere(8.0+), fp16 需 Maxwell 之后 (6.0+)。"""
     if precision == "bf16" and (cc is None or cc < (8, 0)):
         return "fp16"
@@ -769,8 +768,8 @@ def detect_device() -> DeviceConfig:
 
 
 def setup_device(
-    device: Optional[str] = None,
-    force_preset: Optional[str] = None,
+    device: str | None = None,
+    force_preset: str | None = None,
     verbose: bool = True,
 ) -> DeviceConfig:
     """设置设备并打印信息。

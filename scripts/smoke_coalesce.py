@@ -200,7 +200,7 @@ def main():
         wav, sr = synth(text, seed, split)
         waves[key] = (wav, sr)
         results[key] = {"text": text, "seed": seed, "sr": int(sr),
-                        "samples": int(len(wav)),
+                        "samples": len(wav),
                         "total_s": round(time.perf_counter() - t0, 2)}
         print(f"  {key}: {results[key]['total_s']:6.2f}s | "
               f"{len(wav)/sr:5.2f}s 音频 | {len(wav)} samples", flush=True)

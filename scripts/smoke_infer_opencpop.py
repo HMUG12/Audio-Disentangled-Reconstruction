@@ -24,7 +24,6 @@ import numpy as np
 from adr.inference.pipeline import InferConfig, InferPipeline
 from adr.models.sovits import SoVITS, SoVITSConfig
 
-
 PRESET_SIZES = {
     "small":  (256, 4, 4, 256, 128),
     "medium": (512, 6, 8, 512, 256),
@@ -70,7 +69,7 @@ def main():
         is_lora_ckpt = sd.get("use_lora", False) or "lora_state" in sd
         if is_lora_ckpt:
             # LoRA ckpt (lora_state key OR use_lora flag)
-            from adr.training.lora import apply_lora, LoRAConfig, load_lora_state_dict
+            from adr.training.lora import LoRAConfig, apply_lora, load_lora_state_dict
             apply_lora(model, LoRAConfig(rank=8, alpha=16,
                                          target_modules=["out_proj", "linear1", "linear2"]))
             lora_sd = sd.get("lora_state", sd.get("model_state", {}))
@@ -85,7 +84,7 @@ def main():
             model.load_state_dict(sd, strict=False)
             print(f"  Loaded raw: {ckpt.name}")
     else:
-        print(f"  [!] ckpt not found, using random weights")
+        print("  [!] ckpt not found, using random weights")
 
     # 2. 尝试加载 BigVGAN
     print("\n[2/3] Loading BigVGAN vocoder ...")
@@ -125,6 +124,7 @@ def main():
         f0_in = d["f0"].astype(np.float32) if args.use_f0 else None
         # 临时保存到 tmp
         import tempfile
+
         import soundfile as sf
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             tmp_wav = f.name
@@ -154,6 +154,7 @@ def main():
         d = np.load(first, allow_pickle=True)
         text = str(d["text"][0])
         import tempfile
+
         import soundfile as sf
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             tmp_wav = f.name

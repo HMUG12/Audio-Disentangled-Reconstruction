@@ -16,15 +16,13 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from adr.core import get_logger, register
 from adr.core.config import adr_data_dir
 from adr.vocoder.base import BaseVocoder, VocoderConfig
-
 
 # BigVGAN 源码搜索路径 (批次26: 数据目录统一从 adr_data_dir 推导)
 BIGVGAN_DIR_CANDIDATES = [
@@ -34,7 +32,7 @@ BIGVGAN_DIR_CANDIDATES = [
 ]
 
 
-def _find_bigvgan_dir() -> Optional[Path]:
+def _find_bigvgan_dir() -> Path | None:
     """搜索 BigVGAN 源码目录。"""
     for cand in BIGVGAN_DIR_CANDIDATES:
         if cand.exists() and (cand / "bigvgan.py").exists():
@@ -59,7 +57,7 @@ def _borrowed_module_names() -> set:
     return names
 
 
-def _import_bigvgan_module(bigvgan_dir: Path) -> Optional[object]:
+def _import_bigvgan_module(bigvgan_dir: Path) -> object | None:
     """动态 import BigVGAN 源码 (含 env / activations / alias_free_activation)。
 
     批次66 #6: 导入期间临时插入 sys.path 并让出同名模块, 结束后还原 sys.path 与原有
@@ -76,8 +74,8 @@ def _import_bigvgan_module(bigvgan_dir: Path) -> Optional[object]:
 
     try:
         # 先 import env / activations / alias_free_activation (因为 bigvgan.py 依赖它们)
-        import env  # noqa: F401
         import activations  # noqa: F401
+        import env
         import utils  # noqa: F401
         from alias_free_activation.torch import act  # noqa: F401
 
@@ -112,10 +110,10 @@ class BigVGANVocoder(BaseVocoder):
 
     config_class = VocoderConfig
 
-    def __init__(self, config: Optional[VocoderConfig] = None):
+    def __init__(self, config: VocoderConfig | None = None):
         super().__init__(config)
         self.log = get_logger("adr.vocoder.BigVGANVocoder")
-        self._model: Optional[nn.Module] = None
+        self._model: nn.Module | None = None
         self._h = None  # AttrDict 配置
         self._native_sr: int = self.config.sample_rate
         self._BigVGAN = None  # BigVGAN class
@@ -124,10 +122,10 @@ class BigVGANVocoder(BaseVocoder):
     def from_pretrained(
         cls,
         pretrained_path: str | Path,
-        config_path: Optional[str | Path] = None,
-        target_sr: Optional[int] = None,
+        config_path: str | Path | None = None,
+        target_sr: int | None = None,
         device: str = "auto",
-    ) -> "BigVGANVocoder":
+    ) -> BigVGANVocoder:
         """从本地权重加载。
 
         Args:

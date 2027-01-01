@@ -11,10 +11,8 @@ QLoRA-ready: 所有可学习变换均为 Conv1d/Linear, 无自定义 CUDA 算子
 """
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 
 class PosteriorEncoder(nn.Module):
@@ -138,7 +136,7 @@ class ResidualCouplingFlow(nn.Module):
 
 def kl_gaussian(mu_q: torch.Tensor, log_std_q: torch.Tensor,
                 mu_p: torch.Tensor, log_std_p: torch.Tensor,
-                mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+                mask: torch.Tensor | None = None) -> torch.Tensor:
     """逐帧 KL( q || p ), 两高斯解析解。
 
     Args:
@@ -209,7 +207,7 @@ class FlowDecoder(nn.Module):
         return h, logdet_total
 
     def nll(self, mel: torch.Tensor, cond: torch.Tensor,
-            mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+            mask: torch.Tensor | None = None) -> torch.Tensor:
         """训练损失: -log p(mel|cond) (忽略常数项)。"""
         u, logdet = self.inverse(mel, cond)
         nll_frame = 0.5 * u.pow(2).sum(dim=1) - logdet.unsqueeze(-1) / mel.size(-1)

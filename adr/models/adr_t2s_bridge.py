@@ -53,8 +53,7 @@ def install_cudagraph_infer_panel(model, tts):
             # (按 KV 有效长度多档捕获, 修正单 graph 全量 2500 行假 softmax 质量)
             spec = os.environ.get("ADR_T2S_CUDAGRAPH_BUCKETS", "").strip()
             if spec and spec != "0":
-                from adr.models.adr_t2s_bucketed import (
-                    BucketedGraphRunner, parse_buckets)
+                from adr.models.adr_t2s_bucketed import BucketedGraphRunner, parse_buckets
                 buckets = parse_buckets(spec, decoder.h.max_seq_length)
                 runner = BucketedGraphRunner(decoder, dev, dtype, buckets)
                 print(f"[ADR] t2s 分桶 CUDA Graph: buckets={buckets}")

@@ -153,7 +153,7 @@ class TestADR2:
 
     def test_lora_compatible(self):
         """LoRA 能注入 ADR2 (Linear/MHA 矩阵充足)。"""
-        from adr.training.lora import LoRALinear, LoRAConfig, apply_lora
+        from adr.training.lora import LoRAConfig, LoRALinear, apply_lora
         model = _tiny_adr2()
         model = apply_lora(model, LoRAConfig(
             rank=2, target_modules=["linear1", "linear2", "out_proj",

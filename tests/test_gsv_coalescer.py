@@ -51,13 +51,14 @@ for _p in (str(REPO), str(GSV_ROOT), str(GSV_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import adr.models.gsv_coalescer as gc  # noqa: E402
-import adr.models.adr_t2s_batchrng as abr  # noqa: E402
-from adr.core import settings  # noqa: E402
+import adr.models.adr_t2s_batchrng as abr
+import adr.models.gsv_coalescer as gc
+from adr.core import settings
+
 # 批次100 (P1-04): third_party/gpt_sovits 不入库 (gitignore), 干净检出时
 # 集合期跳过而不是 4 个 collection error。
 pytest.importorskip("AR.models.t2s_model", reason="需要 third_party/gpt_sovits 子模块")
-from AR.models.t2s_model import Text2SemanticDecoder  # noqa: E402
+from AR.models.t2s_model import Text2SemanticDecoder
 
 CONFIG = {"model": {
     "hidden_dim": 32, "embedding_dim": 32, "head": 2, "n_layer": 2,

@@ -42,9 +42,9 @@ def _load_model():
 
 def embed(wav_path: str) -> np.ndarray:
     """音频 → L2 归一化声纹向量。"""
+    import kaldi as Kaldi
     import soundfile as sf
     import torch
-    import kaldi as Kaldi
 
     wav, sr = sf.read(str(wav_path), dtype="float32")
     if wav.ndim > 1:

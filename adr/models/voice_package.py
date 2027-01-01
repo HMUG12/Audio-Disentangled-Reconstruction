@@ -28,8 +28,9 @@ import threading
 import time
 import uuid
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Optional
 
 from adr.core.naming import is_safe_name
 from adr.models import voice_library
@@ -219,8 +220,7 @@ def _sha256_member(zf: zipfile.ZipFile, rel: str) -> str:
 
 def _copy_member(zf: zipfile.ZipFile, rel: str, dst: Path) -> None:
     with zf.open(rel) as f, open(dst, "wb") as out:
-        for chunk in iter(lambda: f.read(_CHUNK), b""):
-            out.write(chunk)
+        out.writelines(iter(lambda: f.read(_CHUNK), b""))
 
 
 # ---------------------------------------------------------------- 解析
@@ -292,7 +292,7 @@ def _dst_dir(kind: str, profile_name: str) -> Path:
 
 # ---------------------------------------------------------------- 导出
 
-def export_voice(name: str, out_path: Optional[str] = None,
+def export_voice(name: str, out_path: str | None = None,
                  progress: Progress = None, kind: str = "source",
                  author: str = "") -> Path:
     """导出档案为包, 返回包路径。权重文件缺失直接报错。
@@ -370,7 +370,7 @@ def export_voice(name: str, out_path: Optional[str] = None,
 
 
 def _export_distribution(name: str, meta: dict, vdir: Path,
-                         srcs: dict[str, Path], out_path: Optional[str],
+                         srcs: dict[str, Path], out_path: str | None,
                          progress: Progress, author: str) -> Path:
     """导出分发式锁定模型 (.adrmodel): 权重加密 + HMAC + 署名签名。"""
     if not srcs:
@@ -447,7 +447,7 @@ def _export_distribution(name: str, meta: dict, vdir: Path,
 
 # ---------------------------------------------------------------- 导入
 
-def import_voice(pkg_path: str, name: Optional[str] = None,
+def import_voice(pkg_path: str, name: str | None = None,
                  overwrite: bool = False, progress: Progress = None,
                  force: bool = False) -> dict:
     """导入 .adrvoice 包, 返回 {name, weights, ref}。冲突默认拒绝。
@@ -480,7 +480,7 @@ def import_voice(pkg_path: str, name: Optional[str] = None,
         return _import_voice(pkg, name, overwrite, progress, held, force)
 
 
-def _import_voice(pkg: Path, name: Optional[str], overwrite: bool,
+def _import_voice(pkg: Path, name: str | None, overwrite: bool,
                   progress: Progress, held: contextlib.ExitStack,
                   force: bool = False) -> dict:
     created: list[Path] = []   # 本次暂存的临时文件 (失败回滚只删这些, 不碰既有档案)
@@ -612,7 +612,7 @@ def _import_voice(pkg: Path, name: Optional[str], overwrite: bool,
             # 批次83 (#16): 每个目标落位前先把既有文件挪到 .adrbak 备份,
             # 中途失败按逆序回滚。旧实现依次 os.replace, 失败会留下
             # "新权重/新 ref + 旧 meta" 的半新档案 (meta 与实际字节不符)。
-            backups: list[tuple[Path, Optional[Path]]] = []   # (final, 备份或 None=原不存在)
+            backups: list[tuple[Path, Path | None]] = []   # (final, 备份或 None=原不存在)
 
             def _commit(tmp: Path, final: Path) -> None:
                 backup = None
@@ -654,7 +654,7 @@ def _import_voice(pkg: Path, name: Optional[str], overwrite: bool,
             "weights": {k: str(p) for k, p in placements.items()}}
 
 
-def _import_distribution(pkg: Path, name: Optional[str], overwrite: bool,
+def _import_distribution(pkg: Path, name: str | None, overwrite: bool,
                          progress: Progress, held: contextlib.ExitStack,
                          force: bool = False) -> dict:
     """导入分发式锁定模型 (.adrmodel): 验签 → 解密 → 落位 → meta 写锁定标记。
@@ -733,8 +733,7 @@ def _import_distribution(pkg: Path, name: Optional[str], overwrite: bool,
             from adr.models.gsv_engine import validate_weights_file
             for kind, rel in plan.items():
                 base = Path(rel).name
-                if base.endswith(".enc"):
-                    base = base[:-4]
+                base = base.removesuffix(".enc")
                 dst = _dst_dir(kind, target) / base
                 placements[kind] = dst
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -794,7 +793,7 @@ def _import_distribution(pkg: Path, name: Optional[str], overwrite: bool,
             created.append(meta_tmp)
 
             # ---- 提交: 全部校验/解密通过后才做破坏性替换 (同源模型导入) ----
-            backups: list[tuple[Path, Optional[Path]]] = []
+            backups: list[tuple[Path, Path | None]] = []
 
             def _commit(tmp: Path, final: Path) -> None:
                 backup = None

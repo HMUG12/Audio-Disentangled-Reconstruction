@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Union
 
 import numpy as np
 
@@ -39,9 +38,9 @@ class AudioSlice:
     end_sec: float
     waveform: np.ndarray
     sample_rate: int
-    text: Optional[str] = None      # ASR 后填充
-    phonemes: Optional[List[str]] = None  # G2P 后填充
-    f0: Optional[np.ndarray] = None  # F0 后填充
+    text: str | None = None      # ASR 后填充
+    phonemes: list[str] | None = None  # G2P 后填充
+    f0: np.ndarray | None = None  # F0 后填充
 
     @property
     def duration(self) -> float:
@@ -57,7 +56,7 @@ def detect_silence_segments(
     threshold_db: float = -40.0,
     min_silence_sec: float = 0.3,
     frame_length_ms: int = 30,
-) -> List[tuple[float, float]]:
+) -> list[tuple[float, float]]:
     """检测静音段 (返回 [(start_sec, end_sec), ...])。
 
     Args:
@@ -113,9 +112,9 @@ def detect_silence_segments(
 
 def slice_audio(
     audio: AudioData,
-    config: Optional[SliceConfig] = None,
+    config: SliceConfig | None = None,
     progress: bool = True,
-) -> List[AudioSlice]:
+) -> list[AudioSlice]:
     """将长音频切分为短片段。
 
     Args:
@@ -234,10 +233,10 @@ def slice_audio(
 
 
 def save_slices(
-    slices: List[AudioSlice],
-    output_dir: Union[str, Path],
+    slices: list[AudioSlice],
+    output_dir: str | Path,
     prefix: str = "slice",
-) -> List[Path]:
+) -> list[Path]:
     """保存切片到目录,返回文件路径列表。"""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

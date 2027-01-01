@@ -8,12 +8,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional, Union
+from typing import Union
 
 import numpy as np
 import torch
 import torchaudio
-
 
 PathLike = Union[str, Path]
 
@@ -23,7 +22,7 @@ class AudioData:
     """音频数据封装。"""
     waveform: np.ndarray    # (T,) 或 (C, T)
     sample_rate: int
-    path: Optional[str] = None
+    path: str | None = None
 
     @property
     def duration(self) -> float:
@@ -40,7 +39,7 @@ class AudioData:
     def num_samples(self) -> int:
         return self.waveform.shape[-1]
 
-    def to_mono(self) -> "AudioData":
+    def to_mono(self) -> AudioData:
         """转为单声道。"""
         if self.waveform.ndim == 1:
             return self
@@ -63,7 +62,7 @@ class AudioData:
 
 def load_audio(
     path: PathLike,
-    sample_rate: Optional[int] = None,
+    sample_rate: int | None = None,
     mono: bool = True,
 ) -> AudioData:
     """加载音频文件。
@@ -253,8 +252,8 @@ def compute_mel(
     hop_length: int = 256,
     win_length: int = 1024,
     fmin: float = 0.0,
-    fmax: Optional[float] = None,
-    device: Optional[str] = None,
+    fmax: float | None = None,
+    device: str | None = None,
 ) -> np.ndarray:
     """计算 mel 频谱。
 
@@ -334,7 +333,7 @@ def compute_mel_bigvgan(
     win_length: int = 1024,
     fmin: float = 0.0,
     fmax: float = 8000.0,
-    device: Optional[str] = None,
+    device: str | None = None,
 ) -> np.ndarray:
     """与 BigVGAN 训练严格一致的 log-mel (v2)。
 

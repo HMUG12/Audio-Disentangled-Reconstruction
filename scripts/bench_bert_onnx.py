@@ -19,7 +19,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-import torch  # noqa: E402
+import torch
 
 GSV_BERT = REPO / "third_party" / "gpt_sovits" / "GPT_SoVITS" / \
     "pretrained_models" / "chinese-roberta-wwm-ext-large"
@@ -59,7 +59,7 @@ def main():
     ap.add_argument("--int8", action="store_true", help="附加 ORT int8 动态量化对比")
     args = ap.parse_args()
 
-    from onnxruntime import InferenceSession, SessionOptions, GraphOptimizationLevel
+    from onnxruntime import GraphOptimizationLevel, InferenceSession, SessionOptions
 
     tok = AutoTokenizer.from_pretrained(str(GSV_BERT))
     model = AutoModel.from_pretrained(str(GSV_BERT)).eval()  # CPU fp32
@@ -93,7 +93,7 @@ def main():
     qsess = None
     if args.int8:
         try:
-            from onnxruntime.quantization import quantize_dynamic, QuantType
+            from onnxruntime.quantization import QuantType, quantize_dynamic
             q = REPO / "output" / "bert_wwm_ext_large_feat.int8.onnx"
             if not q.exists():
                 quantize_dynamic(str(ONNX_OUT), str(q),

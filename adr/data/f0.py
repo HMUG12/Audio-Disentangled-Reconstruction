@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
 
 import numpy as np
 
@@ -30,14 +29,14 @@ class F0Config:
 class F0Extractor:
     """F0 提取器 (懒加载)。"""
 
-    def __init__(self, config: Optional[F0Config] = None):
+    def __init__(self, config: F0Config | None = None):
         self.config = config or F0Config()
         self.log = get_logger("adr.data.f0")
 
     def __call__(
         self,
-        audio: Union[str, Path, np.ndarray],
-        sample_rate: Optional[int] = None,
+        audio: str | Path | np.ndarray,
+        sample_rate: int | None = None,
     ) -> np.ndarray:
         """提取 F0 序列。
 
@@ -53,8 +52,8 @@ class F0Extractor:
 
     def extract_with_sr(
         self,
-        audio: Union[str, Path, np.ndarray],
-        sample_rate: Optional[int] = None,
+        audio: str | Path | np.ndarray,
+        sample_rate: int | None = None,
     ) -> tuple:
         """提取 F0 并返回实际采样率: (f0 (T,), sr)。
 

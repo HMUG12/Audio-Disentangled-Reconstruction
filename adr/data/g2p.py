@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import List, Optional
 
 from adr.core import get_logger
 
@@ -34,7 +33,7 @@ class G2PConfig:
 class G2P:
     """G2P 转换器。"""
 
-    def __init__(self, config: Optional[G2PConfig] = None):
+    def __init__(self, config: G2PConfig | None = None):
         self.config = config or G2PConfig()
         self.log = get_logger("adr.data.g2p")
         self._pypinyin_initialized = False
@@ -43,7 +42,7 @@ class G2P:
         if self._pypinyin_initialized:
             return
         try:
-            from pypinyin import lazy_pinyin, Style
+            from pypinyin import Style, lazy_pinyin
             self._lazy_pinyin = lazy_pinyin
             self._Style = Style
             self._pypinyin_initialized = True
@@ -52,7 +51,7 @@ class G2P:
                 "pypinyin not installed. Run: pip install pypinyin"
             ) from e
 
-    def __call__(self, text: str) -> List[str]:
+    def __call__(self, text: str) -> list[str]:
         """转文本为音素列表。
 
         Returns:
@@ -70,7 +69,7 @@ class G2P:
         else:
             raise ValueError(f"Unknown G2P backend: {self.config.backend}")
 
-    def _pinyin_convert(self, text: str) -> List[str]:
+    def _pinyin_convert(self, text: str) -> list[str]:
         """中文转拼音 (pypinyin)。"""
         self._ensure_pypinyin()
         # 过滤非中文字符; 保留 ASCII (英文 token 不丢弃, 与推理端分布一致)
@@ -84,12 +83,12 @@ class G2P:
         result = self._lazy_pinyin(text, style=style)
         # 过滤空串; ASCII 段被 pypinyin 整体透传 (如 ' hello world'),
         # 按空白切分为词级 token
-        tokens: List[str] = []
+        tokens: list[str] = []
         for p in result:
             tokens.extend(p.split())
         return tokens
 
-    def _g2pw_convert(self, text: str) -> List[str]:
+    def _g2pw_convert(self, text: str) -> list[str]:
         """g2pW 转换 (需要额外安装 g2pW)。"""
         try:
             model = _load_g2pw()

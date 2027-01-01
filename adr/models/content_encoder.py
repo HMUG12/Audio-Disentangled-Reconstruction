@@ -6,10 +6,8 @@ M2 集成: 替换为 WavLM / ContentVec 预训练。
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 from adr.core import register
 
@@ -58,7 +56,7 @@ class ContentEncoder(nn.Module):
     def forward(
         self,
         phoneme_ids: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
+        mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         B, T = phoneme_ids.shape
         x = self.embed(phoneme_ids) + self.pos_embed[:, :T]

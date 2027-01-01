@@ -6,7 +6,6 @@ import sys
 import types
 
 
-
 def test_g2p_keeps_english_tokens():
     """英文 token 不应被过滤丢弃 (与推理端分布一致)。"""
     from adr.data.g2p import G2P, G2PConfig

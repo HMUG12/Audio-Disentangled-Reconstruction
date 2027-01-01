@@ -26,7 +26,8 @@ from __future__ import annotations
 import bisect
 import time
 import traceback
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import torch
 from torch.cuda.graphs import CUDAGraph
@@ -42,8 +43,9 @@ def _ar_structs():
     import AR 会让无 AR 的干净检出在 import 本模块时直接失败。"""
     global _AR_STRUCTS
     if _AR_STRUCTS is None:
-        from AR.models.structs_cudagraph import (   # noqa: F401
-            T2SRequest as _Req, T2SResult as _Res, T2SSession as _Ses)
+        from AR.models.structs_cudagraph import T2SRequest as _Req
+        from AR.models.structs_cudagraph import T2SResult as _Res
+        from AR.models.structs_cudagraph import T2SSession as _Ses
         _AR_STRUCTS = (_Req, _Res, _Ses)
     return _AR_STRUCTS
 
@@ -54,7 +56,7 @@ _MIN_BUCKET = 16
 DEFAULT_BUCKETS = "256,384,512,768,1024,1280,1536,2048,2500"
 
 
-def _normalize_buckets(seq: Sequence[int], max_len: int = _MAX_SEQ_LENGTH) -> List[int]:
+def _normalize_buckets(seq: Sequence[int], max_len: int = _MAX_SEQ_LENGTH) -> list[int]:
     out = sorted({int(b) for b in seq})
     for b in out:
         if not (_MIN_BUCKET <= b <= max_len):
@@ -64,7 +66,7 @@ def _normalize_buckets(seq: Sequence[int], max_len: int = _MAX_SEQ_LENGTH) -> Li
     return out
 
 
-def parse_buckets(spec: Optional[str], max_len: int = _MAX_SEQ_LENGTH) -> List[int]:
+def parse_buckets(spec: str | None, max_len: int = _MAX_SEQ_LENGTH) -> list[int]:
     """ADR_T2S_CUDAGRAPH_BUCKETS 解析: 空/"1"/"default" → 默认档; 否则逗号分隔整数。"""
     s = (spec or "").strip().lower()
     if s in ("", "1", "default"):
@@ -92,7 +94,7 @@ class BucketedGraphRunner:
         decoder_model,
         device: torch.device = torch.device("cpu"),
         dtype: torch.dtype = torch.float32,
-        buckets: Optional[Sequence[int]] = None,
+        buckets: Sequence[int] | None = None,
     ) -> None:
         assert dtype in {torch.float16, torch.bfloat16, torch.float32}
         self.device = device
@@ -101,9 +103,9 @@ class BucketedGraphRunner:
         max_len = int(decoder_model.h.max_seq_length)
         self.buckets = _normalize_buckets(
             buckets if buckets is not None else parse_buckets(None, max_len), max_len)
-        self.graphs: Dict[int, CUDAGraph] = {}
-        self.views: Dict[int, list] = {}
-        self.dispatch_log: List[int] = []
+        self.graphs: dict[int, CUDAGraph] = {}
+        self.views: dict[int, list] = {}
+        self.dispatch_log: list[int] = []
         self.xy_pos_ = torch.rand(
             (1, 1, decoder_model.embedding_dim), device=device).to(dtype)
         self.xy_dec_ = torch.rand(
@@ -123,7 +125,7 @@ class BucketedGraphRunner:
             self.views[bucket] = v
         return v
 
-    def _handle_request(self, request: "T2SRequest"):
+    def _handle_request(self, request: T2SRequest):
         _T2SRequest, _T2SResult, T2SSession = _ar_structs()
         with self.device:
             for i in self.kv_cache:
@@ -228,7 +230,7 @@ class BucketedGraphRunner:
 
             return session.y_results[: request.valid_length], infer_speed
 
-    def generate(self, request: "T2SRequest") -> "T2SResult":
+    def generate(self, request: T2SRequest) -> T2SResult:
         _T2SRequest, T2SResult, _T2SSession = _ar_structs()
         try:
             result, infer_speed = self._handle_request(request)

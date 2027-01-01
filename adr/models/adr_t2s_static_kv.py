@@ -26,7 +26,6 @@ _last_kv: 非流式调用结束时的 (k_bufs, v_bufs, kv_len) 观测点, 供测
 断言 buffer 实际使用长度 (流式生成器不被耗尽时不设置, 属预期)。
 """
 import os
-from typing import List
 
 import torch
 import torch.nn.functional as F
@@ -94,7 +93,7 @@ def _static_kv_batch1(model, x, x_lens, prompts, bert_feature, top_k=-100,
                       repetition_penalty=1.35, max_len=None):
     """infer_panel_batch_infer @ bs=1 逐行复刻。差异仅: tqdm→range(1500)、
     KV 存储层换静态 buffer、跳过 k_cache index_select。"""
-    from AR.models.utils import sample, make_pad_mask_left
+    from AR.models.utils import make_pad_mask_left, sample
 
     global _last_kv
     with torch.no_grad():
@@ -310,7 +309,7 @@ def _static_kv_naive(model, x, x_lens, prompts, bert_feature, top_k=-100,
         # D2H 批量结算 — 复刻原实现 (ADR_AR_SYNC_LEGACY=1 回退逐步同步)。
         _every = 1 if os.environ.get("ADR_AR_SYNC_LEGACY") == "1" else max(
             1, int(os.environ.get("ADR_AR_SYNC_EVERY", "8") or "8"))
-        _eos_flags: List[torch.Tensor] = []
+        _eos_flags: list[torch.Tensor] = []
         for idx in range(1500):
             token_counter += 1
             if xy_attn_mask is not None:

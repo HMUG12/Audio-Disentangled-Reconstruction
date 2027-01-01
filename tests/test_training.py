@@ -13,17 +13,17 @@ from __future__ import annotations
 import random
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import torch
-from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from adr.data.pipeline import TrainSample
 
 
-def _make_dummy_sample(idx: int) -> "TrainSample":
+def _make_dummy_sample(idx: int) -> TrainSample:
     """构造一个虚拟训练样本。"""
     from adr.data.pipeline import TrainSample
     np.random.seed(idx)
@@ -184,7 +184,7 @@ def test_dataset_from_npz_dir(tmp_path, requires_default_dict):
 
 def test_optimizer_build():
     """测试优化器构造。"""
-    from adr.training.optimizer import build_optimizer, OptimizerConfig
+    from adr.training.optimizer import OptimizerConfig, build_optimizer
 
     model = torch.nn.Linear(10, 2)
     opt = build_optimizer(model, OptimizerConfig(lr=1e-3))
@@ -197,7 +197,7 @@ def test_optimizer_build():
 
 def test_scheduler_construction():
     """测试 LR scheduler 构造。"""
-    from adr.training.optimizer import build_optimizer, build_scheduler, OptimizerConfig
+    from adr.training.optimizer import OptimizerConfig, build_optimizer, build_scheduler
 
     model = torch.nn.Linear(10, 2)
     opt = build_optimizer(model, OptimizerConfig(lr=1e-3))
@@ -546,6 +546,7 @@ def test_sovits_mel_loss_padding_mask():
 def test_yaml_train_section_mapping(configs_dir, caplog):
     """vram_*.yaml 的 train 嵌套键显式映射到 TrainerConfig; 未映射键 warning。"""
     import yaml
+
     from adr.training.trainer import TrainerConfig, apply_yaml_to_trainer_config
 
     with open(configs_dir / "vram_8gb.yaml", encoding="utf-8") as f:

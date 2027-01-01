@@ -15,8 +15,15 @@ if FISH_VENV_SITE.exists():
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from adr.configs import ADRConfig, BackboneConfig, ContentConfig, MelodyConfig, TimbreConfig  # noqa: E402
-from adr.model import ADRModel  # noqa: E402
+from adr.configs import (
+    ADRConfig,
+    BackboneConfig,
+    ContentConfig,
+    MelodyConfig,
+    TimbreConfig,
+)
+
+from adr.model import ADRModel
 
 
 def make_dummy_batch(B=2, T_p=32, T_n=16, T_mel=160, n_mels=80, device="cuda"):

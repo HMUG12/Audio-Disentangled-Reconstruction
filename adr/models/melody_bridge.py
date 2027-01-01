@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
 
 import numpy as np
 
@@ -40,7 +39,7 @@ def f0_to_notes(
     hop_length: int = 256,
     sample_rate: int = 22050,
     min_voiced_ratio: float = 0.3,
-) -> Tuple[List[str], List[float]]:
+) -> tuple[list[str], list[float]]:
     """F0 轨迹 → (note_seq, note_dur_seq), 长度 = n_syllables。
 
     策略: 时间轴按音节数均分; 每段浊音帧取 midi 中位数;
@@ -48,8 +47,8 @@ def f0_to_notes(
     """
     f0 = np.asarray(f0, dtype=np.float64)
     T = len(f0)
-    notes: List[str] = []
-    durs: List[float] = []
+    notes: list[str] = []
+    durs: list[float] = []
     bounds = np.linspace(0, T, n_syllables + 1).astype(int)
     for i in range(n_syllables):
         seg = f0[bounds[i]:bounds[i + 1]]

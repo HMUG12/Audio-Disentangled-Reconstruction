@@ -24,8 +24,8 @@ sys.path.insert(0, str(REPO))
 
 
 def main():
-    from adr.models.voice_library import load_voice
     from adr.eval.probes import PRE_S2G, PRE_T2S, PROBES, clip_ref
+    from adr.models.voice_library import load_voice
 
     ap = argparse.ArgumentParser(description="SECS 档案评估 (音色保持度)")
     ap.add_argument("--voice", required=True, help="音色档案名 (data/voices/<name>)")
@@ -73,6 +73,7 @@ def main():
 
     import numpy as np
     import soundfile as sf
+
     from adr.eval.speaker_sim import similarity
 
     def _run_cond(kind: str, vits_path: str) -> dict:

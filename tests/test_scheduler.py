@@ -195,9 +195,8 @@ def test_slot_timeout_keeps_counts_clean():
     s = SynthesisScheduler(1)
     with s.slot():
         t0 = time.monotonic()
-        with pytest.raises(TimeoutError):
-            with s.slot(timeout=0.05):
-                pass
+        with pytest.raises(TimeoutError), s.slot(timeout=0.05):
+            pass
         assert time.monotonic() - t0 < 2
         assert s.waiting == 0
         assert s.busy == 1

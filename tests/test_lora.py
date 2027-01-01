@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-import torch.nn as nn
+from torch import nn
 
 
 # ============================================================
@@ -111,7 +111,7 @@ class TinyTransformer(nn.Module):
 
 def test_apply_lora_freezes_correctly():
     """apply_lora 后, 只有 LoRA 参数可训练。"""
-    from adr.training.lora import LoRAConfig, apply_lora, LoRALinear
+    from adr.training.lora import LoRAConfig, LoRALinear, apply_lora
 
     model = TinyTransformer(dim=32, n_layers=2)
     n_total = sum(p.numel() for p in model.parameters())
@@ -175,8 +175,11 @@ def test_lora_state_dict_roundtrip():
     这里用两个 model 都用相同 seed 来验证。
     """
     from adr.training.lora import (
-        LoRAConfig, apply_lora, get_lora_state_dict, load_lora_state_dict,
+        LoRAConfig,
         LoRALinear,
+        apply_lora,
+        get_lora_state_dict,
+        load_lora_state_dict,
     )
 
     def make_model():
@@ -232,7 +235,10 @@ def test_lora_state_dict_roundtrip():
 def test_merge_lora_consistent():
     """merge_lora 后, 输出应与 LoRA 版本一致。"""
     from adr.training.lora import (
-        LoRAConfig, apply_lora, merge_lora, LoRALinear,
+        LoRAConfig,
+        LoRALinear,
+        apply_lora,
+        merge_lora,
     )
 
     torch.manual_seed(42)
@@ -260,7 +266,7 @@ def test_merge_lora_consistent():
 # ============================================================
 def test_target_modules_exclude():
     """exclude_modules 排除正确。"""
-    from adr.training.lora import LoRAConfig, apply_lora, LoRALinear
+    from adr.training.lora import LoRAConfig, LoRALinear, apply_lora
 
     model = TinyTransformer(dim=16, n_layers=1)
     config = LoRAConfig(
@@ -277,7 +283,7 @@ def test_target_modules_exclude():
 def test_lora_default_targets_match_sovits():
     """默认 target_modules 应匹配 SoVITS 的 Linear 层 (不再用 HF 风格 q_proj/v_proj)。"""
     from adr.models.sovits import SoVITS, SoVITSConfig
-    from adr.training.lora import LoRAConfig, apply_lora, LoRALinear
+    from adr.training.lora import LoRAConfig, LoRALinear, apply_lora
 
     model = SoVITS(SoVITSConfig(
         hidden_dim=64, n_layers=2, n_heads=4, ffn_dim=128,
@@ -313,7 +319,7 @@ def test_apply_lora_fail_fast_on_zero_targets():
 
 def test_apply_lora_idempotent_on_lora_model():
     """已注入 LoRA 的模型再次 apply (注入 0 个新目标) 不报错 (Trainer 二次注入路径)。"""
-    from adr.training.lora import LoRAConfig, apply_lora, LoRALinear
+    from adr.training.lora import LoRAConfig, LoRALinear, apply_lora
 
     model = TinyTransformer(dim=16, n_layers=1)
     config = LoRAConfig(rank=4, alpha=8, target_modules=["q_proj", "v_proj"])
@@ -406,7 +412,10 @@ def test_try_apply_peft():
 def test_load_lora_state_dict_shape_mismatch_raises():
     """lora 键存在但 shape 不一致应 raise (消息含 key/期望/实际 shape)。"""
     from adr.training.lora import (
-        LoRAConfig, apply_lora, get_lora_state_dict, load_lora_state_dict,
+        LoRAConfig,
+        apply_lora,
+        get_lora_state_dict,
+        load_lora_state_dict,
     )
 
     model = TinyTransformer(dim=32, n_layers=1)
@@ -425,7 +434,10 @@ def test_load_lora_state_dict_shape_mismatch_raises():
 def test_load_lora_state_dict_missing_keys_tolerated():
     """缺失 lora 键保持原容错语义 (strict 计数 missing, 不 raise)。"""
     from adr.training.lora import (
-        LoRAConfig, apply_lora, get_lora_state_dict, load_lora_state_dict,
+        LoRAConfig,
+        apply_lora,
+        get_lora_state_dict,
+        load_lora_state_dict,
     )
 
     model = TinyTransformer(dim=32, n_layers=2)

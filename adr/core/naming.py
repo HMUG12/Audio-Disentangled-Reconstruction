@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Optional, Union
 from unicodedata import category as _ucat
 
 # Windows 设备保留名 (含带扩展名形式; 判断对尾部点/空格截断后的基名生效)
@@ -48,8 +47,8 @@ def is_safe_name(name: str) -> bool:
     return not is_windows_reserved(name)
 
 
-def resolve_within(root: Union[str, Path],
-                   candidate: Union[str, Path]) -> Optional[Path]:
+def resolve_within(root: str | Path,
+                   candidate: str | Path) -> Path | None:
     """candidate 解析为绝对路径, 必须位于 root 内; 越界 (../ 穿越 / 外链
     符号链接 / 换盘符) 返回 None, 合法返回解析后的绝对 Path。
 

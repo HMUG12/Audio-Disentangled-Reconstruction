@@ -6,9 +6,10 @@
 3. 安装包漏拷 docs/ 时 /check 必须给出 local=0 的可识别信号, 而不是"已是最新"
 4. 双语文档与模糊搜索: 白名单每篇都有中英两版, 拼错/中文短句也能命中
 """
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
-from pathlib import Path
 
 from adr.server import docs_api
 from adr.server.app import create_app

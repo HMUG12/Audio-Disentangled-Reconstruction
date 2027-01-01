@@ -8,14 +8,12 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Optional
 
 from rich.console import Console
 from rich.logging import RichHandler
 
-
 # 全局 console
-_console: Optional[Console] = None
+_console: Console | None = None
 
 # 文件日志保留策略: 按日切割, 最多 14 份; 所有 adr.log* 合计不超过 200MB。
 LOG_KEEP_DAYS = 14
@@ -36,7 +34,7 @@ def get_console() -> Console:
 
 def _log_stem(name: str) -> str:
     """``adr.log`` → ``adr`` (去掉 .log 后缀, 作为轮转文件名的前缀)。"""
-    return name[:-4] if name.endswith(".log") else name
+    return name.removesuffix(".log")
 
 
 def rotated_log_files(base_path: str) -> list[Path]:
@@ -144,7 +142,7 @@ class DailyRotatingFileHandler(logging.handlers.TimedRotatingFileHandler):
 
 def setup_logging(
     level: str = "INFO",
-    log_file: Optional[str] = None,
+    log_file: str | None = None,
     show_path: bool = False,
 ) -> None:
     """配置全局日志。

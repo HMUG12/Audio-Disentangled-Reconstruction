@@ -26,6 +26,7 @@ class _FakeEngine:
 @pytest.fixture
 def fake_engine(monkeypatch):
     import torch
+
     from adr.models import gsv_engine
 
     eng = _FakeEngine()
@@ -67,6 +68,7 @@ def test_voice_profile_conditions_passed(fake_engine, monkeypatch):
 
 def test_measure_failure_returns_zero(monkeypatch):
     import torch
+
     from adr.models import gsv_engine
 
     eng = _FakeEngine(fail=True)
@@ -78,7 +80,7 @@ def test_measure_failure_returns_zero(monkeypatch):
 def test_no_voice_raises(fake_engine, monkeypatch):
     from adr.models import voice_library
 
-    monkeypatch.setattr(voice_library, "list_voices", lambda: [])
+    monkeypatch.setattr(voice_library, "list_voices", list)
     with pytest.raises(ValueError):
         profiler.run_profile(ref_audio=None)
 

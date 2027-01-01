@@ -100,13 +100,13 @@ def test_idle_profile_skip_when_no_voices(isolated_env, caplog):
 
 def test_idle_profile_samples_and_applies(isolated_env, tmp_path, caplog):
     """档案库非空 + 无 profile → 采样完成后生成 policy 并 apply。"""
-    from adr.core import policy, profiler
-    from adr.models import gsv_engine
-    from adr.models.voice_library import save_voice
-
     # 创建一个音色档案 (ref_audio 用临时音频文件占位)
     import numpy as np
     import soundfile as sf
+
+    from adr.core import policy, profiler
+    from adr.models import gsv_engine
+    from adr.models.voice_library import save_voice
 
     ref_audio = tmp_path / "ref.wav"
     sr = 32000

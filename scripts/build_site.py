@@ -193,7 +193,7 @@ HEADING_RE = re.compile(r"^( {0,3})(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 HR_RE = re.compile(r"^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$")
 UL_RE = re.compile(r"^(\s*)([-*+])[ \t]+(.*)$")
 OL_RE = re.compile(r"^(\s*)(\d{1,9})[.)][ \t]+(.*)$")
-CODE_SPAN_RE = re.compile(r"(`+)(.+?)\1", re.S)
+CODE_SPAN_RE = re.compile(r"(`+)(.+?)\1", re.DOTALL)
 IMG_RE = re.compile(r"!\[([^\]]*)\]\(\s*([^\s)]*)(?:\s+&quot;([^&]*)&quot;)?\s*\)")
 LINK_RE = re.compile(r"\[([^\]]+)\]\(\s*([^\s)]*)(?:\s+&quot;([^&]*)&quot;)?\s*\)")
 AUTOLINK_RE = re.compile(r"(?<![\w\"'=/])(https?://[^\s<>\x00\"]+)")
@@ -726,15 +726,14 @@ class Renderer:
         attrs = m.group(2) or ""
         if tag not in SAFE_TAGS:
             return False, ""
-        if re.search(r"\bon[a-z]+\s*=", attrs, re.I) or "javascript:" in attrs.lower():
+        if re.search(r"\bon[a-z]+\s*=", attrs, re.IGNORECASE) or "javascript:" in attrs.lower():
             return False, ""
         return True, line.strip()
 
 
 def split_row(line: str) -> list[str]:
     s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
+    s = s.removeprefix("|")
     if s.endswith("|") and not s.endswith("\\|"):
         s = s[:-1]
     cells: list[str] = []
@@ -1405,7 +1404,7 @@ def check_site(docs: list[Doc] | None = None) -> bool:
             problems.append(f"缺少页面: {rel}")
             continue
         text = path.read_text(encoding="utf-8")
-        match = re.search(r"<title>(.*?)</title>", text, re.S)
+        match = re.search(r"<title>(.*?)</title>", text, re.DOTALL)
         if not match or not match.group(1).strip():
             problems.append(f"{rel}: <title> 为空")
         if 'name="description"' not in text:

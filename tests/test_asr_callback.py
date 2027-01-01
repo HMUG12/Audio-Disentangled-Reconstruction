@@ -22,8 +22,8 @@ from adr.training.callbacks import (
     ASRCallback,
     _edit_distance,
     compute_cer,
-    compute_wer,
     compute_text_similarity,
+    compute_wer,
 )
 from adr.training.dataset import VoiceCloneDataset
 from adr.training.trainer import Trainer, TrainerConfig
@@ -461,7 +461,9 @@ class TestASRCudaFallback:
 
         cb = ASRCallback(use_real_vocoder=False, asr_model_size="tiny")
         # 模拟真实临时 wav 文件路径
-        import tempfile, soundfile as sf
+        import tempfile
+
+        import soundfile as sf
         wav = (0.3 * np.sin(2 * np.pi * 220 * np.linspace(0, 1, 16000))).astype(np.float32)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             tmp = f.name
@@ -490,7 +492,9 @@ class TestASRCudaFallback:
 
         cb = ASRCallback(use_real_vocoder=False, asr_model_size="tiny")
         cb._asr_cache = AlwaysFailASR()
-        import tempfile, soundfile as sf
+        import tempfile
+
+        import soundfile as sf
         wav = np.zeros(16000, dtype=np.float32)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             tmp = f.name

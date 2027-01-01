@@ -1,5 +1,6 @@
 """M4 ASR End-to-End Smoke Test."""
-import sys, time
+import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -50,7 +51,7 @@ try:
     metrics = trainer.fit()
     print(f"\n[Done in {time.time()-t0:.1f}s]")
     print(f"Final train loss: {metrics.get('train/loss')}")
-    print(f"\nASR history:")
+    print("\nASR history:")
     for h in asr_cb._history:
         print(f"  {h}")
     print(f"\nshould_stop={asr_cb.should_stop}")

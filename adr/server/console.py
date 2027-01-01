@@ -133,6 +133,7 @@ def _cuda_probe() -> bool:
     """是否真的有可执行的 NVIDIA CUDA (允许导入 torch; 慢路径, 放线程池调)。"""
     try:
         import torch  # noqa: F401
+
         from adr.core.device import cuda_callable
         return bool(cuda_callable())
     except Exception:
@@ -932,7 +933,7 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
     if run_log is not None:
         try:
             log_fh = open(run_log, "a", encoding="utf-8", errors="replace")
-        except Exception:  # noqa: BLE001 - 落盘失败不影响训练
+        except Exception:
             logger.warning("训练日志文件打开失败: %s", run_log, exc_info=True)
 
     def _mine() -> bool:  # 调用方须持 _train_lock
@@ -1048,7 +1049,7 @@ def _train_reader(proc: subprocess.Popen, gate: subprocess.Popen | None = None,
                 if _mine():
                     _train["logs"].append(
                         f"[gate] 门禁收尾超过 {GATE_DRAIN_TIMEOUT:.0f}s, 已终止")
-        except Exception:  # noqa: BLE001 - 收尾失败不影响训练结果
+        except Exception:
             logger.warning("门禁收尾等待失败", exc_info=True)
         finally:
             try:
@@ -1310,7 +1311,7 @@ def _new_train_log(exp: str) -> Path | None:
             f.write(f"# 实验: {exp}\n")
             f.write("# 命令: python -u scripts/gsv_finetune.py <audio> (参数已脱敏)\n\n")
         return p
-    except Exception:  # noqa: BLE001 - 日志落盘失败不影响训练
+    except Exception:
         logger.warning("训练日志文件创建失败", exc_info=True)
         return None
 

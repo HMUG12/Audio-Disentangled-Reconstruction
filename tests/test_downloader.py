@@ -21,7 +21,7 @@ def _make_server(payload: bytes, range_ok: bool = True):
     hits: list[str] = []
 
     class H(BaseHTTPRequestHandler):
-        def log_message(self, *a):  # noqa: D401 - 静音
+        def log_message(self, *a):
             pass
 
         def do_GET(self):
@@ -216,6 +216,7 @@ def test_models_download_endpoint_uses_fast_worker(tmp_path, monkeypatch):
     """模型库下载改走轻量 worker (不再 -m adr.cli 空等 torch 启动), 进度/落盘正常。"""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from adr.core import settings_store
     from adr.models import hub
     from adr.server import console

@@ -23,7 +23,6 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
 
 from adr.core.config import adr_data_dir
 from adr.core.naming import is_safe_name, resolve_within
@@ -57,7 +56,7 @@ def _weight_roots() -> list[Path]:
     return roots
 
 
-def resolve_weights(value: Optional[str]) -> Optional[str]:
+def resolve_weights(value: str | None) -> str | None:
     """把 meta 里的权重路径解析成当前机器上真实存在的文件。
 
     - 原路径存在 → 原样返回
@@ -205,14 +204,14 @@ def save_voice(
     name: str,
     ref_audio: str,
     prompt_text: str = "",
-    t2s_weights: Optional[str] = None,
-    vits_weights: Optional[str] = None,
-    rvc_weights: Optional[str] = None,   # D1: RVC 转换模型 (.pth 文件名)
-    rvc_index: Optional[str] = None,     # D1: faiss 索引路径
+    t2s_weights: str | None = None,
+    vits_weights: str | None = None,
+    rvc_weights: str | None = None,   # D1: RVC 转换模型 (.pth 文件名)
+    rvc_index: str | None = None,     # D1: faiss 索引路径
     style: str = "",                     # 批次7: 默认说话风格/人设描述
     language: str = "zh",                # 批次53: 参考音频语种 (语言默认联动面)
     source: str = "",                    # 批次62: 素材来源声明 (空=未声明)
-    consent: Optional[dict] = None,      # 批次62: 声纹权利人单独同意记录
+    consent: dict | None = None,      # 批次62: 声纹权利人单独同意记录
 ) -> Path:
     """保存音色档案, 返回档案目录。ref 超长自动裁剪 (见 _materialize_ref)。"""
     name = name.strip().replace("/", "_").replace("\\", "_")
@@ -273,9 +272,9 @@ def _save_voice_locked(vdir, name, ref_audio, prompt_text, t2s_weights,
 
 def bind_weights(
     name: str,
-    vits_weights: Optional[str],
-    t2s_weights: Optional[str] = None,
-    sim: Optional[float] = None,
+    vits_weights: str | None,
+    t2s_weights: str | None = None,
+    sim: float | None = None,
     note: str = "",
 ) -> dict:
     """批次50 (m10 E 节): 绑定续训/重训产出的新权重, 旧绑定自动入
@@ -321,7 +320,7 @@ def _bind_weights_locked(name, vits_weights, t2s_weights, sim, note) -> dict:
     return meta
 
 
-def finalize_bind_sim(name: str, sim: float) -> Optional[dict]:
+def finalize_bind_sim(name: str, sim: float) -> dict | None:
     """批次50 (m10 E 节): 训练门禁收尾 — 新绑定权重相似度写回 last_sim,
     与旧版本 (history[-1].sim) 比对; 退化 (Δ < -0.05) 时置 degraded 标记
     并返回 {new_sim, old_sim}。首训无基线返回 None。
@@ -335,7 +334,7 @@ def finalize_bind_sim(name: str, sim: float) -> Optional[dict]:
         return _finalize_bind_sim_locked(name, sim)
 
 
-def _finalize_bind_sim_locked(name: str, sim: float) -> Optional[dict]:
+def _finalize_bind_sim_locked(name: str, sim: float) -> dict | None:
     meta_path = VOICES_DIR / name / "meta.json"
     if not meta_path.exists():
         return None
@@ -481,7 +480,7 @@ def _meta_weight_values(meta: dict) -> list[str]:
     return out
 
 
-def _norm_weight_path(raw: str) -> Optional[str]:
+def _norm_weight_path(raw: str) -> str | None:
     resolved = resolve_weights(raw)
     if not resolved:
         return None
@@ -491,7 +490,7 @@ def _norm_weight_path(raw: str) -> Optional[str]:
         return os.path.normcase(str(Path(resolved)))
 
 
-def _referenced_weight_paths(exclude: Optional[str] = None) -> set[str]:
+def _referenced_weight_paths(exclude: str | None = None) -> set[str]:
     """除 exclude 外其它档案 (含损坏档案里能读出的 meta) 引用的权重路径集合。"""
     refs: set[str] = set()
     try:
@@ -700,13 +699,13 @@ def save_voice_auto(
     name: str,
     audio_path: str,
     prompt_text: str = "",
-    t2s_weights: Optional[str] = None,
-    vits_weights: Optional[str] = None,
+    t2s_weights: str | None = None,
+    vits_weights: str | None = None,
     progress=None,
     style: str = "",
     language: str = "zh",
     source: str = "",                # 批次62: 素材来源声明透传
-    consent: Optional[dict] = None,  # 批次62: 声纹单独同意透传
+    consent: dict | None = None,  # 批次62: 声纹单独同意透传
 ):
     """A2: 长音频自动选段建档。
 

@@ -10,8 +10,6 @@ from __future__ import annotations
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
-
 
 from adr.core import get_logger
 from adr.utils.audio import AudioData, load_audio, save_audio
@@ -29,7 +27,7 @@ class SeparateConfig:
 class Separator:
     """人声分离器。"""
 
-    def __init__(self, config: Optional[SeparateConfig] = None):
+    def __init__(self, config: SeparateConfig | None = None):
         self.config = config or SeparateConfig()
         self.log = get_logger("adr.data.separator")
         self._model = None
@@ -59,9 +57,9 @@ class Separator:
 
     def __call__(
         self,
-        audio: Union[str, Path, AudioData],
-        output_dir: Optional[Path] = None,
-    ) -> tuple[AudioData, Optional[AudioData]]:
+        audio: str | Path | AudioData,
+        output_dir: Path | None = None,
+    ) -> tuple[AudioData, AudioData | None]:
         """分离人声与伴奏。
 
         Returns:
@@ -97,7 +95,7 @@ class Separator:
     def _uvr5_separate(
         self,
         audio: AudioData,
-        output_dir: Optional[Path],
+        output_dir: Path | None,
     ) -> tuple[AudioData, AudioData]:
         """UVR5 真实人声分离。
 

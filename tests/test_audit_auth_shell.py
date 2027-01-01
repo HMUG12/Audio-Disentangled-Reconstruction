@@ -84,6 +84,7 @@ def test_call_page_api_calls_pass_with_query_key(monkeypatch, tmp_path):
     首屏读一次 URL 上的 key 后转存 sessionStorage, 后续请求走 X-API-Key 头。
     """
     from fastapi.testclient import TestClient
+
     from adr.server.app import create_app
 
     monkeypatch.setenv("ADR_DATA_DIR", str(tmp_path / "data"))
@@ -110,6 +111,7 @@ def test_call_page_api_calls_pass_with_query_key(monkeypatch, tmp_path):
 def test_static_scripts_exempt_with_key_set(monkeypatch, tmp_path):
     """theme.js / i18n.js 经 <script src> 加载, 浏览器不带 key; 必须免鉴权。"""
     from fastapi.testclient import TestClient
+
     from adr.server.app import create_app
 
     monkeypatch.setenv("ADR_DATA_DIR", str(tmp_path / "data"))
@@ -188,6 +190,7 @@ def test_is_exempt_boundaries(path, expected):
 def test_exempt_never_leaks_business_api_with_key_set(monkeypatch, tmp_path):
     """反向断言: 开了 key 后, 任何"像静态资源"的变体都拿不到业务数据。"""
     from fastapi.testclient import TestClient
+
     from adr.server.app import create_app
 
     monkeypatch.setenv("ADR_DATA_DIR", str(tmp_path / "data"))

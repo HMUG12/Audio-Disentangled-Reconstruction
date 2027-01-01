@@ -47,7 +47,6 @@ import time
 import traceback
 from concurrent.futures import Future
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 from adr.core import settings
 from adr.core.audit import log_event
@@ -132,7 +131,7 @@ def _signature(inputs: dict) -> tuple:
     )
 
 
-def _sig_dbg(sig: Optional[tuple]) -> str:
+def _sig_dbg(sig: tuple | None) -> str:
     """签名调试串 (审计用): 同档案请求签名漂移时, 定位是哪个成分变了。"""
     if sig is None:
         return "none"
@@ -148,7 +147,7 @@ def _sig_dbg(sig: Optional[tuple]) -> str:
     ])
 
 
-def _sampling_params(inputs: dict) -> Tuple[int, float, float, float]:
+def _sampling_params(inputs: dict) -> tuple[int, float, float, float]:
     """请求的 t2s 采样参数 (与 stock run() L1045-1059 默认一致)。"""
     return (
         inputs.get("top_k", 15),
@@ -161,7 +160,7 @@ def _sampling_params(inputs: dict) -> Tuple[int, float, float, float]:
 class _Job:
     """一次合批提交。"""
 
-    __slots__ = ("inputs", "future", "submitted")
+    __slots__ = ("future", "inputs", "submitted")
 
     def __init__(self, inputs: dict):
         self.inputs = inputs
@@ -185,8 +184,8 @@ class _Coalescer:
             q_max = max(1, int(os.environ.get("ADR_TTS_COALESCE_QUEUE_MAX", "256")))
         except ValueError:
             q_max = 256
-        self._queue: "queue.Queue[_Job]" = queue.Queue(maxsize=q_max)
-        self._thread: Optional[threading.Thread] = None
+        self._queue: queue.Queue[_Job] = queue.Queue(maxsize=q_max)
+        self._thread: threading.Thread | None = None
         self._spawn_lock = threading.Lock()
 
     # -- 提交侧 (引擎请求线程调用, 不持 engine._lock) ------------------
@@ -233,7 +232,7 @@ class _Coalescer:
                 # 又引入组间权重热换 — 混合档案下原"一轮多组"每轮吃 2-3 次
                 # 热换、每组只剩 1-2 条可合; 分桶后热换收敛为每桶一次,
                 # 桶内独占整批 cap (实测 12 请求 3 档案: 80s → 3 轮 ~36s)。
-                buckets: Dict[Optional[tuple], List[_Job]] = {}
+                buckets: dict[tuple | None, list[_Job]] = {}
                 for j in jobs:
                     try:
                         sig = _signature(j.inputs)
@@ -263,7 +262,7 @@ class _Coalescer:
             except BaseException:  # 兜底: worker 永不因单轮异常死亡
                 traceback.print_exc()
 
-    def _round(self, jobs: List[_Job]):
+    def _round(self, jobs: list[_Job]):
         """一轮: 持引擎锁整轮 → 按签名分组 → 逐组热换权重 + 合成。
 
         轮级兜底异常: 该轮全部未决请求报错 (分组/收尾阶段的意外)。
@@ -271,7 +270,7 @@ class _Coalescer:
         """
         engine = self._engine
         t0 = time.perf_counter()
-        groups: Dict[tuple, List[_Job]] = {}
+        groups: dict[tuple, list[_Job]] = {}
         # 批次90 (R3-CON-01): 走带超时的 _engine_lock (55s 转 EngineStalledError)
         # — 旧实现 ``with engine._lock`` 无上限, 卡死 worker 持锁时这一轮永久排队。
         with engine._engine_lock():
@@ -356,7 +355,7 @@ class _Coalescer:
 
     # -- 合成一组 ------------------------------------------------------
 
-    def _synthesize_group(self, tts, helpers, gjobs: List[_Job]):
+    def _synthesize_group(self, tts, helpers, gjobs: list[_Job]):
         """同签名一组请求 → 合并池 → t2s 混批 → 按请求 vits → 逐请求回填。
 
         结构逐段复刻 stock run() (L1136-1549), 差异仅:
@@ -403,10 +402,10 @@ class _Coalescer:
         split_bucket = False
 
         # -- 逐请求 set_seed + 预处理 + 行种子 → 合并池 --
-        data_all: List[dict] = []
-        fi_of: List[float] = []           # 请求 → fragment_interval
-        seed_of: List[int] = []           # 请求 → actual_seed
-        rows_of: List[List[int]] = []     # 请求 → 全局行号列表
+        data_all: list[dict] = []
+        fi_of: list[float] = []           # 请求 → fragment_interval
+        seed_of: list[int] = []           # 请求 → actual_seed
+        rows_of: list[list[int]] = []     # 请求 → 全局行号列表
         for gi, job in enumerate(gjobs):
             inp = job.inputs
             seed = inp.get("seed", -1)
@@ -424,7 +423,7 @@ class _Coalescer:
             if len(data) == 0:
                 # stock L1197-1199: 空切分 → 16000 静音 (该请求隔离)
                 job.future.set_result(
-                    (16000, np.zeros(int(16000), dtype=np.int16)))
+                    (16000, np.zeros(16000, dtype=np.int16)))
                 rows_of.append([])
                 continue
             if batch_rng_on:
@@ -439,7 +438,7 @@ class _Coalescer:
             return  # 全部空切分, 静音已回填
 
         # -- row_sampling 逐行覆盖 (采样参数组内不全同才有) --
-        row_sampling_map: Optional[List[Optional[dict]]] = None
+        row_sampling_map: list[dict | None] | None = None
         base_params = _sampling_params(base)
         for gi, job in enumerate(gjobs):
             p = _sampling_params(job.inputs)
@@ -546,7 +545,7 @@ class _Coalescer:
                 False, fi_of[gi], False)
             job.future.set_result((sr, audio))
 
-    def _group_solo(self, tts, gjobs: List[_Job]):
+    def _group_solo(self, tts, gjobs: list[_Job]):
         """vocoder (V3/V4) 组回退: 逐请求 tts.run (全 stock 路径 — set_seed/
         桥安装/vocoder 合成/异常重置皆由 run 内部完成)。"""
         for job in gjobs:
@@ -573,10 +572,10 @@ class _Coalescer:
         upsample_rate = math.prod(tts.vits_model.upsample_rates)
         audio_frag_idx = [
             pred_semantic_list[i].shape[0] * 2 * upsample_rate
-            for i in range(0, len(pred_semantic_list))
+            for i in range(len(pred_semantic_list))
         ]
         audio_frag_end_idx = [sum(audio_frag_idx[: i + 1])
-                              for i in range(0, len(audio_frag_idx))]
+                              for i in range(len(audio_frag_idx))]
         all_pred_semantic = torch.cat(pred_semantic_list).unsqueeze(0).unsqueeze(
             0).to(tts.configs.device)
         _batch_phones = torch.cat(phs).unsqueeze(0).to(tts.configs.device)
@@ -607,7 +606,7 @@ class _Coalescer:
 
     # -- 预处理 (逐段复刻 stock run() L1136-1196) ----------------------
 
-    def _preprocess(self, tts, helpers, inp: dict) -> List[dict]:
+    def _preprocess(self, tts, helpers, inp: dict) -> list[dict]:
         """单请求前端: ref 装载 + prompt 规范化 + 切分/BERT 提取。
 
         返回段列表 (可能为空 = 该请求静音)。异常向上抛 = 该请求隔离报错

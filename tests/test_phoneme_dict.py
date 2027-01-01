@@ -13,8 +13,6 @@
 from __future__ import annotations
 
 
-
-
 def test_phoneme_dict_load(requires_default_dict):
     """测试加载默认字典。"""
     from adr.data.phoneme_dict import load_default_phoneme_dict
@@ -28,8 +26,13 @@ def test_phoneme_dict_load(requires_default_dict):
 def test_phoneme_dict_special_tokens():
     """测试特殊 token 固定 ID。"""
     from adr.data.phoneme_dict import (
+        AP_TOKEN,
+        BOS_TOKEN,
+        EOS_TOKEN,
+        PAD_TOKEN,
+        SP_TOKEN,
+        UNK_TOKEN,
         load_default_phoneme_dict,
-        PAD_TOKEN, BOS_TOKEN, EOS_TOKEN, UNK_TOKEN, SP_TOKEN, AP_TOKEN,
     )
 
     pd = load_default_phoneme_dict()
@@ -149,7 +152,7 @@ def test_phoneme_dict_singleton():
 
 def test_phoneme_dict_vs_inference_pipeline():
     """测试 PhonemeDict 与 InferPipeline.text_to_phoneme_ids 一致。"""
-    from adr.data.phoneme_dict import load_default_phoneme_dict, encode_phonemes
+    from adr.data.phoneme_dict import encode_phonemes, load_default_phoneme_dict
     from adr.inference.pipeline import InferConfig, InferPipeline
     from adr.models.sovits import SoVITS, SoVITSConfig
 
@@ -173,6 +176,7 @@ def test_phoneme_dict_vs_inference_pipeline():
 def test_phoneme_dict_in_training_collate():
     """测试 PhonemeDict 集成到训练 collate。"""
     import numpy as np
+
     from adr.data.pipeline import TrainSample
     from adr.training.dataset import collate_samples
 

@@ -10,7 +10,7 @@ backward 时重计算激活以省去中间激活显存。
 from __future__ import annotations
 
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.utils.checkpoint import checkpoint
 
 

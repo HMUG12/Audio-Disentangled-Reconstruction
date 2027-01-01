@@ -17,7 +17,6 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DS_CODE_DIR = REPO_ROOT / "third_party" / "diffsinger_v1_code"
@@ -41,7 +40,7 @@ class DiffSingerEngine:
     - 全程加锁 (Gradio 多线程安全)
     """
 
-    def __init__(self, config: Optional[DiffSingerEngineConfig] = None):
+    def __init__(self, config: DiffSingerEngineConfig | None = None):
         self.config = config or DiffSingerEngineConfig()
         self._infer = None
         self._hparams = None
@@ -76,7 +75,7 @@ class DiffSingerEngine:
             return
         with self._ds_context():
             from inference.svs.ds_e2e import DiffSingerE2EInfer
-            from utils.hparams import set_hparams, hparams
+            from utils.hparams import hparams, set_hparams
             self._hparams = set_hparams(
                 config=f"checkpoints/{self.config.exp_name}/config.yaml",
                 exp_name=self.config.exp_name,
@@ -108,8 +107,8 @@ class DiffSingerEngine:
         note_dur_seq: str,
         is_slur_seq: str = "",
         text: str = "",
-        speedup: Optional[int] = None,
-    ) -> "tuple":
+        speedup: int | None = None,
+    ) -> tuple:
         """标注 → 24kHz wav。
 
         Args:
@@ -152,8 +151,8 @@ class DiffSingerEngine:
         text: str,
         notes: str,
         notes_duration: str,
-        speedup: Optional[int] = None,
-    ) -> "tuple":
+        speedup: int | None = None,
+    ) -> tuple:
         """word 级输入 (歌词 + 每字音符, '|' 分隔) → wav。"""
         import numpy as np
         import torch
@@ -178,9 +177,9 @@ class DiffSingerEngine:
         self,
         text: str,
         ref_audio: str,
-        speedup: Optional[int] = None,
-        voice_name: Optional[str] = None,
-    ) -> "tuple":
+        speedup: int | None = None,
+        voice_name: str | None = None,
+    ) -> tuple:
         """B4 桥: 任意歌词 + 参考音频旋律 → 歌声。
 
         参考音频提供旋律 (F0 量化为音符), 文本决定歌词。
@@ -206,6 +205,7 @@ class DiffSingerEngine:
                 import tempfile
 
                 import soundfile as sf
+
                 from adr.models.rvc_engine import get_rvc_engine
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                     tmp_in = f.name
@@ -219,7 +219,7 @@ class DiffSingerEngine:
         return wav, sr
     @staticmethod
     def load_opencpop_annotation(utt_id: str,
-                                 transcriptions: Optional[Path] = None,
+                                 transcriptions: Path | None = None,
                                  ) -> dict:
         """从 OpenCpop transcriptions.txt 读一条标注为 synthesize 参数。"""
         transcriptions = transcriptions or (
@@ -237,7 +237,7 @@ class DiffSingerEngine:
         raise KeyError(f"utt_id not found: {utt_id}")
 
 
-_ENGINE: Optional[DiffSingerEngine] = None
+_ENGINE: DiffSingerEngine | None = None
 
 
 def get_engine() -> DiffSingerEngine:

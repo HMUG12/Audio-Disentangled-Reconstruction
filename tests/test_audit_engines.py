@@ -146,7 +146,7 @@ def _patch_dl(monkeypatch, opener):
         lambda req, timeout=60: opener.open(req, timeout=timeout))
     monkeypatch.setattr(_dl, "_NO_PROXY_OPENER", opener)
     monkeypatch.setattr(_dl, "_DIRECT_ONLY", False)
-    monkeypatch.setattr(gsv_bootstrap.urllib.request, "getproxies", lambda: {})
+    monkeypatch.setattr(gsv_bootstrap.urllib.request, "getproxies", dict)
 
 
 def _patch_download_body(monkeypatch, body):
@@ -650,6 +650,7 @@ def test_bootstrap_ensure_serializes_workers(tmp_path, monkeypatch):
 
 def test_resolve_runtime_device_falls_back_when_cuda_unavailable(monkeypatch):
     import torch
+
     from adr.models.gsv_engine import resolve_runtime_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
@@ -658,6 +659,7 @@ def test_resolve_runtime_device_falls_back_when_cuda_unavailable(monkeypatch):
 
 def test_resolve_runtime_device_keeps_cuda_when_available(monkeypatch):
     import torch
+
     from adr.models.gsv_engine import resolve_runtime_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
@@ -669,6 +671,7 @@ def test_resolve_runtime_device_keeps_cuda_when_available(monkeypatch):
 def test_resolve_runtime_device_falls_back_when_arch_unsupported(monkeypatch):
     """驱动可见但轮子不含该卡算力 (P106 + cu130) → 必须回落 CPU。"""
     import torch
+
     from adr.models.gsv_engine import resolve_runtime_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
@@ -678,6 +681,7 @@ def test_resolve_runtime_device_falls_back_when_arch_unsupported(monkeypatch):
 
 def test_resolve_runtime_device_never_upgrades_cpu(monkeypatch):
     import torch
+
     from adr.models.gsv_engine import resolve_runtime_device
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)

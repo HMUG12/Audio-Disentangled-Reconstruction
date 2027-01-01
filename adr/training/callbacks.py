@@ -13,7 +13,7 @@ import math
 import time
 from abc import ABC
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -36,19 +36,19 @@ def _release_cuda_cache() -> None:
 class Callback(ABC):
     """回调基类。"""
 
-    def on_train_start(self, trainer: "Trainer", **kwargs) -> None:
+    def on_train_start(self, trainer: Trainer, **kwargs) -> None:
         pass
 
-    def on_train_end(self, trainer: "Trainer", **kwargs) -> None:
+    def on_train_end(self, trainer: Trainer, **kwargs) -> None:
         pass
 
-    def on_epoch_start(self, trainer: "Trainer", epoch: int, **kwargs) -> None:
+    def on_epoch_start(self, trainer: Trainer, epoch: int, **kwargs) -> None:
         pass
 
-    def on_epoch_end(self, trainer: "Trainer", epoch: int, metrics: dict, **kwargs) -> None:
+    def on_epoch_end(self, trainer: Trainer, epoch: int, metrics: dict, **kwargs) -> None:
         pass
 
-    def on_step_end(self, trainer: "Trainer", step: int, metrics: dict, **kwargs) -> None:
+    def on_step_end(self, trainer: Trainer, step: int, metrics: dict, **kwargs) -> None:
         pass
 
     def state_dict(self) -> dict:
@@ -61,7 +61,6 @@ class Callback(ABC):
 
     def load_state_dict(self, state: dict) -> None:
         """恢复 state_dict 写入的状态 (默认忽略)。"""
-        pass
 
 
 class CheckpointCallback(Callback):
@@ -81,7 +80,7 @@ class CheckpointCallback(Callback):
         self.save_best = save_best
         self.metric_name = metric_name
         self.mode = mode
-        self.best_value: Optional[float] = None
+        self.best_value: float | None = None
 
     def state_dict(self) -> dict:
         return {"best_value": self.best_value}
@@ -123,7 +122,7 @@ class EarlyStoppingCallback(Callback):
         self.mode = mode
         self.min_delta = min_delta
         self.counter = 0
-        self.best_value: Optional[float] = None
+        self.best_value: float | None = None
         self.should_stop = False
 
     def state_dict(self) -> dict:
@@ -261,13 +260,13 @@ class WavQualityCallback(Callback):
         self,
         n_samples: int = 5,
         n_timesteps: int = 10,
-        ref_audio: Optional[str] = None,
+        ref_audio: str | None = None,
         metric_name: str = "wav_quality",
         mode: str = "max",  # wav_quality 越大越好
         patience: int = 2,
         min_delta: float = 1e-3,
         use_placeholder_vocoder: bool = True,
-        vocoder_path: Optional[str] = None,
+        vocoder_path: str | None = None,
     ):
         self.n_samples = n_samples
         self.n_timesteps = n_timesteps
@@ -278,7 +277,7 @@ class WavQualityCallback(Callback):
         self.min_delta = min_delta
         self.use_placeholder_vocoder = use_placeholder_vocoder
         self.vocoder_path = vocoder_path
-        self.best_value: Optional[float] = None
+        self.best_value: float | None = None
         self.counter = 0
         self.should_stop = False
         self._history: list = []  # 各 epoch 的指标
@@ -408,7 +407,7 @@ class WavQualityCallback(Callback):
 
         return result
 
-    def on_train_end(self, trainer: "Trainer", **kwargs) -> None:
+    def on_train_end(self, trainer: Trainer, **kwargs) -> None:
         # 批次66 显存常驻: 训练结束释放懒加载的 BigVGAN (下次 fit 会重新懒加载)
         self._vocoder_cache = None
         _release_cuda_cache()
@@ -680,15 +679,15 @@ class ASRCallback(Callback):
         n_samples: int = 5,
         n_timesteps: int = 10,
         asr_model_size: str = "tiny",
-        asr_language: Optional[str] = "zh",
+        asr_language: str | None = "zh",
         use_real_vocoder: bool = True,
-        vocoder_path: Optional[str] = None,
+        vocoder_path: str | None = None,
         metric_name: str = "asr_cer",
         mode: str = "min",
         patience: int = 2,
         min_delta: float = 0.01,
-        use_placeholder_vocoder: Optional[bool] = None,
-        asr_model_sizes: Optional[list] = None,
+        use_placeholder_vocoder: bool | None = None,
+        asr_model_sizes: list | None = None,
     ):
         self.n_samples = n_samples
         self.n_timesteps = n_timesteps
@@ -708,7 +707,7 @@ class ASRCallback(Callback):
         self.mode = mode
         self.patience = patience
         self.min_delta = min_delta
-        self.best_value: Optional[float] = None
+        self.best_value: float | None = None
         self.counter = 0
         self.should_stop = False
         self._history: list = []
@@ -722,7 +721,7 @@ class ASRCallback(Callback):
         self._asr_failed: set = set()
         self._asr_cpu_fallback_set: set = set()
 
-    def on_train_end(self, trainer: "Trainer", **kwargs) -> None:
+    def on_train_end(self, trainer: Trainer, **kwargs) -> None:
         # 批次66 显存常驻: 释放 BigVGAN 与各尺寸 Whisper 缓存;
         # CTranslate2 显存不归 torch 管, 只能靠丢弃模型对象回收
         self._vocoder_cache = None
@@ -744,7 +743,7 @@ class ASRCallback(Callback):
             return None
         return self._vocoder_cache
 
-    def _get_asr(self, force_cpu: bool = False, size: Optional[str] = None):
+    def _get_asr(self, force_cpu: bool = False, size: str | None = None):
         """懒加载 ASR (faster-whisper), M7 支持按模型 size 分别缓存。
 
         Args:
@@ -758,6 +757,7 @@ class ASRCallback(Callback):
             return None
         try:
             from faster_whisper import WhisperModel
+
             from adr.core.device import cuda_callable, cuda_compute_capability
             device = "cpu" if force_cpu else ("cuda" if cuda_callable() else "cpu")
             if device == "cuda":
@@ -786,11 +786,11 @@ class ASRCallback(Callback):
             if size == self.asr_model_sizes[0]:
                 self._asr_load_failed = True
             print(f"  [ASR] Load failed ({size}): {type(e).__name__}: {e}")
-            print(f"  [ASR] Install: pip install faster-whisper")
+            print("  [ASR] Install: pip install faster-whisper")
             return None
         return self._asr_caches[size]
 
-    def _reload_asr_cpu(self, size: Optional[str] = None):
+    def _reload_asr_cpu(self, size: str | None = None):
         """CUDA 转录失败时, 重新加载 CPU 版 ASR (每个模型一次性回退)。"""
         size = size or self.asr_model_sizes[0]
         if size in self._asr_cpu_fallback_set:
@@ -811,7 +811,7 @@ class ASRCallback(Callback):
             tag="ASR",
         )
 
-    def _asr_transcribe(self, wav, sr=22050, size: Optional[str] = None) -> str:
+    def _asr_transcribe(self, wav, sr=22050, size: str | None = None) -> str:
         """wav → text (CUDA 失败自动回退 CPU)。
 
         Args:
@@ -822,6 +822,7 @@ class ASRCallback(Callback):
             return ""
         try:
             import tempfile
+
             import soundfile as sf
             # faster-whisper 需要 16kHz
             target_sr = 16000
@@ -850,7 +851,7 @@ class ASRCallback(Callback):
             print(f"  [ASR] transcribe failed ({size or 'primary'}): {type(e).__name__}: {e}")
             return ""
 
-    def _run_transcribe(self, asr, tmp_path: str, size: Optional[str] = None) -> str:
+    def _run_transcribe(self, asr, tmp_path: str, size: str | None = None) -> str:
         """执行转录, RuntimeError (如缺 cublas) 时回退 CPU 重试一次。"""
         try:
             segments, info = asr.transcribe(
@@ -1166,7 +1167,7 @@ class WarmRestartCallback(Callback):
         self.warmup_steps = warmup_steps
         self.max_restarts = max_restarts
         self.min_lr = min_lr
-        self.best_value: Optional[float] = None
+        self.best_value: float | None = None
         self.counter = 0
         self.n_restarts = 0
         self._exhausted = False  # min_lr 触底, 永久停用

@@ -97,3 +97,5 @@ venv/
 Thumbs.db
 .DS_Store
 desktop.ini
+
+测试/

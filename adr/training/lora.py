@@ -18,11 +18,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from adr.core import get_logger
 
@@ -43,8 +42,8 @@ class LoRAConfig:
     rank: int = 8
     alpha: int = 16
     dropout: float = 0.0
-    target_modules: List[str] = field(default_factory=lambda: ["out_proj", "linear1", "linear2"])
-    exclude_modules: List[str] = field(default_factory=list)
+    target_modules: list[str] = field(default_factory=lambda: ["out_proj", "linear1", "linear2"])
+    exclude_modules: list[str] = field(default_factory=list)
 
 
 class LoRALinear(nn.Module):
@@ -182,7 +181,7 @@ class LoRALinear(nn.Module):
         )
 
 
-def _should_apply_lora(name: str, target_modules: List[str], exclude_modules: List[str]) -> bool:
+def _should_apply_lora(name: str, target_modules: list[str], exclude_modules: list[str]) -> bool:
     """判断某层是否应被 LoRA 替换。"""
     for exc in exclude_modules:
         if exc in name:
@@ -223,7 +222,7 @@ def apply_lora(
     log = get_logger("adr.training.lora")
 
     # 1. 找到所有目标 Linear 层
-    targets: List[tuple[str, nn.Linear]] = []
+    targets: list[tuple[str, nn.Linear]] = []
     for name, module in model.named_modules():
         if isinstance(module, nn.Linear) and not getattr(module, "is_lora", False):
             if _is_quantized_linear(module):
@@ -291,7 +290,7 @@ def apply_lora(
     )
     return model
 
-def get_lora_state_dict(model: nn.Module) -> Dict[str, torch.Tensor]:
+def get_lora_state_dict(model: nn.Module) -> dict[str, torch.Tensor]:
     """提取 model 中所有 LoRA 参数 (state_dict 格式)。"""
     state = {}
     for name, m in model.named_modules():
@@ -303,7 +302,7 @@ def get_lora_state_dict(model: nn.Module) -> Dict[str, torch.Tensor]:
 
 def load_lora_state_dict(
     model: nn.Module,
-    state_dict: Dict[str, torch.Tensor],
+    state_dict: dict[str, torch.Tensor],
     strict: bool = True,
 ) -> tuple[int, int]:
     """加载 LoRA state_dict 到 model。
@@ -367,7 +366,7 @@ def try_apply_peft(
     model: nn.Module,
     rank: int = 8,
     alpha: int = 16,
-    target_modules: List[str] = None,
+    target_modules: list[str] = None,
 ):
     """尝试用 HuggingFace PEFT 库 (若已安装)。
 

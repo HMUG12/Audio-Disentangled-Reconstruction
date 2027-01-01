@@ -82,8 +82,7 @@ class SynthesisScheduler:
             if self._busy >= self._max:
                 # 只有真正排队才计入 waiting (无竞争准入不抬峰值)
                 self._waiting += 1
-                if self._waiting > self._max_waiting:
-                    self._max_waiting = self._waiting
+                self._max_waiting = max(self._max_waiting, self._waiting)
                 try:
                     while self._busy >= self._max:
                         if timeout is None:
@@ -105,8 +104,7 @@ class SynthesisScheduler:
             self._admitted += 1
             wait_ms = int((time.monotonic() - start) * 1000)
             self._last_wait_ms = wait_ms
-            if wait_ms > self._max_wait_ms:
-                self._max_wait_ms = wait_ms
+            self._max_wait_ms = max(self._max_wait_ms, wait_ms)
             ticket = AdmissionTicket(wait_ms, self._waiting, self._busy)
         try:
             yield ticket

@@ -23,7 +23,6 @@ import posixpath
 import re
 from io import BytesIO
 from pathlib import Path
-from typing import Union
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -95,7 +94,7 @@ class TTS_Request(BaseModel):
     fragment_interval: float | None = None  # 批次33: None → 引擎侧 env (默认 0.3 = GSV 原行为)
     seed: int = -1
     media_type: str = "wav"
-    streaming_mode: Union[bool, int] = False
+    streaming_mode: bool | int = False
     parallel_infer: bool = True
     repetition_penalty: float = 1.35
     sample_steps: int = 32
@@ -489,7 +488,7 @@ async def tts_get_endpoint(
     repetition_penalty: float = 1.35,
     sample_steps: int = 32,
     super_sampling: bool = False,
-    streaming_mode: Union[bool, int] = False,
+    streaming_mode: bool | int = False,
     overlap_length: int = 2,
     min_chunk_length: int = 16,
     profile: str = None,

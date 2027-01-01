@@ -21,11 +21,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional, Union
 
 from adr.core import get_logger
 from adr.core.config import adr_data_dir
-
 
 # 特殊 token (固定 ID,与 content_encoder padding_idx=0 对齐)
 PAD_TOKEN = "<pad>"      # 0
@@ -58,13 +56,13 @@ class PhonemeDict:
         ['zh', 'ong']
     """
 
-    def __init__(self, entries: Dict[str, List[str]], name: str = "custom"):
+    def __init__(self, entries: dict[str, list[str]], name: str = "custom"):
         """entries: 音素 → 切分列表"""
         self.name = name
         # 特殊 token 在前,固定 ID
         specials = [PAD_TOKEN, BOS_TOKEN, EOS_TOKEN, UNK_TOKEN, SP_TOKEN, AP_TOKEN]
-        self._id2token: List[str] = list(specials)
-        self._token2id: Dict[str, int] = {t: i for i, t in enumerate(specials)}
+        self._id2token: list[str] = list(specials)
+        self._token2id: dict[str, int] = {t: i for i, t in enumerate(specials)}
         # 业务音素
         for phon in entries:
             if phon in self._token2id:
@@ -72,7 +70,7 @@ class PhonemeDict:
             self._token2id[phon] = len(self._id2token)
             self._id2token.append(phon)
         # 切分表
-        self._split: Dict[str, List[str]] = dict(entries)
+        self._split: dict[str, list[str]] = dict(entries)
         # 给特殊 token 自己的切分
         self._split[PAD_TOKEN] = [PAD_TOKEN]
         self._split[BOS_TOKEN] = [BOS_TOKEN]
@@ -80,9 +78,9 @@ class PhonemeDict:
         self._split[UNK_TOKEN] = [UNK_TOKEN]
 
     @classmethod
-    def from_opencpop(cls, dict_path: Union[str, Path]) -> "PhonemeDict":
+    def from_opencpop(cls, dict_path: str | Path) -> PhonemeDict:
         """从 DiffSinger opencpop-extension.txt 加载。"""
-        entries: Dict[str, List[str]] = {}
+        entries: dict[str, list[str]] = {}
         with open(dict_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -111,7 +109,7 @@ class PhonemeDict:
             return self._id2token[idx]
         return UNK_TOKEN
 
-    def split_tokens(self, phoneme: str) -> List[str]:
+    def split_tokens(self, phoneme: str) -> list[str]:
         """音素 → 切分 (如 'zhong' → ['zh', 'ong'])。"""
         return self._split.get(phoneme, [UNK_TOKEN])
 
@@ -122,7 +120,7 @@ class PhonemeDict:
         return f"PhonemeDict(name={self.name}, vocab_size={self.vocab_size})"
 
 
-def find_default_dict_path() -> Optional[Path]:
+def find_default_dict_path() -> Path | None:
     """搜索默认 DiffSinger 字典路径。"""
     for cand in DEFAULT_DICT_PATHS:
         if cand.exists():
@@ -170,10 +168,10 @@ def _strip_tone(phoneme: str) -> str:
 
 
 def encode_phonemes(
-    text_or_phonemes: Union[str, List[str]],
-    phoneme_dict: Optional[PhonemeDict] = None,
+    text_or_phonemes: str | list[str],
+    phoneme_dict: PhonemeDict | None = None,
     strip_tone: bool = True,
-) -> List[int]:
+) -> list[int]:
     """文本/音素列表 → 音素 id 列表。
 
     Args:
@@ -209,9 +207,14 @@ def encode_phonemes(
 
 
 __all__ = [
+    "AP_TOKEN",
+    "BOS_TOKEN",
+    "EOS_TOKEN",
+    "PAD_TOKEN",
+    "SP_TOKEN",
+    "UNK_TOKEN",
     "PhonemeDict",
-    "load_default_phoneme_dict",
     "encode_phonemes",
     "find_default_dict_path",
-    "PAD_TOKEN", "BOS_TOKEN", "EOS_TOKEN", "UNK_TOKEN", "SP_TOKEN", "AP_TOKEN",
+    "load_default_phoneme_dict",
 ]

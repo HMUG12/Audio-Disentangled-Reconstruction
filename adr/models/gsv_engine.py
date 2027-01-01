@@ -29,7 +29,12 @@ from collections import OrderedDict
 from concurrent.futures import TimeoutError as FuturesTimeout
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+
+from adr.core import settings
+from adr.core.audit import log_event
+from adr.core.exceptions import EngineLoadingError, EngineStalledError
+from adr.core.scheduler import SynthesisScheduler
+from adr.models.gsv_coalescer import _Coalescer
 
 # 批次26: 段缓存拆至 gsv_runtime, 此处 re-export 保持既有访问面不变
 # (tests 直接用 gsv_engine._SEG_CACHE / _seg_cache_clear 等)
@@ -41,11 +46,6 @@ from adr.models.gsv_runtime import (  # noqa: F401
     _seg_cache_key,
     _seg_cache_put,
 )
-from adr.core import settings
-from adr.core.audit import log_event
-from adr.core.exceptions import EngineLoadingError, EngineStalledError
-from adr.core.scheduler import SynthesisScheduler
-from adr.models.gsv_coalescer import _Coalescer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 GSV_DIR = REPO_ROOT / "third_party" / "gpt_sovits"
@@ -100,7 +100,7 @@ _WATCHDOG_STARTED = False
 # 的请求都在线程池里整文件 torch.load + 慢路径 f.read() (峰值 2× 文件体积),
 # 稳态调用/并发几次即 OOM。与 _ensure_weights 同一指纹 (路径 + mtime_ns +
 # size): 文件被换掉指纹变化 → 自动重校验, 不会漏检。
-_WEIGHTS_CHECKED: "OrderedDict[tuple[str, int, int], None]" = OrderedDict()
+_WEIGHTS_CHECKED: OrderedDict[tuple[str, int, int], None] = OrderedDict()
 _WEIGHTS_CHECKED_LOCK = threading.Lock()
 _WEIGHTS_CHECKED_MAX = 256
 
@@ -146,6 +146,7 @@ def _half_supported_on_cuda() -> bool:
     """当前 GPU 是否支持 fp16 推理 (Maxwell 5.x 不支持, 见 GPU_ARCHS)。"""
     try:
         import torch
+
         from adr.core.device import describe_arch
         cap = torch.cuda.get_device_capability(0)
         meta = describe_arch((int(cap[0]), int(cap[1])))
@@ -254,7 +255,7 @@ def is_nltk_missing(e: BaseException) -> bool:
     return any(k in msg for k in ("cmudict", "averaged_perceptron", "nltk"))
 
 
-def _nvidia_driver_version() -> Optional[str]:
+def _nvidia_driver_version() -> str | None:
     """nvidia-smi 查驱动版本 (批次57, 零依赖): 驱动未装/不在 PATH → None。
     排障关键: "驱动已装但 CUDA 不可用" = 驱动版本低于 torch 轮子所需。"""
     import subprocess
@@ -557,7 +558,7 @@ def weights_stamp(path: str) -> tuple[str, int, int]:
         return (path, 0, 0)
 
 
-def _resolve_fragment_interval(fragment_interval: Optional[float]) -> float:
+def _resolve_fragment_interval(fragment_interval: float | None) -> float:
     """Track E (批次33): 句末静音秒数解析 — None → env ADR_TTS_FRAGMENT_INTERVAL
     (默认 0.3 = GSV 原行为); 显式传入钳到 [0, 2] (负数会使下游 np.zeros 崩)。
     (批次36: env 读取委托 settings 单源)"""
@@ -630,8 +631,7 @@ class _OnnxBertFeat:
                     if _export_dev.type != "cpu":
                         m.to("cpu")
                     self._export(m)
-                from onnxruntime import (GraphOptimizationLevel, InferenceSession,
-                                         SessionOptions)
+                from onnxruntime import GraphOptimizationLevel, InferenceSession, SessionOptions
                 opts = SessionOptions()
                 opts.graph_optimization_level = GraphOptimizationLevel.ORT_ENABLE_ALL
                 self._sess = InferenceSession(str(self.cache_path), opts,
@@ -710,7 +710,7 @@ class _RuntimeProbe:
         self.stream = stream
         self.samples = 0
         self.sr = 0
-        self.ttfb_ms: Optional[int] = None
+        self.ttfb_ms: int | None = None
 
     def __enter__(self):
         self.start()
@@ -760,7 +760,7 @@ class _RuntimeProbe:
 class GSVEngine:
     """GPT-SoVITS 推理引擎 (懒加载 + 锁 + cwd 上下文, 同 DiffSingerEngine 模式)。"""
 
-    def __init__(self, config: Optional[GSVEngineConfig] = None):
+    def __init__(self, config: GSVEngineConfig | None = None):
         self.config = config or GSVEngineConfig()
         self._tts = None
         self._lock = threading.Lock()
@@ -770,7 +770,7 @@ class GSVEngine:
         # 批次90 (R3-OBS-01): 降级起点 (monotonic)。只有模型真正重建成功才清零 —
         # 卡死 worker 持锁时 _stalled 会先被 _drop_stalled_model 清掉, 但重建会
         # 卡在 _lock/_CHDIR_LOCK 上, 单看 _stalled 会漏判"永久不可用"。
-        self._degraded_since: Optional[float] = None
+        self._degraded_since: float | None = None
         # 批次63 第三子批 (m10 ④): N=1 硬预算调度 — 排队/预算/调度报告收口到
         # SynthesisScheduler; _lock 仍是引擎态硬闸 (旁路调度者也被串行化)。
         # 批次64 第一子批: N=2 固定份额调度层, 放宽准入到 2 槽; _lock 仍串行化,
@@ -892,7 +892,7 @@ class GSVEngine:
         finally:
             self._lock.release()
 
-    def _mark_stalled(self, worker: Optional[threading.Thread],
+    def _mark_stalled(self, worker: threading.Thread | None,
                       where: str = "流式") -> None:
         """批次82 (#1): 流式 worker 超时未退出 — 标记引擎不可复用。
 
@@ -1223,8 +1223,8 @@ class GSVEngine:
 
             _ta.load = _sf_load
 
-    def warmup(self, vits_weights: Optional[str] = None,
-               t2s_weights: Optional[str] = None):
+    def warmup(self, vits_weights: str | None = None,
+               t2s_weights: str | None = None):
         """预热: 后台线程调用, 把权重加载从首次合成挪到启动期 (A1)。
 
         传权重时额外热换到目标权重 — 否则首次流式调用要付 ~12s 的
@@ -1234,8 +1234,8 @@ class GSVEngine:
             self._lazy_init()
             self._ensure_weights(vits_weights, t2s_weights)
 
-    def _ensure_weights(self, vits_weights: Optional[str],
-                        t2s_weights: Optional[str]):
+    def _ensure_weights(self, vits_weights: str | None,
+                        t2s_weights: str | None):
         """热换到目标权重, 同指纹幂等跳过 (批次 9; 批次77 改指纹)。
 
         上游 init_vits_weights/init_t2s_weights 无条件完整重载 — 稳态下
@@ -1289,7 +1289,7 @@ class GSVEngine:
             import torch
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-        except Exception:  # noqa: BLE001 - 回收失败不影响合成
+        except Exception:
             logging.getLogger("adr").debug("[gsv] 换权后回收显存失败", exc_info=True)
 
     @staticmethod
@@ -1303,7 +1303,7 @@ class GSVEngine:
         return re.sub(r"，{2,}", "，", text).strip("，")
 
     @staticmethod
-    def _stream_head_split(text: str, max_head: int = 14) -> "tuple":
+    def _stream_head_split(text: str, max_head: int = 14) -> tuple:
         """W1 首包优化: 从长文本切出短首段 (句末标点优先, 逗号次之)。
 
         实测 (output/bench_stream.json): 首块延迟 ∝ 首段长度, 45 字长句
@@ -1337,10 +1337,7 @@ class GSVEngine:
         segs, buf = [], ""
         for ch in text:
             buf += ch
-            if len(buf) >= max_len and ch in "，,、：:—…":
-                segs.append(buf)
-                buf = ""
-            elif len(buf) >= max_len + 15:  # 无标点硬切兜底
+            if len(buf) >= max_len and ch in "，,、：:—…" or len(buf) >= max_len + 15:
                 segs.append(buf)
                 buf = ""
         if buf:
@@ -1354,15 +1351,15 @@ class GSVEngine:
         prompt_text: str = "",
         text_lang: str = "zh",
         prompt_lang: str = "zh",
-        t2s_weights: Optional[str] = None,
-        vits_weights: Optional[str] = None,
+        t2s_weights: str | None = None,
+        vits_weights: str | None = None,
         split_method: str = "cut3",
         head_seed: int = -1,
         top_k: int = 15,
         top_p: float = 1.0,
         temperature: float = 1.0,
         speed_factor: float = 1.0,
-        fragment_interval: Optional[float] = None,
+        fragment_interval: float | None = None,
     ):
         """流式合成: 逐块 yield (wav_chunk float32 [-1,1], sr)。
 
@@ -1380,8 +1377,9 @@ class GSVEngine:
               ADR_TTS_FRAGMENT_INTERVAL (默认 0.3 = GSV 原行为); 置 0 可
               消除句间停顿 (Track E)
         """
-        import numpy as np
         import queue as _queue
+
+        import numpy as np
 
         text = self._sanitize_text(text)
         ref_audio = str(Path(ref_audio).resolve())
@@ -1409,7 +1407,7 @@ class GSVEngine:
             q_max = max(16, int(os.environ.get("ADR_TTS_STREAM_QUEUE_MAX", "256")))
         except ValueError:
             q_max = 256
-        q: "_queue.Queue" = _queue.Queue(maxsize=q_max)
+        q: _queue.Queue = _queue.Queue(maxsize=q_max)
         cancel = threading.Event()
         _DONE = object()
 
@@ -1589,7 +1587,7 @@ class GSVEngine:
         """
         import queue as _queue
 
-        q: "_queue.Queue" = _queue.Queue()
+        q: _queue.Queue = _queue.Queue()
         box: dict = {}
 
         def _produce():
@@ -1629,14 +1627,14 @@ class GSVEngine:
         prompt_lang: str = "zh",
         speed_factor: float = 1.0,
         seed: int = -1,
-        t2s_weights: Optional[str] = None,   # C2: 微调后的 s1 ckpt
-        vits_weights: Optional[str] = None,  # C2: 微调后的 s2 pth
+        t2s_weights: str | None = None,   # C2: 微调后的 s1 ckpt
+        vits_weights: str | None = None,  # C2: 微调后的 s2 pth
         split_method: str = "cut1",          # 切句方式, 见 synthesize_stream
         top_k: int = 15,
         top_p: float = 1.0,
         temperature: float = 1.0,
-        fragment_interval: Optional[float] = None,
-    ) -> "tuple":
+        fragment_interval: float | None = None,
+    ) -> tuple:
         """零样本克隆朗读: (text, 参考音频) → (wav, sr)。
 
         Args:
@@ -1792,7 +1790,7 @@ def synth_level_state() -> dict:
     }
 
 
-_ENGINE: Optional[GSVEngine] = None
+_ENGINE: GSVEngine | None = None
 _ENGINE_LOCK = threading.Lock()  # 批次41a: 单例创建锁 (多线程首次并发防多实例)
 _LOADING = False   # 后台预热进行中 (服务启动期, 供控制台显示引擎三态)
 # F7: 模型加载墙钟起点 — lazy_init 卡在 import/权重下载时也纳入看门狗
@@ -2072,7 +2070,7 @@ def synth_busy() -> int:
     return _ENGINE.synth_busy() if _ENGINE is not None else 0
 
 
-def sched_stats() -> Optional[dict]:
+def sched_stats() -> dict | None:
     """进程级调度报告 (批次63, 引擎未初始化时 None, 不触发加载)。"""
     return _ENGINE.sched_stats() if _ENGINE is not None else None
 

@@ -66,7 +66,7 @@ def run_profile(eng, text, ref, vits, device: str, out: dict) -> None:
     首跑不进 profiler (懒初始化/JIT 噪声), 第二跑才采样。
     """
     import torch
-    from torch.profiler import profile, ProfilerActivity
+    from torch.profiler import ProfilerActivity, profile
 
     eng.synthesize(text, ref, vits_weights=vits, split_method="cut0", seed=0)
     acts = [ProfilerActivity.CPU]
@@ -105,6 +105,7 @@ def main():
         os.environ["ADR_TORCH_THREADS"] = str(args.threads)
 
     import torch
+
     from adr.models.gsv_engine import GSVEngine
     from adr.models.voice_library import load_voice
 
