@@ -1,0 +1,136 @@
+# GSV 情感引导（CoCoEmo 思路移植）实施规范
+
+> 状态：方案归档（2027-01-01），待实施。
+> 来源：外部研究笔记《CoCoEmo 搬到 GSV — 可行性与做法》（用户提供），已对照本仓库 vendor 的 GSV 代码逐条核实。
+> 关联：[future-optimization-roadmap.md](future-optimization-roadmap.md) §7（情感表现力）、[index-tts-hybrid-resource-spec.md](index-tts-hybrid-resource-spec.md)。
+> 论文：CoCoEmo arXiv:2602.03420（MIT）；参考 EmoSteer-TTS 2508.03543 / TED-TTS 2601.03170 / 权重合并 2407.00766。
+
+---
+
+## 一、 核心思路与代码核实结论
+
+CoCoEmo 的做法：同一人"平静 vs 情绪"成对录音 → 在语言模型（GPT 段）若干层记录
+注意力输出激活 → 情绪组均值减平静组均值得到"情绪方向向量" v → 合成时
+`新激活 = 原激活 + α × v`。混合情绪 = 向量按比例相加（如 0.7×悲 + 0.3×怒）。免训练。
+
+对照本仓库 vendor 代码（third_party/gpt_sovits, 钉 d523079）逐条核实：
+
+| 论断 | 核实结果 |
+| --- | --- |
+| `set_ref_audio` 依次做 `_set_prompt_semantic`(给 GPT) / `_set_ref_spec`(给 SoVITS)；路径不变则不重载 | ✓ TTS.py L750/L764/L808 |
+| GSV 推理走 `T2SBlock`（普通类，不经过 nn.Module）→ **挂 hook 无效** | ✓ t2s_model.py L89；process_prompt L136/L231 直接取 `layer.self_attn.out_proj.weight/bias`（L340-343） |
+| 注入点 = 注意力输出进 out_proj 之前；**免 hook 技巧**：把 `α×W×v` 加到 out_proj.bias 上，效果数学等价，核心代码零改动 | ✓ 注入点核实；等价性为数学推导（合成后须还原偏置） |
+| GSV v2 GPT 实际 24 层 / 宽 512 / 16 头（s1longer-v2.yaml）；t2s_model.py 头部 default_config 的 12 层 8 头不是实际配置 | ✓ |
+| CoCoEmo 现成向量（896/1024 宽）不可用 — 尺寸不匹配且各模型维度语义不对齐，必须用实际权重重新提取 | ✓（推论必然成立） |
+| 在声学段（SoVITS）引导会明显伤音色 → 只做 GPT 段 | 论文结论，GSV 上未验证 |
+| GSV v2Pro/v3/v4 差异：两路参考拆分只适用 v1/v2/v2Pro；v3/v4 声码器路径要求参考与 GPT 提示同一条音频，拆开会错位 | 与 vendor 代码结构一致 |
+
+论文关键数字（英语模型，供量级参考）：情绪贴合 TEP 0.197→0.504（IEMOCAP 文字-情绪不一致场景）；
+音色相似度基本不变（0.871→0.870）；α 稳定区间 0~4.5，α=6 偶发听不清。
+
+## 二、 实施顺序（按性价比）
+
+### 步骤 a：两路参考分开喂（最先做，几乎零改动）
+`GPT 吃情绪参考、SoVITS 吃平静参考`，用现成私有方法组合即可，不动文件：
+
+```python
+tts.set_ref_audio(情绪wav)
+tts._set_ref_spec(平静wav)          # 只换 SoVITS 这一路
+for r in tts.run({"ref_audio_path": 情绪wav, ...}):
+    ...
+tts._set_ref_spec(情绪wav)          # 用完还原
+```
+
+- 交叉测试（GPT 平静/情绪 × SoVITS 平静/情绪 共 4 组、同种子、盲听）可判定
+  "情绪到底有多少由 GPT 决定" — 若 GPT 路几乎无变化，后续引导实验直接停。
+- 正式化：`run()` 的 set_ref_audio 段后加可选参数 `timbre_ref_path`；
+  **缓存键与合批签名必须带上它**。
+- 附带手段：SoVITS 多参考风格向量取平均（module/models.py decode），
+  `aux_ref_audio_paths` 混入第二条可做音色/风格调和。
+
+### 步骤 b：按情绪自动选参考（半天级，效果最可预期）
+即 roadmap §7 的"多情绪参考音频自动路由"：档案绑定多条带情绪标签的 ref
+（平静/开心/严肃/客服），按 `prompt_tags` 自动路由。本规范与其互为补充：
+b 管"参考带动情绪"，引导向量管"参考之外的连续旋钮"。
+
+### 步骤 c：引导向量实验（风险最大，放后）
+1. **数据**：同一人同句成对录音（平静 + 单情绪），起步每类 30~50 对（每条 3~10s，
+   GSV ref 处理函数会拒收超范围）；公开库 ESD（10 位普通话说话人，仅限研究用途）或自录。
+2. **提取**（新文件 `adr/tools/extract_emotion_vec.py`）：
+   - 输入拼接 = 参考文字音素 + 目标文字音素（借
+     `tts.text_preprocessor.segment_and_extract_feature_for_text` 顺取 BERT 特征）；
+   - 语义 token = 平静参考 token + 目标录音 token（借 `tts._set_prompt_semantic`
+     → `tts.prompt_cache["prompt_semantic"]`）；
+   - **注意**：_set_prompt_semantic 结尾补 0.3s 静音 ≈ 8 个 token，
+     取"最后一个位置"会取到静音 — 改为目标段去尾后取平均（两种都试）；
+   - 读激活：把 `T2SBlock.process_prompt` 用纯 Python 重写（参照
+     `adr_t2s_static_kv.py` 的 `_decode_step`/`_static_kv_batch1`，mask 照抄），
+     逐层记录 `attn[0, 目标起点:-8].mean(0)`；
+   - 选层：留出验证句看哪几层可分性最好，取前 2~3 层（不照抄 17/14 或 6/8/1）。
+3. **注入**（新文件 `adr/models/emotion_steer.py`）：
+
+```python
+@contextmanager
+def steer(tts, vecs, alpha):        # vecs = {层号: 512 维向量}
+    layers = tts.t2s_model.model.h.layers
+    saved = {}
+    with torch.no_grad():
+        for i, v in vecs.items():
+            proj = layers[i].self_attn.out_proj
+            saved[i] = proj.bias.clone()
+            proj.bias.add_(alpha * (proj.weight @ v.to(proj.weight)))
+    try:
+        yield
+    finally:
+        with torch.no_grad():
+            for i, b in saved.items():
+                layers[i].self_attn.out_proj.bias.copy_(b)
+```
+
+4. **必须做随机向量对照**（等长随机向量替换 v）— 很多"有变化"只是扰动。
+
+### 步骤 d：情绪微调权重合并（最后，成本最高）
+每类情绪各微调一份按比例平均权重（2407.00766 验证过平滑插值）；
+缺点是每类都要数据 + 训练，换比例要重新生成。
+
+## 三、 接入 ADR 的改动清单（步骤 c 落地时）
+
+1. `gsv_engine.py`：`synthesize` / `synthesize_stream` 增加 `emotion`、`alpha` 参数；
+   `steer` 必须包住**整个** `for ... in self._tts.run(inputs)` 循环（run 是流式产出的），
+   且放在引擎锁**内**（偏置是全局状态）。
+2. 合批：带情绪的请求**不走合批**（`gsv_coalescer.py` 例外路由；改 `_signature` 加参数亦可但更繁）。
+3. 两处缓存必须带情绪参数（否则回放无情绪旧音频）：
+   `gsv_runtime.py` 的 `_seg_cache_key`；`adr/server/tts_cache.py` 的 `_KEY_FIELDS`
+   （**CACHE_VERSION 加一** — 该缓存落盘保存）。
+4. 与加速开关的交互（需实测）：
+   - 静态 KV（ADR_T2S_STATIC_KV）：与推理共用同一偏置张量 → 改偏置应生效；
+     **须核对本仓桥接是否引用原张量还是拷贝**；
+   - CUDA Graph：录好的图读固定内存地址 → 原地改偏置**应当**在重放时生效（推断，需实测）；
+     但分桶 runner 另有一份 GPT（`CUDAGraphRunner.load_decoder`，属性名是
+     `attention.out_proj` 非 `self_attn`，存于 `adr_t2s_bridge` 的 `_bridge_cache`）—
+     要改那一份；**实验阶段直接关 CUDA Graph 最省事**；
+   - GSV 上游新 t2s_accel 也自带一份权重，升级 GSV 时需重新核对。
+5. 资源：仅多存几个 512 维向量 + 每次合成几次小矩阵乘法，8GB A2000 可忽略。
+
+## 四、 验收与放弃标准
+
+**成功标准**（建议值）：
+1. 未参与提取的 20 句盲听二选一，≥15 句引导版更像目标情绪（纯蒙概率约 2%）；
+2. α 1→3 听感逐步加强；
+3. 不吞字不复读（ASR 核对）、音色不变；
+4. 明显优于随机向量对照。
+
+**放弃标准**：各层单独与组合、两种取激活方式都试过仍赢不了随机向量；
+或只有 α 加到开始吞字时才听得出变化。
+
+**明确不解决**（引导的边界）：哭腔/大喊（引导只能放大模型已有的倾向，
+要用真实情绪参考 a/b 或专门数据微调）；电音（多出在 SoVITS/声码器/参考质量，
+排查法 = 固定文字与种子只换 SoVITS 权重或参考对比）；自然对话感与句内情绪切换
+（后者参考 TED-TTS）；整句单一强度，无句内渐变。
+
+## 五、 与现有体系的关系
+
+- 与 G3 情感线（style_presets 采样参数 + prompt_tags 插件）互补：预设管分档风格，
+  步骤 b 管参考路由，引导向量补"连续强度旋钮"；三者叠加是完整的情感控制面。
+- 依赖钉版：本方案不新增任何依赖（纯 torch 张量操作），不触碰依赖欠账清单。
+- 验证工具复用：盲听对齐 `scripts/mos_ab_test.py`，ASR 核对复用训练门禁的 ASR 回调。
