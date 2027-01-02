@@ -165,3 +165,24 @@ def steer(tts, vecs, alpha):        # vecs = {层号: 512 维向量}
   冷淡 matched 6.18s vs natural 5.62s — 低温采样确实改变节奏）。
 - **下一步**：+30% 之后剩余空间主要在参考音频（style_presets 的 record_guide
   本就是"人设的主要杠杆"）→ 按规范步骤 b 落地"多情绪参考自动路由"。
+
+### 实验 3：步骤 b 落地 — 多情绪参考自动路由（2027-01-02）
+- 实现（`6bc7c00` 之后批次）：
+  - `voice_library.bind_emotion_ref/remove_emotion_ref`：档案绑定多条带情绪
+    标签的 ref（`refs/<tag>.wav` + meta.emotion_refs），复用 ref 的 3~10s
+    时长兜底；load_voice 解析为绝对路径，丢失文件条目剔除不让档案加载失败。
+  - `adr/models/emotion_router.py`：意图 → 条目，两级匹配（显式 tag 精确命中
+    优先 → keywords+标签名子串计数打分）；未绑定/未命中返回 None 回退默认
+    参考，路由是增强不是硬依赖。
+  - `SynthesisService.profile_fill(emotion=...)`：路由命中换 ref + 条目自己的
+    prompt_text（错配 prompt 是毒药 → 条目转写优先于档案默认）；请求显式
+    ref 时不路由。v2 wire 新增 `emotion` 参数透传。
+- 最小验证（`scripts/probe_emotion_route.py`，V1 自然/V2 冷淡成对参考，底模
+  seed=42，不写用户档案库）：意图"自然 日常聊天"→V1、"冷淡 理性"→V2，
+  路由断言全过；采样参数按路由联动（moss 参数配 V2）。
+- 待盲听观察点：`系统播报_routed_moss` 输出 12.4s（同文本其余条件 ~6s）—
+  V2 冷淡演绎 + 低温采样在长句上节奏明显拖缓，"慢而稳"或"拖沓"待用户判读。
+- 已知成本：多参考交替合成会在两次 `set_ref_audio` 间触发重载
+  （prompt_cache 按路径缓存），高频交替场景收益/成本待实测。
+- **下一步**：用户为常用音色录制 2~3 条情绪参考（按 style_presets record_guide），
+  真实档案绑定后实测路由收益；WebUI 情绪选择控件后置。

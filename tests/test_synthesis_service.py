@@ -122,6 +122,53 @@ def test_profile_fill_fallback_semantics(voice_dir):
     assert filled["vits_weights"] == ""  # 显式空串不兜底
 
 
+# ─── profile_fill: 情绪参考路由 (规范步骤 b) ───
+
+_EMO_META = {
+    "ref_audio": "default.wav",
+    "prompt_text": "默认转写",
+    "emotion_refs": {
+        "moss": {"ref": "moss.wav", "keywords": ["冷淡", "理性"],
+                 "prompt_text": "冷淡转写"},
+        "natural": {"ref": "natural.wav", "keywords": ["自然"], "prompt_text": ""},
+    },
+}
+
+
+def test_profile_fill_emotion_routes_ref_and_prompt():
+    """命中条目: ref 换路由参考, prompt 用条目转写优先于档案默认 (错配是毒药)。"""
+    filled = SynthesisService.profile_fill(_EMO_META, emotion="冷淡 理性一点")
+    assert filled["ref_audio_path"] == "moss.wav"
+    assert filled["prompt_text"] == "冷淡转写"
+
+
+def test_profile_fill_emotion_exact_tag_and_no_prompt_entry():
+    """显式 tag 精确命中 (大小写不敏感); 条目无转写 → 回档案默认 prompt。"""
+    filled = SynthesisService.profile_fill(_EMO_META, emotion="MOSS")
+    assert filled["ref_audio_path"] == "moss.wav"
+    filled = SynthesisService.profile_fill(_EMO_META, emotion="自然")
+    assert filled["ref_audio_path"] == "natural.wav"
+    assert filled["prompt_text"] == "默认转写"
+
+
+def test_profile_fill_emotion_no_hit_falls_back():
+    """未命中/未绑定/空意图 → 静默回退默认参考, 不报错 (路由是增强)。"""
+    for intent in ("完全无关的意图", ""):
+        filled = SynthesisService.profile_fill(_EMO_META, emotion=intent)
+        assert filled["ref_audio_path"] == "default.wav"
+        assert filled["prompt_text"] == "默认转写"
+    filled = SynthesisService.profile_fill(
+        {"ref_audio": "d.wav", "prompt_text": "p"}, emotion="冷淡")
+    assert filled["ref_audio_path"] == "d.wav"
+
+
+def test_profile_fill_emotion_explicit_ref_wins():
+    """请求显式传 ref → 不路由 (路由仅兜底显式 ref 缺席场景)。"""
+    filled = SynthesisService.profile_fill(
+        _EMO_META, ref_audio_path="custom.wav", emotion="冷淡")
+    assert filled["ref_audio_path"] == "custom.wav"
+
+
 # ─── validate_params ───
 
 def test_validate_params_missing_text():

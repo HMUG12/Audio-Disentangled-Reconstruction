@@ -417,6 +417,70 @@ def _rollback_voice_locked(name: str) -> dict:
     return meta
 
 
+def bind_emotion_ref(
+    name: str,
+    tag: str,
+    audio_path: str,
+    keywords: list[str] | None = None,
+    prompt_text: str = "",
+) -> dict:
+    """规范步骤 b: 档案绑定带情绪标签的参考音频 (多情绪参考自动路由)。
+
+    refs/<tag>.wav 落盘 (复用 ref 的 3~10s 时长兜底), meta["emotion_refs"][tag]
+    记 {ref, keywords, prompt_text, added_at}。prompt_text 是该条参考自己的
+    转写 — 路由命中时替换档案默认 prompt_text (错配 prompt 是情感毒药,
+    见 emotion-steering-gsv-spec.md §六 教训 2)。
+    返回更新后的 emotion_refs (tag → 条目)。
+    """
+    if not is_safe_name(name):
+        raise ValueError(f"音色档案名非法: {name!r}")
+    tag = (tag or "").strip()
+    if not tag or not is_safe_name(tag):
+        raise ValueError(f"情绪标签非法: {tag!r} (须为安全的文件名成分)")
+    _migrate_legacy_once()
+    vdir = VOICES_DIR / name
+    if not (vdir / "meta.json").exists():
+        raise ValueError(f"档案不存在: {name}")
+    kws = sorted({k.strip().lower() for k in (keywords or []) if k and k.strip()})
+    with profile_lock(name):   # 批次66: ref + meta 整体与同名其他写者串行
+        meta = json.loads((vdir / "meta.json").read_text(encoding="utf-8"))
+        if meta.get("locked"):
+            raise ValueError(f"档案「{name}」是分发式锁定模型, 禁止改参考")
+        (vdir / "refs").mkdir(parents=True, exist_ok=True)
+        _materialize_ref(audio_path, vdir / "refs" / f"{tag}.wav")
+        refs = dict(meta.get("emotion_refs") or {})
+        refs[tag] = {
+            "ref": f"refs/{tag}.wav",
+            "keywords": kws,
+            "prompt_text": prompt_text or "",
+            "added_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        meta["emotion_refs"] = refs
+        _write_meta(vdir, meta)
+    return refs
+
+
+def remove_emotion_ref(name: str, tag: str) -> dict:
+    """移除情绪参考 (meta 条目 + refs/<tag>.wav 文件)。返回剩余 emotion_refs。"""
+    if not is_safe_name(name):
+        raise ValueError(f"音色档案名非法: {name!r}")
+    tag = (tag or "").strip()
+    _migrate_legacy_once()
+    vdir = VOICES_DIR / name
+    if not (vdir / "meta.json").exists():
+        raise ValueError(f"档案不存在: {name}")
+    with profile_lock(name):
+        meta = json.loads((vdir / "meta.json").read_text(encoding="utf-8"))
+        refs = dict(meta.get("emotion_refs") or {})
+        if tag not in refs:
+            raise ValueError(f"档案「{name}」未绑定情绪参考: {tag}")
+        refs.pop(tag)
+        meta["emotion_refs"] = refs
+        _write_meta(vdir, meta)
+    (vdir / "refs" / f"{tag}.wav").unlink(missing_ok=True)
+    return refs
+
+
 def list_voices() -> list[str]:
     """全部音色名 (首次调用顺带把旧 data/voices 迁到用户数据目录)。"""
     _migrate_legacy_once()
@@ -650,6 +714,20 @@ def load_voice(name: str) -> dict:
         if meta.get(key):
             meta[f"{key}_missing"] = not Path(resolve_weights(meta[key])).is_file()
             meta[key] = resolve_weights(meta[key])
+    # 步骤 b: 情绪参考解析为绝对路径; 文件已丢失的条目剔除 (路由是增强,
+    # 不因残缺条目让档案加载失败)。
+    refs = meta.get("emotion_refs")
+    if isinstance(refs, dict) and refs:
+        resolved = {}
+        for tg, ent in refs.items():
+            if not isinstance(ent, dict):
+                continue
+            p = vdir / "refs" / f"{tg}.wav"
+            if p.is_file():
+                e = dict(ent)
+                e["ref"] = str(p)
+                resolved[tg] = e
+        meta["emotion_refs"] = resolved
     return meta
 
 

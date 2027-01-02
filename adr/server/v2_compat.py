@@ -106,6 +106,7 @@ class TTS_Request(BaseModel):
     voice: str | None = None          # profile 别名
     t2s_weights: str | None = None    # 请求级热换 (GPT/语义, 优先于档案)
     vits_weights: str | None = None   # 请求级热换 (SoVITS/声学, 优先于档案)
+    emotion: str | None = None        # 规范步骤 b: 情绪意图 (tag 或描述, 档案 emotion_refs 路由)
 
 
 def _get_engine(request: Request):
@@ -137,6 +138,7 @@ def _resolve_profile(request: Request, req: dict):
             prompt_text=req.get("prompt_text"),
             t2s_weights=req.get("t2s_weights"),
             vits_weights=req.get("vits_weights"),
+            emotion=req.get("emotion"),
         ))
         # 批次: 档案引用的权重文件在换机/清理后缺失时, 在入口给出可读 400 —
         # 此前要到引擎深处才抛 "weights file not found", 响应是英文原文 + 全堆栈。

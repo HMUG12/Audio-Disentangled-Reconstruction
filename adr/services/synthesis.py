@@ -70,16 +70,30 @@ class SynthesisService:
     @staticmethod
     def profile_fill(
         meta: dict, *, ref_audio_path=None, prompt_text="",
-        t2s_weights=None, vits_weights=None,
+        t2s_weights=None, vits_weights=None, emotion=None,
     ) -> dict:
         """请求显式值优先, 档案值兜底。
 
         语义镜像 v2 _resolve_profile: ref/prompt 用 falsy 判定 (显式空串也兜底),
         weights 用 is None 判定 (显式空串不兜底)。
+
+        emotion (规范步骤 b): 情绪意图 (显式 tag 或自然语言描述)。档案绑定了
+        emotion_refs 且请求未显式传 ref 时按意图路由; 命中条目的 prompt_text
+        (该参考自己的转写) 优先于档案默认 prompt_text — 错配 prompt 是情感
+        毒药 (规范 §六 教训 2)。未绑定/未命中静默回退默认参考, 不报错。
         """
+        fill_ref, fill_prompt = ref_audio_path, prompt_text
+        if emotion and not fill_ref:
+            from adr.models.emotion_router import route_emotion_ref
+
+            ent = route_emotion_ref(meta, intent=str(emotion))
+            if ent and ent.get("ref"):
+                fill_ref = ent["ref"]
+                if not fill_prompt and ent.get("prompt_text"):
+                    fill_prompt = ent["prompt_text"]
         return {
-            "ref_audio_path": ref_audio_path or meta["ref_audio"],
-            "prompt_text": prompt_text or meta.get("prompt_text") or "",
+            "ref_audio_path": fill_ref or meta["ref_audio"],
+            "prompt_text": fill_prompt or meta.get("prompt_text") or "",
             "t2s_weights": (t2s_weights if t2s_weights is not None
                             else meta.get("t2s_weights")),
             "vits_weights": (vits_weights if vits_weights is not None

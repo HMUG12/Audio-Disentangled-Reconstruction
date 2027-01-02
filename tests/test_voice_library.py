@@ -331,3 +331,92 @@ def test_save_failure_cleans_new_dir(tmp_path, monkeypatch):
         vl.save_voice("半成品", _mk_wav(tmp_path))
     assert not (vd / "半成品").exists()
     assert vl.inspect_voices()["broken"] == []
+
+
+# ============================================================
+# 规范步骤 b: 多情绪参考自动路由 — bind/remove/load 解析
+# ============================================================
+
+from pathlib import Path
+
+
+def test_bind_emotion_ref_roundtrip(tmp_path, monkeypatch):
+    """绑定情绪参考 → meta 落盘 → load_voice 解析为绝对路径; 路由命中。"""
+    import adr.models.voice_library as vl
+    from adr.models.emotion_router import route_emotion_ref
+    monkeypatch.setattr(vl, "VOICES_DIR", tmp_path / "voices")
+    ref = _mk_wav(tmp_path)
+    vl.save_voice("多情绪音", ref, prompt_text="默认转写")
+    vl.bind_emotion_ref("多情绪音", "moss", _mk_wav(tmp_path, "moss_ref.wav"),
+                        keywords=["冷淡", "理性"], prompt_text="冷淡参考转写")
+    vl.bind_emotion_ref("多情绪音", "natural", _mk_wav(tmp_path, "nat_ref.wav"),
+                        keywords=["自然", "日常"])
+
+    prof = vl.load_voice("多情绪音")
+    er = prof["emotion_refs"]
+    assert set(er) == {"moss", "natural"}
+    assert er["moss"]["ref"].endswith("moss.wav")
+    assert Path(er["moss"]["ref"]).parent.name == "refs"
+    assert er["moss"]["keywords"] == ["冷淡", "理性"]  # 小写归一
+    assert er["moss"]["prompt_text"] == "冷淡参考转写"
+    assert er["natural"]["prompt_text"] == ""
+
+    hit = route_emotion_ref(prof, "冷淡 理性一点")
+    assert hit["ref"] == er["moss"]["ref"]
+    assert route_emotion_ref(prof, "MOSS")["ref"] == er["moss"]["ref"]  # tag 精确
+    assert route_emotion_ref(prof, "日常聊天")["ref"] == er["natural"]["ref"]
+    assert route_emotion_ref(prof, "完全无关") is None
+    assert route_emotion_ref(prof, "") is None
+
+
+def test_bind_emotion_ref_validation(tmp_path, monkeypatch):
+    """非法 tag / 档案不存在 / 锁定档案 → ValueError。"""
+    import adr.models.voice_library as vl
+    monkeypatch.setattr(vl, "VOICES_DIR", tmp_path / "voices")
+    ref = _mk_wav(tmp_path)
+    vl.save_voice("有档", ref)
+    with pytest.raises(ValueError, match="情绪标签非法"):
+        vl.bind_emotion_ref("有档", "../escape", ref)
+    with pytest.raises(ValueError, match="情绪标签非法"):
+        vl.bind_emotion_ref("有档", "  ", ref)
+    with pytest.raises(ValueError, match="档案不存在"):
+        vl.bind_emotion_ref("幽灵", "moss", ref)
+
+    vl.save_voice("锁定档", ref)
+    m = _meta(tmp_path / "voices", "锁定档")
+    m["locked"] = True
+    (tmp_path / "voices" / "锁定档" / "meta.json").write_text(
+        json.dumps(m, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="分发式锁定"):
+        vl.bind_emotion_ref("锁定档", "moss", ref)
+
+
+def test_remove_emotion_ref(tmp_path, monkeypatch):
+    """移除: meta 条目 + refs/<tag>.wav 一并清理; 未绑定 tag 报错。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+    ref = _mk_wav(tmp_path)
+    vl.save_voice("多情绪音", ref)
+    vl.bind_emotion_ref("多情绪音", "moss", _mk_wav(tmp_path, "m.wav"))
+    vl.bind_emotion_ref("多情绪音", "gentle", _mk_wav(tmp_path, "g.wav"))
+
+    rest = vl.remove_emotion_ref("多情绪音", "moss")
+    assert set(rest) == {"gentle"}
+    assert not (vd / "多情绪音" / "refs" / "moss.wav").exists()
+    assert set(vl.load_voice("多情绪音")["emotion_refs"]) == {"gentle"}
+
+    with pytest.raises(ValueError, match="未绑定情绪参考"):
+        vl.remove_emotion_ref("多情绪音", "moss")
+
+
+def test_load_voice_drops_missing_emotion_files(tmp_path, monkeypatch):
+    """refs/<tag>.wav 文件丢失的条目在 load_voice 剔除, 不让档案加载失败。"""
+    import adr.models.voice_library as vl
+    vd = tmp_path / "voices"
+    monkeypatch.setattr(vl, "VOICES_DIR", vd)
+    ref = _mk_wav(tmp_path)
+    vl.save_voice("残缺档", ref)
+    vl.bind_emotion_ref("残缺档", "moss", _mk_wav(tmp_path, "m.wav"))
+    (vd / "残缺档" / "refs" / "moss.wav").unlink()
+    assert vl.load_voice("残缺档")["emotion_refs"] == {}
