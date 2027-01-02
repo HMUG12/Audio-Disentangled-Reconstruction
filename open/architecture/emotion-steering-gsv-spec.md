@@ -228,9 +228,20 @@ def steer(tts, vecs, alpha):        # vecs = {层号: 512 维向量}
   bind_emotion_ref 的 prompt_text 必填。
 - 待盲听：`round2_{元气,哭腔,冷淡}_routed_prompt.wav` vs `*_baseline_orig.wav`
   （9 文件，情绪测试句 + prompt 匹配条件）。
-- WebUI 情绪选择控件已接线（`1a485d5`，native 端点 emotion 参数 +
-  /profiles emotion_tags + pro 面板下拉联动）。
 - 产品化路径（若盲听过）：档案"一键生成情绪参考" — 后台按 3~5 个内置风格
   自举合成+门禁+bind_emotion_ref，全程零录音，**参考转写自动写入 prompt_text**。
 - WebUI 情绪选择控件已接线（`1a485d5`，native 端点 emotion 参数 +
   /profiles emotion_tags + pro 面板下拉联动）。
+
+### 实验 4c：自举第三轮 — 组合拳（参考层×参数层）+ 桶细化（2027-01-02）
+- 二轮盲听（用户判定）：**区别度 30~40%**（prompt_text 匹配杠杆确认，从
+  一轮 <12% 提升）；哭腔 routed_prompt 读太快（温柔桶不适合哭腔，应伤心
+  带埋怨）；元气 routed_prompt 丢了"诶嘿嘿～"笑声（free/baseline 反而把握
+  住了）；冷淡微电音 = 训练素材问题（机制无关）。
+- 三轮动作：①自举"伤心"桶（哭腔专属，慢速 0.9 自举，重合率 0.95）；
+  ②routed_prompt + matched 参数叠加（短句低温漂移风险低，嘶哑教训只在
+  长句）；③元气三 seed 打磨笑声把握。
+- 客观信号：哭腔组合拳 6.8s（二轮 prompt 版 4.34s → 速度归位）；元气
+  s42/s100 均 4.16s、s7 3.92s（seed 间韵律分化可见）。
+- 待盲听：`round3_{元气_combo_s42/s100/s7, 哭腔_combo_s42, 冷淡_combo_s42}.wav`
+  vs 二轮/基线对照 — 区别度与细节（笑声/哭腔节奏）用户判定。
