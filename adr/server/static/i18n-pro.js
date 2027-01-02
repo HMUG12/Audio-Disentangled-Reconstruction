@@ -105,6 +105,8 @@ const I18N_DICT = {
   /* ---- 语音合成: 请求 ---- */
   "pro.tts_request": ["合成请求", "Synthesis Request"],
   "pro.f_profile": ["音色档案", "Voice Profile"],
+  "pro.f_emotion": ["情绪 (档案绑定的情绪参考)", "Emotion (profile-bound emotion refs)"],
+  "pro.emo_default": ["默认参考 (不路由)", "Default ref (no routing)"],
   "pro.btn_refresh": ["刷新", "Refresh"],
   "pro.tt_export": ["导出 .adrvoice 包 (参考音频 + 绑定权重, 可跨机导入)", "Export a .adrvoice package (reference audio + bound weights, portable across machines)"],
   "pro.btn_export_pkg": ["导出档案包", "Export Package"],

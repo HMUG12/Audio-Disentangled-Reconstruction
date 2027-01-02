@@ -551,6 +551,46 @@ def test_native_tts_get_and_stream(client, engine, voice_dir):
     assert len(engine.stream_calls) == 1
 
 
+# ─── 规范步骤 b: 情绪参考路由 (native 端点) ───
+
+def _bind_emotion(vd, tag, prompt_text=""):
+    """demo 档案绑一条情绪参考 (直写文件+meta, 免 bind_emotion_ref 的时长校验)。"""
+    refs = vd / "demo" / "refs"
+    refs.mkdir(exist_ok=True)
+    (refs / f"{tag}.wav").write_bytes(b"RIFF0000WAVEfmt ")
+    mp = vd / "demo" / "meta.json"
+    meta = json.loads(mp.read_text(encoding="utf-8"))
+    er = dict(meta.get("emotion_refs") or {})
+    er[tag] = {"ref": f"refs/{tag}.wav", "keywords": [tag],
+               "prompt_text": prompt_text}
+    meta["emotion_refs"] = er
+    mp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+
+def test_native_tts_emotion_routes_ref(client, engine, voice_dir):
+    """emotion=tag → 合成走路由参考 + 条目转写; 无 emotion → 默认参考+档案转写。"""
+    _bind_emotion(voice_dir, "moss", prompt_text="冷淡转写")
+    r = client.post("/api/adr/v1/tts",
+                    json={"text": "hi", "profile": "demo", "emotion": "moss"})
+    assert r.status_code == 200
+    call = engine.synth_calls[0]
+    assert call["ref_audio"].endswith(("demo\\refs\\moss.wav", "demo/refs/moss.wav"))
+    assert call["prompt_text"] == "冷淡转写"
+
+    r = client.post("/api/adr/v1/tts", json={"text": "hi", "profile": "demo"})
+    assert r.status_code == 200
+    call = engine.synth_calls[1]
+    assert call["ref_audio"].endswith(("demo\\ref.wav", "demo/ref.wav"))
+    assert call["prompt_text"] == "参考文本"
+
+
+def test_profiles_emotion_tags(client, voice_dir):
+    """/profiles 暴露 emotion_tags 供 WebUI 情绪下拉填充; 未绑定为空表。"""
+    assert client.get("/api/adr/v1/profiles").json()["profiles"][0]["emotion_tags"] == []
+    _bind_emotion(voice_dir, "moss")
+    assert client.get("/api/adr/v1/profiles").json()["profiles"][0]["emotion_tags"] == ["moss"]
+
+
 # ─── 批次53: 语言标记与档案语种默认联动 ───
 
 def test_native_tts_language_from_profile(client, engine, voice_dir):

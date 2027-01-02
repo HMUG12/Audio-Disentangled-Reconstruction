@@ -173,6 +173,8 @@ async def profiles():
             "versions": len(meta.get("weights_history") or []) + 1,
             # 分发式锁定模型: 仅可合成/删除, 禁止续训/换权/再导出
             "locked": bool(meta.get("locked")),
+            # 规范步骤 b: 情绪参考标签 (WebUI 情绪下拉; 空 = 档案未绑定)
+            "emotion_tags": sorted((meta.get("emotion_refs") or {}).keys()),
             "model_kind": meta.get("model_kind") or "source",
             "author": meta.get("author") or "",
             "license_notice": meta.get("license_notice") or "",
@@ -426,6 +428,8 @@ class NativeTTS_Request(BaseModel):
     top_p: float = 1.0
     temperature: float = 1.0
     text_split_method: str = "cut1"  # cut0 不切 / cut1 凑四句 / cut3 按句 / cut5 按标点
+    # 规范步骤 b: 情绪意图 (档案 emotion_refs 路由; 空/未绑定 = 默认参考)
+    emotion: str | None = None
 
 
 def _native_to_v2(body: NativeTTS_Request) -> dict:
@@ -450,6 +454,7 @@ def _native_to_v2(body: NativeTTS_Request) -> dict:
         "top_p": body.top_p,
         "temperature": body.temperature,
         "text_split_method": body.text_split_method,
+        "emotion": body.emotion,
     }
 
 
@@ -474,6 +479,7 @@ async def tts_get(
     top_p: float = 1.0,
     temperature: float = 1.0,
     text_split_method: str = "cut1",
+    emotion: str = "",
     _guard: None = Depends(require_browser_safe),
 ):
     body = NativeTTS_Request(
@@ -481,5 +487,6 @@ async def tts_get(
         text_lang=text_lang, prompt_lang=prompt_lang,
         speed_factor=speed_factor, seed=seed, media_type=media_type,
         streaming_mode=streaming_mode, top_k=top_k, top_p=top_p,
-        temperature=temperature, text_split_method=text_split_method)
+        temperature=temperature, text_split_method=text_split_method,
+        emotion=emotion or None)
     return await tts_handle(_native_to_v2(body), request)

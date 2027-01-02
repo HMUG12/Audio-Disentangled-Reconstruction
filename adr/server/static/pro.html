@@ -386,6 +386,8 @@
         style="padding:2px 10px;font-size:11.5px;margin-left:8px" title="删除本机音色档案及其绑定的微调权重 (不可恢复)" data-i18n="pro.btn_delete" data-i18n-title="pro.tt_delete">删除档案</button>
         <input type="file" id="pImportFile" accept=".adrvoice,.adrmodel,.zip" style="display:none"></label>
       <select id="pSel"><option value="" data-i18n="pro.loading">加载中…</option></select>
+      <label class="f" for="sEmotion" data-i18n="pro.f_emotion">情绪 (档案绑定的情绪参考)</label>
+      <select id="sEmotion" disabled><option value="" data-i18n="pro.emo_default">默认参考 (不路由)</option></select>
       <div id="pBroken" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--danger-line);border-radius:10px;background:var(--no-bg)">
         <div style="font-size:12px;color:var(--err);margin-bottom:6px" data-i18n="pro.broken_title">检测到损坏/残缺的声音模型（无法用于合成，可清理删除）</div>
         <div id="pBrokenList" style="display:flex;flex-direction:column;gap:6px"></div>
@@ -1114,7 +1116,17 @@ function syncProfileBtns() {
   $("pExport").disabled = !!(cur && cur.locked);
   $("pDel").disabled = !cur;
 }
-$("pSel").onchange = syncProfileBtns;
+
+/* 规范步骤 b: 情绪参考下拉 — 按当前档案的 emotion_tags 填充; 未绑定则禁用 */
+function syncEmotionOptions() {
+  const sel = $("sEmotion");
+  const cur = _profilesCache.find(p => p.name === $("pSel").value);
+  const tags = (cur && cur.emotion_tags) || [];
+  sel.innerHTML = '<option value="">' + esc(I.t("pro.emo_default")) + '</option>'
+    + tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  sel.disabled = !tags.length;
+}
+$("pSel").onchange = () => { syncProfileBtns(); syncEmotionOptions(); };
 
 function brokenReason(r) {
   const k = "pro.broken_reason_" + r;
@@ -1152,6 +1164,7 @@ async function loadProfiles() {
       _profilesCache = [];
       sel.innerHTML = '<option value="">' + I.t("pro.no_profiles") + '</option>';
       syncProfileBtns();
+      syncEmotionOptions();
       return;
     }
     _profilesCache = d.profiles;
@@ -1166,6 +1179,7 @@ async function loadProfiles() {
     }).join("");
     if (prev) sel.value = prev;
     syncProfileBtns();
+    syncEmotionOptions();
     const cur = d.profiles.find(p => p.name === sel.value);
     if (cur && cur.degraded)
       toast(I.t("pro.toast_profile_degraded", { name: cur.name, new_sim: Number(cur.degraded.new_sim).toFixed(2), old_sim: Number(cur.degraded.old_sim).toFixed(2) }), true);
@@ -1369,6 +1383,7 @@ $("sGo").onclick = async () => {
       headers: hdr({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         text, profile,
+        emotion: $("sEmotion").value || null,
         speed_factor: +$("sSp").value,
         seed: parseInt($("sSeed").value || "-1", 10),
         media_type: $("sFmt").value,
