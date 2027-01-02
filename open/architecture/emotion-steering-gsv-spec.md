@@ -213,7 +213,24 @@ def steer(tts, vecs, alpha):        # vecs = {层号: 512 维向量}
   控制在 25~32 字，让合成自然落在 5~8s。
 - **待盲听**：`测试/emotion_bootstrap/test_routed_{元气,温柔,冷淡}.wav`
   vs `test_baseline_orig_ref.wav` — 情感幅度差异用户判定。
+
+### 实验 4b：自举第二轮 — prompt_text 匹配是关键杠杆（2027-01-02）
+- 第一轮盲听（用户判定）：boot 参考自身区分度 20~30%，但路由到中性测试句后
+  区别度/细腻度 **<12%**（音准保持 95%）；用户猜测 56% 概率是测试句情感不足。
+- 机制解释（双变量隔离，`probe_emotion_bootstrap2.py`）：**routed_free（换参考
+  但 prompt-free）输出时长与基线逐位相同**（4.46/5.70/5.62）— prompt-free
+  模式下 GPT 路不消费参考语义，换参考只动 SoVITS 声学层，韵律几乎不变
+  （即步骤 a 教训 1 的 C2≡C4 现象在自举线上复现）；**routed_prompt（换参考 +
+  自举转写作 prompt_text）时长全部偏离**（4.06/4.34/4.34）— GPT 路开始
+  消费参考语义，韵律真正变化。
+- **结论：自举参考必须配精确 prompt_text**（自举音频转写逐字已知，零错配
+  风险 — 把"错配是毒药"教训变成了"精确匹配是杠杆"）。产品化时
+  bind_emotion_ref 的 prompt_text 必填。
+- 待盲听：`round2_{元气,哭腔,冷淡}_routed_prompt.wav` vs `*_baseline_orig.wav`
+  （9 文件，情绪测试句 + prompt 匹配条件）。
+- WebUI 情绪选择控件已接线（`1a485d5`，native 端点 emotion 参数 +
+  /profiles emotion_tags + pro 面板下拉联动）。
 - 产品化路径（若盲听过）：档案"一键生成情绪参考" — 后台按 3~5 个内置风格
-  自举合成+门禁+bind_emotion_ref，全程零录音。
+  自举合成+门禁+bind_emotion_ref，全程零录音，**参考转写自动写入 prompt_text**。
 - WebUI 情绪选择控件已接线（`1a485d5`，native 端点 emotion 参数 +
   /profiles emotion_tags + pro 面板下拉联动）。
